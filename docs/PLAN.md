@@ -38,7 +38,7 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 - [x] Étude Jellyfin 12 → `docs/phase0/jellyfin12-study.md`
 - [x] Étude Odysee → `docs/odysee/api-inventory.md`, `docs/phase0/odysee-study.md`
 - [x] Rapport de faisabilité consolidé → `docs/phase0/feasibility-report.md`
-- [ ] Décisions humaines bloquantes (voir rapport)
+- [x] Décisions humaines bloquantes → `docs/decisions.md`
 - [ ] Prototype (élément Odysee dans Jellyfin, lecture directe, absence de transcodage, reprise)
 
 ## Note sur les agents

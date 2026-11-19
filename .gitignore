@@ -506,3 +506,6 @@ dist/
 
 # macOS
 .DS_Store
+
+# Clones de référence et fichiers de travail des agents
+.work/
