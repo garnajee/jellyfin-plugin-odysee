@@ -18,7 +18,7 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 
 | Phase | Statut | Responsables |
 |---|---|---|
-| 0/1 — Audit et faisabilité | EN COURS | architecte, expert API Jellyfin, expert Odysee, expert auth |
+| 0/1 — Audit et faisabilité | RAPPORT RENDU, décisions humaines attendues | architecte, expert API Jellyfin, expert Odysee, expert auth |
 | 2 — Architecture | à faire | architecte, sécurité, auditeur |
 | 3 — Socle du plugin | à faire | backend, docker, tests |
 | 4 — Catalogue et recherche | à faire | bibliothèque, backend |
@@ -35,9 +35,9 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 - [x] `.gitignore` .NET + spécifique projet
 - [x] Agents spécialisés dans `.claude/agents/` (14)
 - [x] Verrou de build Docker `scripts/docker-build-lock.sh`
-- [ ] Étude Jellyfin 12 → `docs/phase0/jellyfin12-study.md`
-- [ ] Étude Odysee → `docs/odysee/api-inventory.md`, `docs/phase0/odysee-study.md`
-- [ ] Rapport de faisabilité consolidé → `docs/phase0/feasibility-report.md`
+- [x] Étude Jellyfin 12 → `docs/phase0/jellyfin12-study.md`
+- [x] Étude Odysee → `docs/odysee/api-inventory.md`, `docs/phase0/odysee-study.md`
+- [x] Rapport de faisabilité consolidé → `docs/phase0/feasibility-report.md`
 - [ ] Décisions humaines bloquantes (voir rapport)
 - [ ] Prototype (élément Odysee dans Jellyfin, lecture directe, absence de transcodage, reprise)
 
