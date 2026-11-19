@@ -2,7 +2,7 @@
 
 - Date : 2026-11-19. Branche `proto/phase0-poc`.
 - Cible : Jellyfin **v12.4** (`jellyfin/jellyfin@83d0d0e`), paquets NuGet `Jellyfin.Controller` et `Jellyfin.Model` **12.4.0**, `net10.0`.
-- Statut : **prototype de faisabilité**. Le code compile et passe ses tests unitaires. **Aucun test en conteneur n'a encore été fait.** Tout comportement d'exécution dans Jellyfin reste NON VÉRIFIÉ ; la liste des scénarios à jouer est au §5.
+- Statut : **prototype de faisabilité**. Le code compile et passe ses tests unitaires. Tests en conteneur réalisés ensuite par l'orchestrateur : voir [`prototype-results.md`](prototype-results.md). Audit : [`audit-phase0.md`](audit-phase0.md).
 
 Références de code : sauf mention contraire, les chemins `Xxx/...` désignent `jellyfin/jellyfin` au tag v12.4.
 
@@ -128,7 +128,7 @@ Dernier repli : canal seul. La recherche ne trouve alors que les éléments déj
   - seul l'appel `PlaybackInfo` est couvert ;
   - les clients qui lisent les sources ailleurs (`/Items/{id}?Fields=MediaSources`) voient le `Path` stocké, en boucle locale, et ne peuvent pas lire ;
   - l'affichage de `NoCompatibleStream` par le client est **NON VÉRIFIÉ**.
-- Non couvert : `Items/{id}/Download` (`LibraryController`) et l'extraction de sous-titres (`Videos/{id}/{mediaSourceId}/Subtitles/...`, ffmpeg sur la source distante). Aucun flux de sous-titres n'est déclaré, mais ces routes ne sont pas bloquées.
+- `Items/{id}/Download` est bloqué nativement par Jellyfin pour une source Http (`Video.CanDownload` → `IsFileProtocol`, constat d'audit). Non couvert : l'extraction de sous-titres (`Videos/{id}/{mediaSourceId}/Subtitles/...`, ffmpeg sur la source distante). Aucun flux de sous-titres n'est déclaré, mais ces routes ne sont pas bloquées.
 
 ### 3.5 Analyses serveur et invariant « listing sans RSS »
 

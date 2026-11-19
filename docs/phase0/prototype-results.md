@@ -26,6 +26,9 @@ Appels réels vers Odysee, contenus gratuits uniquement. Détail des composants 
 
 ## Constats à reporter en phase 2
 
+Voir aussi l'audit complet : [`audit-phase0.md`](audit-phase0.md) (E1 SSRF des miniatures, M1 jeton relais permanent,
+M2 route `/Odysee/Play` trop permissive, M3 jeton client porteur, M4 contenu mature, M5 recherche non bornée).
+
 - **Disparition des éléments sortis d'un dossier** : Jellyfin supprime les éléments de canal qui ne figurent plus
   dans un dossier (cache de 3 h). Une vidéo qui quitte « Tendances » peut disparaître de « Reprendre ». La phase 2
   doit prévoir un dossier persistant (ex. « En cours / Historique ») qui garde les éléments regardés.

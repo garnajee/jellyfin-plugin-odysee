@@ -18,7 +18,7 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 
 | Phase | Statut | Responsables |
 |---|---|---|
-| 0/1 — Audit et faisabilité | RAPPORT RENDU, décisions humaines attendues | architecte, expert API Jellyfin, expert Odysee, expert auth |
+| 0/1 — Audit et faisabilité | TERMINÉE — audit : validé avec réserves (tests clients réels restants) | architecte, expert API Jellyfin, expert Odysee, expert auth |
 | 2 — Architecture | à faire | architecte, sécurité, auditeur |
 | 3 — Socle du plugin | à faire | backend, docker, tests |
 | 4 — Catalogue et recherche | à faire | bibliothèque, backend |
@@ -41,8 +41,24 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 - [x] Décisions humaines bloquantes → `docs/decisions.md`
 - [x] Prototype → `docs/phase0/prototype-results.md` (tests clients réels restants)
 
+## Réserves de l'audit phase 0 (à intégrer en phase 2)
+
+- [ ] **E1 SSRF des miniatures** — bloque toute installation hors environnement de test
+- [ ] M1 supprimer le jeton relais permanent stocké dans `Path`
+- [ ] M2 supprimer ou restreindre `/Odysee/Play`
+- [ ] M3 jeton client lié à la session, court ; jamais d'identité Odysee via un paramètre d'URL
+- [ ] M4 filtre contenu mature + `OfficialRating`
+- [ ] M5 purge / quota des éléments créés par la recherche, conception par utilisateur
+- [ ] Disparition des éléments sortis d'un dossier (dossier persistant « En cours »)
+- [ ] Stratégie de codec (supposer H.264/AAC ou lire l'en-tête MP4 à la première lecture)
+- [ ] Erreur explicite pour contenus payants / membres (§5.2, §7.4)
+
+## Avant de figer l'architecture de lecture
+
+- [ ] Test client Web : saut au-delà de 10 min (le navigateur réutilise-t-il l'URL CDN après la 302 ?)
+- [ ] Tests clients Android et Android TV (affichage du canal, lecture, erreur `NoCompatibleStream`)
+- [ ] Vérification sur le NAS : en-têtes ajoutés par le proxy inverse DSM (garde loopback)
+
 ## Note sur les agents
 
-Les agents de `.claude/agents/` deviennent sélectionnables nativement après un redémarrage de Claude Code
-(le dossier a été créé pendant la session). En attendant, l'orchestrateur délègue à un agent générique
-en lui faisant charger la définition du rôle.
+Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).

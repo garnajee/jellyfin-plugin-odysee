@@ -63,8 +63,8 @@ Toute reprise, avance rapide ou reconnexion au-delà de ce délai frappe une URL
 
 | Exigence | État | Raison |
 |---|---|---|
-| Contenus payants (§1.8, §7.4) | **Non livrable** | Lecture par un serveur non vérifiée et probablement bloquée ; `get` avec jeton utilisateur sur un claim payant déclencherait un **achat**. Les éléments sont affichés comme **indisponibles**. |
-| Contenus réservés aux membres | **Non livrable** | Même raison ; vérification des droits possible, lecture non. Affichés comme **indisponibles**. |
+| Contenus payants (§1.8, §7.4) | **Non livrable** | Lecture par un serveur non vérifiée et probablement bloquée ; `get` avec jeton utilisateur sur un claim payant déclencherait un **achat**. Le prototype les **exclut du catalogue** ; l'affichage « indisponible » avec erreur explicite (§5.2, §7.4) reste à concevoir. |
+| Contenus réservés aux membres | **Non livrable** | Même raison ; vérification des droits possible, lecture non. Exclus du catalogue dans le prototype. |
 | Connexion individuelle Odysee (§6) | **Bloquée par un tiers** | Voie propre : OAuth Device Flow (`sso.odysee.com`, sans mot de passe) mais il faut un `client_id` délivré par Odysee. Repli : lien magique par e-mail (non documenté, reCAPTCHA possible). |
 | Page de réglages utilisateur (§10) | **Impossible nativement** | Aucune page de plugin visible des non-administrateurs (Web, Android TV). Pistes : code de connexion affiché via le canal, contrôleur `[Authorize]`. |
 | Interactions (likes, commentaires, abonnements) | **Non exposables** | Aucun bouton natif extensible dans les clients. Lecture des commentaires possible plus tard ; écriture : non. |

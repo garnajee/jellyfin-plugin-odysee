@@ -7,4 +7,4 @@
 | 2026-11-19 | Lecture construite sur la pièce jointe RSS publique d'Odysee (URL signée ~10 min), derrière une abstraction remplaçable, en attendant une confirmation d'Odysee | **Humain** | §3, §7.1 |
 | 2026-11-19 | L'humain contacte Odysee (`client_id` OIDC Device Flow + confirmation voie RSS) ; message préparé dans [`odysee/contact-odysee-draft.md`](odysee/contact-odysee-draft.md). En attendant : mode anonyme seul | **Humain** | §5, §7.2 |
 | 2026-11-19 | Un compte Odysee de test dédié sera fourni au moment de la phase authentification (jamais commité) | **Humain** | §7.3 |
-| 2026-11-19 | Contenus payants et réservés aux membres : affichés comme indisponibles, jamais de `get` sur ces claims | Orchestrateur (exigence non satisfaite, pas un choix de périmètre) | §5 |
+| 2026-11-19 | Contenus payants et réservés aux membres : exclus du catalogue dans le prototype (non affichés), jamais de `get` sur ces claims ; l'erreur explicite exigée par §5.2/§7.4 reste à concevoir (audit M6) | Orchestrateur (exigence non satisfaite, pas un choix de périmètre) | §5 |
