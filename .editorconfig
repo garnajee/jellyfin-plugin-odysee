@@ -1,0 +1,79 @@
+# PROTOTYPE phase 0
+root = true
+
+[*]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{yml,yaml,json,csproj,props,xml}]
+indent_size = 2
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_sort_system_directives_first = true
+
+# StyleCop : règles trop bruyantes pour un prototype
+dotnet_diagnostic.SA1101.severity = none   # préfixe this.
+dotnet_diagnostic.SA1309.severity = none   # champ commençant par _
+dotnet_diagnostic.SA1633.severity = none   # en-tête de fichier
+dotnet_diagnostic.SA1634.severity = none
+dotnet_diagnostic.SA1635.severity = none
+dotnet_diagnostic.SA1636.severity = none
+dotnet_diagnostic.SA1637.severity = none
+dotnet_diagnostic.SA1638.severity = none
+dotnet_diagnostic.SA1640.severity = none
+dotnet_diagnostic.SA1641.severity = none
+dotnet_diagnostic.CA1308.severity = suggestion  # ToLowerInvariant voulu (codecs, termes de recherche)
+dotnet_diagnostic.SA1200.severity = none   # placement des using (géré par l'IDE)
+dotnet_diagnostic.SA1512.severity = none   # commentaire suivi d'une ligne vide
+dotnet_diagnostic.SA1515.severity = none   # ligne vide avant commentaire
+dotnet_diagnostic.SA1602.severity = none   # documentation des valeurs d'énumération
+dotnet_diagnostic.SA1649.severity = none   # nom de fichier = premier type
+dotnet_diagnostic.SA1402.severity = none   # un seul type par fichier
+dotnet_diagnostic.SA1118.severity = none   # paramètre sur plusieurs lignes
+dotnet_diagnostic.SA1201.severity = none   # ordre des membres
+dotnet_diagnostic.SA1202.severity = none
+dotnet_diagnostic.SA1203.severity = none
+dotnet_diagnostic.SA1204.severity = none
+
+# Analyseurs .NET : alignés sur les plugins officiels (jellyfin-plugin-opensubtitles)
+dotnet_diagnostic.CA1014.severity = none   # CLSCompliant
+dotnet_diagnostic.CA1031.severity = suggestion
+dotnet_diagnostic.CA1062.severity = suggestion
+dotnet_diagnostic.CA1515.severity = none   # types publics requis par Jellyfin (découverte par réflexion)
+dotnet_diagnostic.CA1812.severity = none   # classes instanciées par injection
+dotnet_diagnostic.CA1848.severity = suggestion  # LoggerMessage delegates
+dotnet_diagnostic.CA1873.severity = none
+dotnet_diagnostic.CA2007.severity = warning     # ConfigureAwait(false) exigé
+dotnet_diagnostic.CA1724.severity = suggestion
+dotnet_diagnostic.CA1716.severity = suggestion
+dotnet_diagnostic.CA1056.severity = suggestion  # propriétés URL en string (DTO JSON)
+dotnet_diagnostic.CA1054.severity = suggestion
+dotnet_diagnostic.CA1055.severity = suggestion
+dotnet_diagnostic.CA2227.severity = suggestion  # DTO JSON mutables
+dotnet_diagnostic.CA1002.severity = suggestion
+dotnet_diagnostic.CA1819.severity = suggestion
+
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none   # Méthodes_Avec_Soulignés
+dotnet_diagnostic.SA1600.severity = none
+dotnet_diagnostic.SA0001.severity = none
+dotnet_diagnostic.SA1601.severity = none
+dotnet_diagnostic.SA1611.severity = none
+dotnet_diagnostic.SA1615.severity = none
+dotnet_diagnostic.CS1591.severity = none
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.CA1062.severity = none
+dotnet_diagnostic.CA2000.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA1515.severity = none
+dotnet_diagnostic.CA5394.severity = none
+dotnet_diagnostic.CA2234.severity = none
+dotnet_diagnostic.CA1307.severity = none
+dotnet_diagnostic.CA1305.severity = none
+dotnet_diagnostic.CA1849.severity = none

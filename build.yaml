@@ -1,0 +1,14 @@
+# PROTOTYPE phase 0
+name: "Odysee"
+guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
+version: "0.0.1.0"
+targetAbi: "12.4.0.0"
+framework: "net10.0"
+owner: "garnajee"
+overview: "Parcourir et lire les vidéos gratuites d'Odysee (prototype)"
+description: "Prototype de faisabilité phase 0. Contenus gratuits uniquement, lecture directe MP4, aucun transcodage."
+category: "Channel"
+artifacts:
+  - "Jellyfin.Plugin.Odysee.dll"
+changelog: |-
+  - Prototype phase 0
