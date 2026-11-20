@@ -10,3 +10,10 @@
 | 2026-11-19 | Contenus payants et réservés aux membres : exclus du catalogue dans le prototype (non affichés), jamais de `get` sur ces claims ; l'erreur explicite exigée par §5.2/§7.4 reste à concevoir (audit M6) | Orchestrateur (exigence non satisfaite, pas un choix de périmètre) | §5 |
 | 2026-11-20 | Le serveur de test reste cloisonné (127.0.0.1 uniquement, pas d'exposition au réseau local). Les tests sur clients réels (Web, Android, Android TV) sont faits par l'humain ; l'orchestrateur se limite aux tests isolés (dont navigateur sans interface en local) | **Humain** | Tests clients |
 | 2026-11-20 | Le message à Odysee n'est pas encore envoyé : connexion individuelle et confirmation de la voie RSS toujours en attente | **Humain** | §7.2 |
+| 2026-11-20 | **A1** Toute lecture passe par le relais du serveur Jellyfin (bande passante du NAS) : seule voie qui tient sur le Web au-delà de ~10 min (test Chromium isolé) — cas « lecture directe sécurisée impossible » du §7.3 | Orchestrateur | ADR-003, `tests/manual/` |
+| 2026-11-20 | **A3** Pas d'option « redirection directe » en V1 (sauts tardifs cassés sur le Web) | Orchestrateur | ADR-003 |
+| 2026-11-20 | **A4** Classification par défaut des éléments Odysee : `PG-13` ; contenus tagués mature exclus | Orchestrateur | ADR-002, audit M4 |
+| 2026-11-20 | **A5** Contenus payants / réservés aux membres **affichés comme indisponibles** avec message explicite, jamais de `get` (conforme §5.2/§7.4) | Orchestrateur | ADR-002 |
+| 2026-11-20 | **A6** Aucune écriture Odysee (like, abonnement, commentaire, favori) en V1 : aucun bouton natif exploitable côté clients | Orchestrateur | ADR-007 |
+| 2026-11-20 | **A7** Pas de CodeQL (payant sur dépôt privé) ; Dependabot (gratuit) activé | Orchestrateur | ADR-008 |
+| 2026-11-20 | **A2** Pas de repli « lien magique » : l'humain a choisi la voie Device Flow via Odysee (2026-11-19). À reconsidérer seulement sur demande | Humain (choix du 2026-11-19) | ADR-004 |

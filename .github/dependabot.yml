@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Jellyfin packages are pinned to the targeted server ABI and bumped deliberately.
+      - dependency-name: "Jellyfin.*"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
