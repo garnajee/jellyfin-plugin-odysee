@@ -1,14 +1,11 @@
 // PROTOTYPE phase 0
 using System;
-using System.Globalization;
-using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data;
 using Jellyfin.Database.Implementations.Enums;
-using Jellyfin.Plugin.Odysee.Odysee;
-using Jellyfin.Plugin.Odysee.Playback;
+using Jellyfin.Plugin.Odysee.Domain;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -16,7 +13,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Net.Http.Headers;
 
-namespace Jellyfin.Plugin.Odysee.Api;
+namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
 /// Point de redirection stable : renvoie une 302 vers une URL Odysee fraîchement signée à chaque requête.

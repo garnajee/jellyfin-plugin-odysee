@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
 /// <summary>Enveloppe JSON-RPC du proxy SDK.</summary>
 /// <typeparam name="T">Type du résultat.</typeparam>

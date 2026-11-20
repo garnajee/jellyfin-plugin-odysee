@@ -16,6 +16,7 @@ indent_size = 2
 csharp_style_namespace_declarations = file_scoped:warning
 csharp_using_directive_placement = outside_namespace:warning
 dotnet_sort_system_directives_first = true
+dotnet_diagnostic.IDE0005.severity = warning   # using inutile
 
 # StyleCop : règles trop bruyantes pour un prototype
 dotnet_diagnostic.SA1101.severity = none   # préfixe this.

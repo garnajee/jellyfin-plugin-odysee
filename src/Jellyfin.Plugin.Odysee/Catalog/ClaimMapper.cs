@@ -2,7 +2,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
+using Jellyfin.Plugin.Odysee.Odysee.Http;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Dto;

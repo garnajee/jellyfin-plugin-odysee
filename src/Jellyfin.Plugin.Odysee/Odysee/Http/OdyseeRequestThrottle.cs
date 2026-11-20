@@ -4,7 +4,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
 /// Sémaphore global : au plus <see cref="OdyseeConstants.MaxConcurrentRequests"/> requêtes Odysee simultanées.

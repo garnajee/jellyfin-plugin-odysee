@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
 namespace Jellyfin.Plugin.Odysee.Tests;
 

@@ -1,6 +1,6 @@
 // PROTOTYPE phase 0
 using System.Collections.Generic;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Domain;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests;

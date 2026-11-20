@@ -9,11 +9,14 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
 /// Implémentation HTTP de <see cref="IOdyseeClient"/> avec cache mémoire court.

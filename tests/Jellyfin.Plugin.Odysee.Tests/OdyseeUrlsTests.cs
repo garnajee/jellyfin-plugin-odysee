@@ -1,6 +1,6 @@
 // PROTOTYPE phase 0
 using System;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests;

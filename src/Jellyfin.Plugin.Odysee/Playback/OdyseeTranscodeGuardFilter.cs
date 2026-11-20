@@ -4,12 +4,13 @@
 // L173-177), donc avant le routage et l'authentification ; un filtre MVC s'exécute après le routage, voit le chemin
 // sans BaseUrl, et peut modifier l'objet PlaybackInfoResponse avant sérialisation (aucune réécriture de JSON brut).
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Catalog;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.Extensions.Logging;
 
-namespace Jellyfin.Plugin.Odysee.Filters;
+namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
 /// Refuse (403) les routes de transcodage, remux et HLS pour les éléments du canal Odysee.

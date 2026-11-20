@@ -3,9 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Jellyfin.Plugin.Odysee.Domain;
 using Microsoft.AspNetCore.WebUtilities;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
 /// Construction et validation des URL Odysee.

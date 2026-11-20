@@ -3,8 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 
 /// <summary>
 /// Abstraction remplaçable des API Odysee (non documentées comme API tierce stable).

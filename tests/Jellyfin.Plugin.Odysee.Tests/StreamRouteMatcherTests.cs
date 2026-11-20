@@ -1,6 +1,6 @@
 // PROTOTYPE phase 0
 using System;
-using Jellyfin.Plugin.Odysee.Filters;
+using Jellyfin.Plugin.Odysee.Playback;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests;

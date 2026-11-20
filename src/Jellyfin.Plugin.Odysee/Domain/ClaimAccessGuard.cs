@@ -6,8 +6,9 @@ using System;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Domain;
 
 /// <summary>Résultat de la garde.</summary>
 public enum ClaimAccessReason

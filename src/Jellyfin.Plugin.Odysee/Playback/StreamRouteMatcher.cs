@@ -10,7 +10,7 @@
 // Seul /stream?static=true sur une source Http est un relais d'octets sans ffmpeg (VideosController L456-459).
 using System;
 
-namespace Jellyfin.Plugin.Odysee.Filters;
+namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>Nature d'une route.</summary>
 public enum StreamRouteKind

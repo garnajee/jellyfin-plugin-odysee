@@ -1,11 +1,8 @@
 // PROTOTYPE phase 0
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using Jellyfin.Data.Enums;
-using Jellyfin.Plugin.Odysee.Api;
-using Jellyfin.Plugin.Odysee.Filters;
 using Jellyfin.Plugin.Odysee.Playback;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;

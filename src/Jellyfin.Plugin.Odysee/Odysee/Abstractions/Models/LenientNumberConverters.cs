@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
 /// <summary>
 /// Lit un entier 64 bits donné en nombre ou en chaîne ; renvoie null si la valeur est absente ou invalide

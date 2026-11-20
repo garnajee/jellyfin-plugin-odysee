@@ -7,10 +7,14 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
+using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 
-namespace Jellyfin.Plugin.Odysee.Odysee;
+namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>Issue de la résolution d'une URL de lecture.</summary>
 public enum StreamResolveStatus

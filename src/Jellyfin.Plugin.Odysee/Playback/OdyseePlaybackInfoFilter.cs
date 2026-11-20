@@ -3,15 +3,15 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
-using Jellyfin.Plugin.Odysee.Odysee;
-using Jellyfin.Plugin.Odysee.Playback;
+using Jellyfin.Plugin.Odysee.Catalog;
+using Jellyfin.Plugin.Odysee.Domain;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.MediaInfo;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
-namespace Jellyfin.Plugin.Odysee.Filters;
+namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
 /// Réécrit la réponse <c>Items/{id}/PlaybackInfo</c> des éléments Odysee :

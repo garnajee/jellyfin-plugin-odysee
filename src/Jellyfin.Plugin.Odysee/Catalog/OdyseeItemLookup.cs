@@ -3,7 +3,7 @@ using System;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 
-namespace Jellyfin.Plugin.Odysee.Filters;
+namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
 /// Détermine si un élément appartient au canal Odysee.
