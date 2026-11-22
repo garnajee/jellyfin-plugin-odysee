@@ -117,7 +117,8 @@ public static partial class ClaimAccessGuard
 
     /// <summary>
     /// Vérifie un nom de claim destiné à devenir un segment de chemin (audit F3) : refus de <c>.</c>, <c>..</c>, du
-    /// vide, de <c>/</c>, <c>\</c>, <c>%</c>, <c>?</c>, <c>#</c> et des caractères de contrôle ou de format.
+    /// vide, de <c>/</c>, <c>\</c>, <c>%</c>, <c>?</c>, <c>#</c> et des caractères de contrôle, de format ou
+    /// ignorables par défaut (invisibles).
     /// </summary>
     /// <param name="name">Nom.</param>
     /// <returns>Vrai si valide.</returns>
@@ -132,6 +133,7 @@ public static partial class ClaimAccessGuard
         {
             if (rune.Value is '/' or '\\' or '%' or '?' or '#'
                 || rune == System.Text.Rune.ReplacementChar
+                || TagNormalizer.IsDefaultIgnorable(rune)
                 || System.Text.Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.Control
                     or System.Globalization.UnicodeCategory.Format
                     or System.Globalization.UnicodeCategory.Surrogate)

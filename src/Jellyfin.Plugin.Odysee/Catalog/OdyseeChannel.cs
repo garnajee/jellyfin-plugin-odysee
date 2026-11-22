@@ -66,8 +66,11 @@ public sealed class OdyseeChannel : IChannel
     public string Description => "Vidéos gratuites d'Odysee (prototype phase 0).";
 
     /// <inheritdoc />
-    /// <remarks>Change le chemin du cache fichier de 3 h de ChannelManager quand les codecs déclarés changent.</remarks>
-    public string DataVersion => "1-r" + _settings.MediaSourceRevision.ToString(CultureInfo.InvariantCulture);
+    /// <remarks>
+    /// Change le chemin du cache fichier de 3 h de ChannelManager quand les codecs déclarés changent. Préfixe « 2- » :
+    /// passage aux Id externes à clé secrète (constat M3), pour ne pas servir un listage en cache de l'ancien format.
+    /// </remarks>
+    public string DataVersion => "2-r" + _settings.MediaSourceRevision.ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";

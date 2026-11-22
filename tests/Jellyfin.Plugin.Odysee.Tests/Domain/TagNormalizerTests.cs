@@ -10,26 +10,36 @@ public class TagNormalizerTests
     [Theory]
     [InlineData("nsfw", "nsfw")]
     [InlineData("NSFW", "nsfw")]
-    [InlineData("ns​fw", "nsfw")] // U+200B ZERO WIDTH SPACE (Cf)
-    [InlineData("ns‌‍fw", "nsfw")] // ZWNJ, ZWJ
-    [InlineData("﻿nsfw", "nsfw")] // BOM
-    [InlineData("ns­fw", "nsfw")] // trait d'union conditionnel
-    [InlineData("ns⁠fw", "nsfw")] // WORD JOINER
+    [InlineData("ns\u200Bfw", "nsfw")] // U+200B ZERO WIDTH SPACE (Cf)
+    [InlineData("ns\u200C\u200Dfw", "nsfw")] // ZWNJ, ZWJ
+    [InlineData("\uFEFFnsfw", "nsfw")] // BOM
+    [InlineData("ns\u00ADfw", "nsfw")] // trait d'union conditionnel
+    [InlineData("ns\u2060fw", "nsfw")] // WORD JOINER
     [InlineData("nsfw\U000E0041\U000E007F", "nsfw")] // caractères « tag » hors du plan de base
     [InlineData("ＮＳＦＷ", "nsfw")] // pleine largeur (NFKC)
     [InlineData("c：members-only", "c:members-only")] // deux-points pleine largeur
-    [InlineData("c:mem​bers-only", "c:members-only")]
+    [InlineData("c:mem\u200Bbers-only", "c:members-only")]
     [InlineData("  c:unlisted  ", "c:unlisted")]
     [InlineData("big   boobs", "big boobs")]
     [InlineData("big\tboobs", "big boobs")]
-    [InlineData("big boobs", "big boobs")] // espace insécable
-    [InlineData("big boobs", "big boobs")] // espace cadratin
-    [InlineData("big​ ​boobs", "big boobs")]
+    [InlineData("big\u00A0boobs", "big boobs")] // espace insécable
+    [InlineData("big\u2003boobs", "big boobs")] // espace cadratin
+    [InlineData("big\u200B \u200Bboobs", "big boobs")]
     [InlineData("a\u0001b", "ab")] // contrôle (Cc)
     [InlineData("ﬁlm", "film")] // ligature
     [InlineData("Ⅻ", "xii")]
+    [InlineData("nsf\u034Fw", "nsfw")] // COMBINING GRAPHEME JOINER (Mn, ignorable par défaut)
+    [InlineData("nsfw\uFE0F", "nsfw")] // sélecteur de variante (Mn)
+    [InlineData("nsfw\U000E0100", "nsfw")] // sélecteur de variante supplémentaire
+    [InlineData("nsfw\u3164", "nsfw")] // HANGUL FILLER (Lo, ramené à U+1160 par NFKC)
+    [InlineData("ns\uFFA0fw", "nsfw")] // HALFWIDTH HANGUL FILLER
+    [InlineData("ns\u115Ffw", "nsfw")]
+    [InlineData("ns\u17B4fw", "nsfw")]
+    [InlineData("ns\u180Bfw", "nsfw")]
+    [InlineData("ns\u061Cfw", "nsfw")]
+    [InlineData("c:mem\u034Fbers-only", "c:members-only")]
     [InlineData("", "")]
-    [InlineData("​", "")]
+    [InlineData("\u200B", "")]
     [InlineData("   ", "")]
     public void Normalize_ProducesComparableForm(string raw, string expected)
     {
@@ -57,7 +67,7 @@ public class TagNormalizerTests
     [Fact]
     public void Normalize_IsIdempotent()
     {
-        foreach (var raw in new[] { "ＮＳＦＷ", "c：mem​bers-only", "big  Boobs", "Ⅻ" })
+        foreach (var raw in new[] { "ＮＳＦＷ", "c：mem\u200Bbers-only", "big\u00A0\u00A0Boobs", "Ⅻ" })
         {
             var once = TagNormalizer.Normalize(raw)!;
             Assert.Equal(once, TagNormalizer.Normalize(once));

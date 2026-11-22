@@ -200,22 +200,25 @@ public class ClaimAccessGuardTests
     [Theory]
     [InlineData("c:members-only", ClaimAccessReason.MembersOnly)]
     [InlineData("C:Members-Only", ClaimAccessReason.MembersOnly)]
-    [InlineData("c:mem​bers-only", ClaimAccessReason.MembersOnly)] // espace de largeur nulle
-    [InlineData("​c:members-only", ClaimAccessReason.MembersOnly)]
+    [InlineData("c:mem\u200Bbers-only", ClaimAccessReason.MembersOnly)] // espace de largeur nulle
+    [InlineData("\u200Bc:members-only", ClaimAccessReason.MembersOnly)]
     [InlineData("c：members-only", ClaimAccessReason.MembersOnly)] // deux-points pleine largeur
     [InlineData("ｃ：ｍｅｍｂｅｒｓ-only", ClaimAccessReason.MembersOnly)]
     [InlineData(" c:members-only ", ClaimAccessReason.MembersOnly)]
-    [InlineData("c:members﻿-only", ClaimAccessReason.MembersOnly)]
+    [InlineData("c:members\uFEFF-only", ClaimAccessReason.MembersOnly)]
+    [InlineData("c:mem\u034Fbers-only", ClaimAccessReason.MembersOnly)] // joncteur de graphèmes (Mn)
+    [InlineData("c:members-only\u3164", ClaimAccessReason.MembersOnly)] // remplissage hangul (Lo)
+    [InlineData("c:pur\uFE0Fchase", ClaimAccessReason.Purchase)]
     [InlineData("c:purchase", ClaimAccessReason.Purchase)]
     [InlineData("c:purchase:4.99", ClaimAccessReason.Purchase)]
-    [InlineData("c:purch­ase:4.99", ClaimAccessReason.Purchase)] // trait d'union conditionnel
+    [InlineData("c:purch\u00ADase:4.99", ClaimAccessReason.Purchase)] // trait d'union conditionnel
     [InlineData("c:purchased-by-fans", ClaimAccessReason.Purchase)] // ADR-003 §9 : préfixe c:purchase*
     [InlineData("purchase:4.99", ClaimAccessReason.Purchase)] // ancienne forme (PURCHASE_TAG_OLD)
     [InlineData("c:rental", ClaimAccessReason.Rental)]
     [InlineData("c:rental:2.99:7d", ClaimAccessReason.Rental)]
     [InlineData("rental:2.99:7d", ClaimAccessReason.Rental)] // ancienne forme (RENTAL_TAG_OLD)
     [InlineData("c:unlisted", ClaimAccessReason.Unlisted)]
-    [InlineData("c:unlisted‍", ClaimAccessReason.Unlisted)]
+    [InlineData("c:unlisted\u200D", ClaimAccessReason.Unlisted)]
     [InlineData("c:private", ClaimAccessReason.Unlisted)]
     public void RestrictedTags_AreRefused_EvenWithoutFee(string tag, ClaimAccessReason expected)
     {
@@ -289,17 +292,21 @@ public class ClaimAccessGuardTests
 
     [Theory]
     [InlineData("NSFW")]
-    [InlineData("N​SFW")] // V8 : U+200B
-    [InlineData("ns‌fw")]
+    [InlineData("N\u200BSFW")] // V8 : U+200B
+    [InlineData("ns\u200Cfw")]
     [InlineData("ＮＳＦＷ")] // pleine largeur
     [InlineData(" nsfw ")]
     [InlineData("nsfw\t")]
-    [InlineData("Mature⁠")] // U+2060 WORD JOINER
+    [InlineData("Mature\u2060")] // U+2060 WORD JOINER
     [InlineData("nsfw\U000E0041")] // caractère « tag » (Cf hors du plan de base)
     [InlineData("big  boobs")]
-    [InlineData("big boobs")]
-    [InlineData("Big　Boobs")]
+    [InlineData("big\u00A0boobs")]
+    [InlineData("Big\u3000Boobs")]
     [InlineData("ℌentai")] // NFKC : ℌ → H
+    [InlineData("nsf\u034Fw")] // ignorables par défaut hors Cf
+    [InlineData("nsfw\uFE0F")]
+    [InlineData("nsfw\u3164")]
+    [InlineData("ma\uFFA0ture")]
     public void NormalizedMatureTags_AreExcluded(string tag)
     {
         var claim = Claims.Free();
@@ -389,8 +396,10 @@ public class ClaimAccessGuardTests
     [InlineData("a\u0000b")]
     [InlineData("a\nb")]
     [InlineData("a\u007Fb")]
-    [InlineData("a​b")]
+    [InlineData("a\u200Bb")]
     [InlineData("a\uD800b")]
+    [InlineData("a\u034Fb")]
+    [InlineData("a\u3164b")]
     public void InvalidClaimName_IsInvalid(string? name)
     {
         var claim = Claims.Free();
