@@ -281,9 +281,14 @@ L770-794, L2948-2956). Une chaîne de parents sans canal donne donc `NULL`. Or t
 `ParentId` ni `ItemIds`, comme « Reprendre » ou les rangées d'accueil, reçoit
 `TopParentIds = vues de l'utilisateur` (`LibraryManager.AddUserToQuery` L2097-2120). L'élément est exclu.
 
-Le même essai sur un élément de **dossier de recherche**, avec une reprise posée par l'API UserData, donne le même
-résultat : absent de `/UserItems/Resume`. **Toute vidéo regardée depuis la recherche globale n'apparaît donc pas dans
-« Reprendre »**, prototype compris.
+Le même essai a été fait sur un élément de **dossier de recherche** (`cf1b…`, `TopParentId = NULL` en base), avec
+une reprise posée par `POST /UserItems/{id}/UserData` : il est absent de `/UserItems/Resume`.
+
+Contrôle par le **même** chemin d'écriture, sur un élément de « Tendances » (`c40af2b1…`) : il **apparaît** dans
+`/UserItems/Resume`. L'écart vient donc bien du parent, et non du chemin d'écriture. **Toute vidéo regardée depuis la
+recherche globale n'apparaît donc pas dans « Reprendre »**, prototype compris.
+
+Les deux reprises factices ont été remises à 0 après l'essai.
 
 **Verdict : INFIRMÉ** sur le critère « présence dans `/UserItems/Resume` ». Le reste du mécanisme est confirmé.
 
@@ -424,7 +429,8 @@ NAS (V10).
    - rappel aussi appelé par la route de flux après expiration du cache de 5 min (le filtre passe avant : ordre
      correct) ;
    - le passage du modèle statique au modèle dynamique exige que les sources statiques déjà enregistrées soient
-     effacées (remise à zéro de la base en test).
+     effacées. C'est **déduit** de `ChannelManager.cs` L1171-1182 (réécriture seulement si `isNew` ou `forceUpdate`) ;
+     l'état mixte n'a pas été testé, la base ayant été remise à zéro avant L0.1.
 6. **ADR-003 §3a** :
    - « Guid utilisateur non vide » (une clé API porte `Jellyfin-UserId = 000…0`) ;
    - `FailedRequirements` vide sur échec : raison à recalculer pour le journal ;
@@ -450,17 +456,25 @@ NAS (V10).
 
 ### Préparation (orchestrateur)
 
-1. Charger cette version du plugin : `bash tests/l0/deploy.sh` depuis le worktree.
+Les scripts sont dans le worktree
+`/Users/jean/Documents/projets/mon-github/jellyfin-plugin-odysee/.claude/worktrees/agent-a3bcc8043f395d697`, appelé
+`$WT` ci-dessous ; ce worktree peut disparaître après fusion. Au 2026-11-22, le conteneur exécute déjà la DLL L0
+(montée depuis `artifacts/plugin/` du dépôt principal).
+
+1. Si une autre version a été chargée entre-temps : `bash $WT/tests/l0/deploy.sh`.
 2. Rendre le serveur joignable. Le conteneur n'écoute que sur `127.0.0.1:8096`.
-   - Sans modifier le compose : appareil en USB ou ADB réseau, puis `adb reverse tcp:8096 tcp:8096`, et serveur
-     `http://127.0.0.1:8096` dans l'application.
+   - Sans modifier le compose : appareil en USB, puis `adb reverse tcp:8096 tcp:8096`, et serveur
+     `http://127.0.0.1:8096` dans l'application. Par ADB réseau (`adb connect`), `adb reverse` est **NON VÉRIFIÉ**.
    - Sinon, publier le port sur le réseau local, ce qui modifie `docker/test/compose.yml` et demande l'accord de
      l'orchestrateur.
 3. Suivre le journal pendant les essais :
    `docker exec odysee-jellyfin-test sh -c 'tail -f $(ls -t /config/log/log_*.log | head -1)' | grep -E "L0-(PLAYBACKINFO|CALLBACK|GUARD|RELAY)|blocked-route"`.
-4. Vidéo de test (100 min, gratuite) : élément `f616ce4b60d887639b5da5cc1338cef7`, actuellement sous le dossier
-   `retention`, joignable par la recherche ou par un lien direct. On peut aussi prendre n'importe quel élément de
-   « Tendances ». **Au plus 2 vidéos différentes par tranche de 2 minutes.**
+4. Vidéos de test :
+   - pour H3 à H6, une vidéo **longue (plus de 30 min) de « Tendances » ou de « Récents »**, par exemple
+     `c40af2b1919f2a80ecea40c9c61c5064` (25 min) ou une plus longue, si elle est toujours listée ;
+   - `f616ce4b60d887639b5da5cc1338cef7` (100 min) se trouve désormais sous le dossier `retention`. Elle n'apparaîtra
+     **jamais** dans « Reprendre » (L0.6) : ne l'utiliser que pour H10.
+   - **Au plus 2 vidéos différentes par tranche de 2 minutes.**
 
 ### Pour chaque lecteur
 
@@ -477,14 +491,15 @@ Lecteurs à tester :
 | H3 | Lancer la lecture | Ligne `L0-PLAYBACKINFO client="<nom du client>"` (valeurs avant et après) ; puis `L0-GUARD "GET" ... range=...` (relais natif `stream?static=true`) **ou** son absence ; toute ligne `blocked-route` (tentative de HLS ou de remux) ; dans Tableau de bord → Activité, la méthode affichée (DirectPlay, DirectStream ou Transcode) |
 | H4 | La vidéo démarre-t-elle ? Le son est-il présent ? | Message d'erreur exact, s'il y en a un (photo) |
 | H5 | Mettre en pause **plus de 11 min**, puis sauter au-delà de 30 min | `L0-GUARD ... range="bytes=<grand>-"` puis `status=206` ; la lecture reprend-elle ? |
-| H6 | Arrêter vers 30 %, revenir à l'accueil | La vidéo est-elle dans « Reprendre » (seulement si elle est enfant de « Tendances » ou de « Récents », voir L0.6) ? La reprise repart-elle de la bonne position ? |
-| H7 | Erreurs : `bash tests/l0/setconf.sh '.L0ForceErrors="<claim>=NotAllowed"'`, puis Lecture ; refaire avec `RateLimitExceeded` et `NoCompatibleStream`, puis remettre `""` | Texte exact affiché (photo) ; l'application reste-t-elle utilisable ? |
-| H8 | Uniquement si H3 ou H4 échoue : `bash tests/l0/setconf.sh '.L0PlaybackMode="PathApiKey"'`, puis refaire H3 à H5, et remettre `"Flags"` | Le repli de l'ADR-003 §1 (`Path` = relais natif avec `ApiKey`) fonctionne-t-il sur ce lecteur ? |
+| H6 | Arrêter vers 30 %, revenir à l'accueil | La vidéo (de « Tendances » ou de « Récents ») est-elle dans « Reprendre » ? La reprise repart-elle de la bonne position ? |
+| H7 | Erreurs : `bash $WT/tests/l0/setconf.sh '.L0ForceErrors="<claim>=NotAllowed"'`, puis Lecture ; refaire avec `RateLimitExceeded` et `NoCompatibleStream`, puis remettre `""` | Texte exact affiché (photo) ; l'application reste-t-elle utilisable ? |
+| H8 | Uniquement si H3 ou H4 échoue : `bash $WT/tests/l0/setconf.sh '.L0PlaybackMode="PathApiKey"'`, puis refaire H3 à H5, et remettre `"Flags"` | Le repli de l'ADR-003 §1 (`Path` = relais natif avec `ApiKey`) fonctionne-t-il sur ce lecteur ? |
 | H9 | Lire un résultat de la recherche globale | Lecture possible ? Présent dans « Reprendre » après arrêt ? (absence attendue, voir L0.6) |
+| H10 | Lire `f616…` (élément conservé, trouvé par la recherche « Mike Wood ») | La lecture reprend-elle à environ 50 min, position enregistrée par Jellyfin ? L'élément reste-t-il absent de « Reprendre » (attendu) ? |
 
 ### À rapporter
 
-Pour chaque lecteur : version de l'application, puis résultat de H1 à H9 avec les lignes de journal correspondantes,
+Pour chaque lecteur : version de l'application, puis résultat de H1 à H10 avec les lignes de journal correspondantes,
 en masquant tout `ApiKey`.
 
 ## Points non couverts
