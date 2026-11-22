@@ -1,0 +1,11 @@
+[
+  {
+    "guid": "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2",
+    "name": "Odysee",
+    "description": "Browse, search and watch free Odysee videos in Jellyfin 12, with direct playback and no transcoding.",
+    "overview": "Odysee channel and global search for Jellyfin 12",
+    "owner": "garnajee",
+    "category": "Channel",
+    "versions": []
+  }
+]

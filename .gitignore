@@ -509,3 +509,6 @@ dist/
 
 # Clones de référence et fichiers de travail des agents
 .work/
+
+# Copies de travail isolées des agents
+.claude/worktrees/
