@@ -52,14 +52,22 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PlayPathBuilder>();
         serviceCollection.AddSingleton<OdyseeItemLookup>();
 
+        // L0 (phase 3) experiment services.
+        serviceCollection.AddSingleton<L0.L0Runtime>();
+        serviceCollection.AddSingleton<L0.L0RelayAddress>();
+        serviceCollection.AddSingleton<L0.L0RetentionRegistry>();
+        serviceCollection.AddSingleton<L0.L0RetentionService>();
+        serviceCollection.AddHttpContextAccessor();
+        serviceCollection.AddHostedService<L0.L0HostedService>(); // L0.7
+
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
         serviceCollection.AddSingleton<IChannel, OdyseeChannel>();
 
-        // Garde-fous transcodage + réécriture PlaybackInfo (voir OdyseeTranscodeGuardFilter pour le choix MVC).
+        // L0: stream guard (ADR-003 §3a/§6) + PlaybackInfo flags (ADR-003 §1). Prototype filters no longer registered.
         serviceCollection.Configure<MvcOptions>(options =>
         {
-            options.Filters.Add<OdyseeTranscodeGuardFilter>();
-            options.Filters.Add<OdyseePlaybackInfoFilter>();
+            options.Filters.Add<L0.L0StreamGuardFilter>();
+            options.Filters.Add<L0.L0PlaybackInfoFilter>();
         });
     }
 

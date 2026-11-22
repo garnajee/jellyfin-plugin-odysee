@@ -3,6 +3,7 @@ using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Odysee;
 
@@ -43,14 +44,17 @@ public sealed class OdyseeRequestThrottle : IDisposable
 public sealed class OdyseeThrottleHandler : DelegatingHandler
 {
     private readonly OdyseeRequestThrottle _throttle;
+    private readonly Microsoft.Extensions.Logging.ILogger<OdyseeThrottleHandler>? _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeThrottleHandler"/> class.
     /// </summary>
     /// <param name="throttle">Sémaphore partagé.</param>
-    public OdyseeThrottleHandler(OdyseeRequestThrottle throttle)
+    /// <param name="logger">Journal (L0 : chaque requête Odysee est tracée, requête masquée).</param>
+    public OdyseeThrottleHandler(OdyseeRequestThrottle throttle, Microsoft.Extensions.Logging.ILogger<OdyseeThrottleHandler>? logger = null)
     {
         _throttle = throttle;
+        _logger = logger;
     }
 
     /// <inheritdoc />
@@ -60,7 +64,28 @@ public sealed class OdyseeThrottleHandler : DelegatingHandler
         try
         {
             // Le corps est lu dans la portée du sémaphore par HttpClient (ResponseContentRead par défaut).
-            return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+#pragma warning disable CA1848, CA2254
+            if (_logger is not null && request.RequestUri is { } uri)
+            {
+                string? method = null;
+                if (request.Content is not null && uri.AbsolutePath.Contains("proxy", StringComparison.Ordinal))
+                {
+                    var body = await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    var i = body.IndexOf("\"method\":\"", StringComparison.Ordinal);
+                    method = i >= 0 ? body.Substring(i + 10, Math.Max(0, body.IndexOf('"', i + 10) - (i + 10))) : null;
+                }
+
+                _logger.LogInformation(
+                    "L0-ODYSEE-HTTP {Method} {Host}{Path} rpc={Rpc} -> {Status}",
+                    request.Method,
+                    uri.Host,
+                    uri.AbsolutePath,
+                    method,
+                    (int)response.StatusCode);
+            }
+#pragma warning restore CA1848, CA2254
+            return response;
         }
         finally
         {

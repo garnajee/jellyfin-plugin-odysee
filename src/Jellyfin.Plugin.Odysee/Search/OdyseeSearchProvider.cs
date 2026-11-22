@@ -42,6 +42,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
     private readonly ILogger<OdyseeSearchProvider> _logger;
     private readonly ConcurrentDictionary<string, Lazy<Task<Guid[]>>> _inflight = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _materializeLock = new(1, 1);
+    private int _l0Req;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeSearchProvider"/> class.
@@ -156,21 +157,37 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
             return Array.Empty<SearchResult>();
         }
 
+        // L0.9 instrumentation (timestamps come from the Jellyfin log line).
+        var reqNo = System.Threading.Interlocked.Increment(ref _l0Req);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var types = string.Join(",", query.IncludeItemTypes);
+#pragma warning disable CA1848, CA2254
+        _logger.LogInformation("L0-SEARCH #{N} start term={Term} types=[{Types}] media=[{Media}] limit={Limit} parent={Parent} alreadyCancelled={Cancelled}", reqNo, term, types, string.Join(",", query.MediaTypes), query.Limit, query.ParentId, cancellationToken.IsCancellationRequested);
+        using var reg = cancellationToken.Register(() => _logger.LogInformation("L0-SEARCH #{N} REQUEST TOKEN CANCELLED after {Ms} ms", reqNo, sw.ElapsedMilliseconds));
+
         Guid[] ids;
         if (_cache.TryGetValue("odysee:searchids:" + term, out Guid[]? cached) && cached is not null)
         {
             ids = cached;
+            _logger.LogInformation("L0-SEARCH #{N} served from id cache: {Count}", reqNo, ids.Length);
         }
         else
         {
             // Une seule matérialisation en vol par terme, partagée par les requêtes parallèles.
-            var lazy = _inflight.GetOrAdd(term, t => new Lazy<Task<Guid[]>>(() => MaterializeAsync(t, channel, user)));
+            var created = false;
+            var lazy = _inflight.GetOrAdd(term, t => { created = true; return new Lazy<Task<Guid[]>>(() => MaterializeAsync(t, channel, user)); });
+            _logger.LogInformation("L0-SEARCH #{N} inflight {State}", reqNo, created ? "CREATED" : "joined");
             try
             {
                 ids = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
                 _cache.Set("odysee:searchids:" + term, ids, OdyseeConstants.ResponseCacheDuration);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("L0-SEARCH #{N} wait aborted by OperationCanceledException after {Ms} ms (SearchManager will swallow it -> empty)", reqNo, sw.ElapsedMilliseconds);
+                throw;
+            }
+            catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Recherche Odysee : matérialisation impossible");
                 return Array.Empty<SearchResult>();
@@ -182,6 +199,8 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
         }
 
         var limit = query.Limit is > 0 ? query.Limit.Value : ids.Length;
+        _logger.LogInformation("L0-SEARCH #{N} return {Count} ids (limit {Limit}) after {Ms} ms", reqNo, Math.Min(limit, ids.Length), limit, sw.ElapsedMilliseconds);
+#pragma warning restore CA1848, CA2254
         return ids.Take(limit).Select((id, index) => new SearchResult(id, MaxScore - (index * 0.01f))).ToList();
     }
 
@@ -191,9 +210,14 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
     private async Task<Guid[]> MaterializeAsync(string term, MediaBrowser.Controller.Channels.Channel channel, Jellyfin.Database.Implementations.Entities.User user)
     {
         // Pas de jeton d'annulation de la requête : la tâche est partagée entre requêtes parallèles.
+        var msw = System.Diagnostics.Stopwatch.StartNew();
+#pragma warning disable CA1848, CA2254
+        _logger.LogInformation("L0-SEARCH materialize start term={Term}", term);
         await _materializeLock.WaitAsync().ConfigureAwait(false);
+        _logger.LogInformation("L0-SEARCH materialize lock acquired after {Ms} ms", msw.ElapsedMilliseconds);
         try
         {
+            using var done = new MaterializeLog(_logger, term, msw);
             var folderExternalId = OdyseeChannel.SearchFolderPrefix + term;
             var folderId = _libraryManager.GetNewItemId("odysee-search:" + term, typeof(Folder));
             if (_libraryManager.GetItemById(folderId) is not Folder folder)
@@ -231,6 +255,25 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
         {
             _materializeLock.Release();
         }
+#pragma warning restore CA1848, CA2254
+    }
+
+    private sealed class MaterializeLog : IDisposable
+    {
+        private readonly ILogger _logger;
+        private readonly string _term;
+        private readonly System.Diagnostics.Stopwatch _sw;
+
+        public MaterializeLog(ILogger logger, string term, System.Diagnostics.Stopwatch sw)
+        {
+            _logger = logger;
+            _term = term;
+            _sw = sw;
+        }
+
+#pragma warning disable CA1848, CA2254
+        public void Dispose() => _logger.LogInformation("L0-SEARCH materialize end term={Term} total {Ms} ms", _term, _sw.ElapsedMilliseconds);
+#pragma warning restore CA1848, CA2254
     }
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
