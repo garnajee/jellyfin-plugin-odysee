@@ -123,7 +123,9 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
   titres `[Payant]`, pas de `People`, `Overview` en texte brut), `RetentionRegistry.cs`, `RetentionService.cs`,
   `Security/PluginKeyStore.cs` (clé d'identité).
 - **Tests d'acceptation** (ADR-002 V1 bis, V1 ter, V2, V3, V7, V8, V9, V11, V12) :
-  - clé d'identité : création 0600, absence ou incohérence → canal désactivé sans régénération (RS-M3) ;
+  - clé d'identité : création 0600, absence ou incohérence → canal désactivé sans régénération (RS-M3) ; une base du
+    prototype (`ExternalId` de 40 hexadécimaux) ne déclenche pas l'alerte et ses éléments sont purgés au listage
+    suivant ;
   - claim retrouvé par `ProviderIds` + vérification HMAC ; `ExternalId` forgé → aucune source ;
   - test par réflexion « aucune URL d'éditeur » ; pas d'`ISupportsMediaProbe` ; `ContentType = Clip` (RS-F1) ;
   - `Overview` en texte brut (RS-F7) ;

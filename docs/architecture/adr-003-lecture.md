@@ -241,7 +241,11 @@ de refus (§6).** Pour chaque requête, donc pour chaque requête Range et à ch
    (RS-M3, ADR-002 §1 c). Cela ferme le trou du fait 7.
 2. **Identité** : déterminée par `OdyseeIdentityResolver` à partir du seul claim `Jellyfin-UserId` du principal
    (ADR-004 §5, RS-M5) ; jamais d'un paramètre `userId`.
-3. **Revérification Jellyfin** par `IAuthorizationService.AuthorizeAsync(User, <DefaultPolicy>)`, en réutilisant
+3. **Visibilité de l'élément** : `item.IsVisibleStandalone(user)` (`BaseItem.cs` L2075-2083, qui inclut
+   `Channel.IsChannelVisible` et le contrôle parental par `OfficialRating`, L1898 et suivantes). Refus : **404**
+   identique à un Id inconnu. Placé **avant** la revérification, pour qu'un utilisateur bloqué (accès distant,
+   planning) ne puisse pas distinguer un élément existant d'un Id inconnu par un 403.
+4. **Revérification Jellyfin** par `IAuthorizationService.AuthorizeAsync(User, <DefaultPolicy>)`, en réutilisant
    la politique par défaut de l'hôte (`ApiServiceCollectionExtensions.cs` L63-68, `DefaultAuthorizationHandler.cs`
    L41-93) :
    - utilisateur existant et non désactivé ;
@@ -251,9 +255,6 @@ de refus (§6).** Pour chaque requête, donc pour chaque requête Range et à ch
    Ce code n'est pas recopié : il est appelé tel quel. Le fonctionnement de l'appel programmatique est déduit du
    code, **NON VÉRIFIÉ** (L0). En repli : réimplémenter ces trois tests avec `INetworkManager.IsInLocalNetwork` et
    `UserEntityExtensions.IsParentalScheduleAllowed` (`Jellyfin.Data/UserEntityExtensions.cs` L148). Refus : 403.
-4. **Visibilité de l'élément** : `item.IsVisibleStandalone(user)` (`BaseItem.cs` L2075-2083, qui inclut
-   `Channel.IsChannelVisible` et le contrôle parental par `OfficialRating`, L1898 et suivantes). Refus : **404**
-   identique à un Id inconnu.
 5. **Action autorisée** : seules les quatre actions `Videos.*Stream*` avec `static=true` passent ; toute action de la
    liste de refus (§6), ou `static` absent : 403.
 6. **Débit** (§8) : limite par (utilisateur, claim), concurrence des relais par utilisateur et globale, budget.

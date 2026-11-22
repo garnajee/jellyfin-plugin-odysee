@@ -122,6 +122,11 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
   | Clé absente **alors que** des éléments Odysee existent en base ou qu'une valeur de contrôle est configurée (cas d'une restauration : la sauvegarde de Jellyfin ne copie pas `DataPath/odysee`, `BackupService.cs` L407-456, alors que la restauration recopie `Data`, L156) | Même chose : canal désactivé et alerte. L'administrateur restaure le fichier, ou accepte explicitement une nouvelle clé (action d'administration qui annonce la perte des reprises) |
   | Clé présente mais incohérente : valeur de contrôle différente, ou `HMAC(clé, claim)` différent de l'`ExternalId` pour un échantillon de 5 éléments Odysee en base (claim lu dans `ProviderIds["Odysee"]`) | Même chose |
 
+- **Seuls les éléments au nouveau format comptent** pour ces contrôles : un « élément Odysee en base » est un élément
+  du canal Odysee dont l'`ExternalId` a la forme nouvelle (32 hexadécimaux minuscules). Les éléments hérités du
+  prototype (`ExternalId` = `claim_id` de 40 hexadécimaux) ne déclenchent ni l'alerte de clé absente ni l'échantillon
+  de cohérence. Ce sont des restes de l'environnement de test : ils sont purgés au listage suivant (`deadIds`), et leurs
+  reprises sont perdues (environnement de test seulement, aucune installation hors test n'existe).
 - La clé doit figurer dans la documentation de sauvegarde et de restauration (ADR-004 §3).
 
 #### 1 b. Retrouver le claim depuis l'`ExternalId`
@@ -408,7 +413,7 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 | # | Contrôle | Type | Responsable |
 |---|---|---|---|
 | V1 | Formule d'Id figée avec une clé de test fixe (valeur attendue pour un claim et une clé) ; domaines `odysee:item:`/`odysee:folder:` distincts ; nom de canal et type inchangés | Unitaire | expert tests |
-| V1 bis | Clé d'identité : créée en 0600 sous des dossiers 0700 ; absente avec des éléments Odysee en base, tronquée, ou incohérente avec l'échantillon → canal désactivé, alerte, **aucune** nouvelle clé écrite ; premier démarrage → clé + valeur de contrôle | Unitaire + conteneur | expert sécurité |
+| V1 bis | Clé d'identité : créée en 0600 sous des dossiers 0700 ; absente avec des éléments Odysee en base, tronquée, ou incohérente avec l'échantillon → canal désactivé, alerte, **aucune** nouvelle clé écrite ; premier démarrage → clé + valeur de contrôle ; base du prototype (éléments à `ExternalId` de 40 hexadécimaux seulement, aucune clé) → premier démarrage normal, anciens éléments purgés au listage suivant | Unitaire + conteneur | expert sécurité |
 | V1 ter | Rappel dynamique avec un `ExternalId` forgé (claim valide mais HMAC faux) → liste vide, zéro appel réseau | Unitaire | expert sécurité |
 | V1 quater | Anonyme : `/Videos/{id}/stream` sur un élément Odysee existant et sur un Id inconnu → réponses identiques (statut, `Content-Type`, corps) ; même chose pour chaque action refusée par le plugin | Conteneur | expert sécurité |
 | V2 | Élément regardé à 30 %, sorti de « Tendances » (listage forcé sans lui) : supprimé, puis recréé sous `retention` en moins de 60 s, même Id, `PlaybackPositionTicks` conservé, présent dans `/UserItems/Resume`. **Recommencer moins de 3 h après** (seconde recréation, suffixe de génération) | Conteneur (script) | orchestrateur |
