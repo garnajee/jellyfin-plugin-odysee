@@ -1,6 +1,10 @@
 # ADR-003 — Lecture : modèle de source, relais, contrôle d'accès, codec, anti-transcodage, débit, garde financière
 
-- Statut : **proposé** (phase 2, 2026-11-20). La question « redirection 302 ou relais serveur » est **tranchée**
+Amendé le 2026-11-20 (revue sécurité)
+
+- Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (RS-H1, RS-M1, RS-M2, RS-M3,
+  RS-M5, RS-M9, RS-F1, RS-F4, RS-F5, RS-F6). Les constats de cette revue portent le préfixe `RS-` ; M1 à M3, F1 à F11
+  sans préfixe désignent l'audit de phase 0. La question « redirection 302 ou relais serveur » est **tranchée**
   (§1), d'après le test de l'orchestrateur du 2026-11-20.
 - Auteur : architecte Jellyfin
 - Références : audit phase 0 (M1, M2, M3, F1, F2, F3, F7, F8, F10), `prototype-results.md` (lignes 3 à 9e),
@@ -60,6 +64,9 @@ v12.4 `0a580ce`, `src/components/playback/playbackmanager.js`). `atv:` = jellyfi
    clé = `claimId + "Odysee" + "16"` (`ChannelManager.cs` env. L933-962). **Toute personne qui atteint le serveur et
    connaît un claim d'un élément présent en base peut faire relayer la vidéo par le NAS**, ce qui consomme la bande
    passante et le budget de débit Odysee du foyer. Le plugin doit fermer ce trou pour ses propres éléments.
+   - Amendement RS-M3 : l'`ExternalId` devient un HMAC du claim sous une clé du plugin (ADR-002 §1), si bien que l'Id
+     n'est plus calculable ; `StreamGuardFilter` (§3a) reste la protection principale, et tout refus anonyme est
+     indiscernable d'un Id inconnu (ADR-002 §1 c).
 8. **Modèles de source** (`jellyfin12-study.md` §5.4 bis) :
    - **statique** : `ChannelItemInfo.MediaSources`, enregistré dans `channelmediasourceinfos.json`, réécrit seulement
      si `isNew` ou `forceUpdate` (`ChannelManager.cs` L1171-1182) ;
@@ -115,10 +122,28 @@ v12.4 `0a580ce`, `src/components/playback/playbackmanager.js`). `atv:` = jellyfi
 
 #### Orienter chaque client vers le relais
 
-Le filtre de résultat `PlaybackInfoFilter` réécrit chaque source d'un élément Odysee **jugée lisible en direct par
-le serveur** :
+Le filtre de résultat `PlaybackInfoFilter` s'applique à **toute** réponse `PlaybackInfo` (GET `Items/{itemId}/PlaybackInfo`
+et POST, `MediaInfoController.cs` L72 et suivantes), **y compris les réponses d'erreur**, et à **toute** source d'un
+élément Odysee qu'elle contient, quel que soit le jugement de lecture directe (RS-M2).
 
-| Champ (réponse `PlaybackInfo` uniquement) | Valeur | Effet visé |
+- **Pourquoi toutes les sources** : la version initiale ne nettoyait que les sources jugées lisibles en direct. Or un
+  profil incompatible ou un retour anticipé (`if (info.ErrorCode is not null) return info;`, `MediaInfoController.cs`
+  L184-187) renvoie des sources non retouchées : l'adresse loopback (`Path`) et le marqueur
+  (`RequiredHttpHeaders`) fuiraient vers le client.
+- **Effacés sur toute source Odysee de toute réponse** : `Path`, `RequiredHttpHeaders`, `TranscodingUrl` (et
+  `TranscodingContainer`, `TranscodingSubProtocol`). Ensuite seulement, les drapeaux d'orientation du tableau
+  ci-dessous sont posés sur les sources jugées lisibles.
+- **Ne jamais modifier une instance partagée** : le rappel dynamique est mis en cache 5 min par `ExternalId` et
+  partagé entre utilisateurs (`ChannelManager.cs` L404-416), et `MediaSourceManager` modifie ces instances sur place
+  (`MediaSourceManager.cs` L203-224). La réponse normale porte des copies (`MediaInfoHelper.cs` L111-113), mais le filtre
+  ne s'y fie pas : il **remplace chaque source Odysee de la réponse par sa propre copie** (sérialisation puis
+  désérialisation, comme l'hôte) **avant** toute écriture. Effacer `Path` sur une instance du cache casserait le relais
+  pour tous ; y poser un `ApiKey` le ferait fuir entre utilisateurs.
+- **Détection d'un élément Odysee (RS-F6)** : par l'argument d'action lié `itemId` de type `Guid`
+  (`ActionExecutingContext.ActionArguments`), puis `ILibraryManager.GetItemById` et `item.ChannelId` égal à l'Id du
+  canal Odysee. Pas de comparaison de chaînes de route, pas de test sur le nom.
+
+| Champ (réponse `PlaybackInfo` uniquement, sur la copie) | Valeur | Effet visé |
 |---|---|---|
 | `SupportsDirectPlay` | `false` | Web : `supportsDirectPlay()` renvoie faux (web: L614), donc `enableDirectPlay` est faux |
 | `SupportsDirectStream` | `true` | Web : branche `Static: true` (web: L2884-2903), donc relais natif |
@@ -133,7 +158,8 @@ le serveur** :
   lecteur), puis lecteur natif Android (ExoPlayer) si présent.
 - `SupportsDirectStream=true` pourrait amener un client à demander un remux (`stream` sans `static`) : le filtre de
   garde le refuse (§6), et le test doit le révéler.
-- **Repli si un client prioritaire refuse ces drapeaux** : `Path` = URL du relais natif avec le jeton du demandeur.
+- **Repli si un client prioritaire refuse ces drapeaux** : `Path` = URL du relais natif avec le jeton du demandeur,
+  posé **uniquement sur la copie de la réponse**, jamais sur la source dynamique mise en cache (RS-M2).
   - Forme : `{adresse publique}/Videos/{id}/stream.mp4?static=true&mediaSourceId=…&ApiKey=<jeton de la requête>`.
   - Le jeton est lu par `IAuthorizationContext.GetAuthorizationInfo(HttpRequest)`
     (`MediaBrowser.Controller/Net/IAuthorizationContext.cs` L16-23).
@@ -150,10 +176,12 @@ le serveur** :
     aucun ffprobe, aucun Id en double.
   - Un élément de canal sans `Path` garde `LocationType.Remote` (`BaseItem.cs` L348-364) : il reste affiché comme
     lisible par les clients.
-- `GetChannelItemMediaInfo(claimId)` renvoie **une seule source** :
+- `OdyseeChannel` n'implémente **jamais** `ISupportsMediaProbe` (ADR-002 §6 bis, RS-F1).
+- `GetChannelItemMediaInfo(externalId)` retrouve le claim par l'élément et `ProviderIds["Odysee"]`, avec vérification
+  HMAC (ADR-002 §1 b, RS-M3), puis renvoie **une seule source** :
   - `Id` vide (normalisé à l'Id de l'élément) ;
   - `Protocol=Http`, `Container=mp4`, `Path` = URL de relais loopback calculée **à l'exécution** (§4) ;
-  - `RequiredHttpHeaders["User-Agent"]` = marqueur de relais (§3) ;
+  - `RequiredHttpHeaders["User-Agent"]` = marqueur de relais propre au claim (§3b, RS-F4) ;
   - `MediaStreams` = **codecs réels** issus de la sonde (§5), sinon le repli décrit au §5 ;
   - `RunTimeTicks`, `Size`, `SupportsProbing=false`.
 - **Règle de réservation : le rappel n'appelle le réseau que sous réservation.** Le rappel dynamique est appelé sans
@@ -166,8 +194,12 @@ le serveur** :
 
   De plus, certains clients appellent peut-être `PlaybackInfo` depuis une page de détail, sans lire (**NON VÉRIFIÉ**,
   lot L0.2). Le rappel ne déclenche donc la résolution RSS et la sonde (§5) **que si une réservation existe pour ce
-  claim**. Une réservation est créée par le filtre d'action exécuté avant `PlaybackInfo` (utilisateur authentifié,
-  budget décompté, §8) ou par `StreamGuardFilter` (§3a), et vit 30 s. Sans réservation, le rappel renvoie la source
+  claim**. Une réservation est créée par le filtre d'action exécuté avant `PlaybackInfo` (utilisateur identifié par
+  `OdyseeIdentityResolver`, budget décompté, §8) ou par `StreamGuardFilter` (§3a), et vit 30 s. Elle est **rendue**
+  au budget si aucune requête de flux n'arrive dans ces 30 s, sauf si la résolution RSS a déjà eu lieu (§8, RS-H1).
+  **Conditionnel (L0.2 en cours)** : si L0.2 montre des `PlaybackInfo` sans lecture, la réservation et la sonde sont
+  déplacées à la **première requête de flux** (`StreamGuardFilter`) ; `PlaybackInfo` ne fait alors plus aucun appel
+  réseau et utilise le codec connu ou le repli. Sans réservation, le rappel renvoie la source
   avec le codec déjà connu (`CodecStore`), sinon avec le repli h264/aac, **sans aucun appel réseau**. L'invariant « le
   listage et les analyses ne touchent jamais la voie RSS » est ainsi conservé, et le budget par utilisateur garde son
   sens.
@@ -176,8 +208,10 @@ le serveur** :
   `NotAllowed` (§7).
 - Le cache de 5 min de Jellyfin est partagé entre utilisateurs. C'est acceptable, car la source ne contient **aucune
   donnée propre à un utilisateur ni aucun secret durable** :
-  - le marqueur tourne à chaque démarrage ;
-  - l'URL signée n'est jamais dans la source.
+  - le marqueur est propre au claim, change toutes les heures et dépend d'une clé tirée à chaque démarrage (§3b) ;
+  - le marqueur seul n'ouvre pas le point loopback : un ticket à usage unique est exigé (§3b, RS-M1) ;
+  - l'URL signée n'est jamais dans la source ;
+  - le filtre de réponse ne modifie jamais ces instances (§1, RS-M2).
 - **Gains** par rapport au modèle statique du prototype :
   1. les codecs réels sont connus **avant** le calcul de lecture directe, ce que le filtre de résultat ne permet pas
      (il s'exécute après `MediaInfoHelper`) ;
@@ -186,20 +220,27 @@ le serveur** :
   4. le contournement `MediaSourceRevision`/`DateModified` du prototype disparaît.
 - **Repli si L0 échoue** (par exemple un client qui exige des sources statiques dans `Fields=MediaSources`) : modèle
   statique du prototype.
-  - `Path` = URL de relais **sans jeton** ; le marqueur est remplacé par la seule vérification de permis (§3).
+  - `Path` = URL de relais **sans jeton** ; le marqueur (qui ne peut plus tourner, la source étant stockée) est remplacé par la seule consommation d'un
+    ticket (§3a).
   - Codec supposé h264/aac.
   - La sonde se fait dans un filtre d'action **avant** `PlaybackInfo`. En cas de discordance, le filtre de résultat
     réévalue la compatibilité avec `StreamBuilder` (public dans `Jellyfin.Model`) et le profil reçu, puis pose
     `NoCompatibleStream`.
 
-### 3. Contrôle d'accès : relais natif authentifié, permis court et point loopback verrouillé (M1, M2, M3, F10)
+### 3. Contrôle d'accès : relais natif authentifié, ticket à usage unique et point loopback verrouillé (M1, M2, M3, F10 ; RS-M1, RS-M3, RS-M9, RS-F4, RS-F5, RS-F6)
 
-**a. Filtre d'action `StreamGuardFilter` sur `Videos/{id}/stream[.ext]` (GET et HEAD) pour un élément Odysee.**
-Pour chaque requête, donc pour chaque requête Range et à chaque saut, dans l'ordre :
+**a. Filtre d'action `StreamGuardFilter` sur `Videos/{id}/stream[.ext]` (GET et HEAD) et sur les actions de la liste
+de refus (§6).** Pour chaque requête, donc pour chaque requête Range et à chaque saut, dans l'ordre :
 
-1. `static=true` est obligatoire ; sinon 403 (§6).
-2. **Un utilisateur authentifié est obligatoire** : claim `Jellyfin-UserId` non vide. Une requête anonyme reçoit 401,
-   ce qui ferme le trou du fait 7. Une clé API d'administration sans utilisateur reçoit aussi 401 (documenté).
+0. **Élément Odysee ?** Par l'argument d'action lié de type `Guid` (`itemId`, `routeItemId` ou `videoId` dans
+   `ActionArguments`), puis `item.ChannelId` égal à l'Id du canal Odysee (RS-F6). Sinon, le filtre n'intervient pas.
+1. **Requête anonyme** (aucun claim `Jellyfin-UserId`) ou **clé API sans utilisateur** : le plugin lève
+   `ResourceNotFoundException` (`MediaBrowser.Common/Extensions/ResourceNotFoundException.cs` L8). L'hôte répond alors
+   exactement comme pour un Id inconnu (404 `text/plain`, `ExceptionMiddleware.cs` L93-98, L132 ; `StreamingHelpers.cs`
+   L110-111). Ce contrôle passe **avant** tout autre, pour qu'aucun 401 ni 403 ne révèle l'existence de l'élément
+   (RS-M3, ADR-002 §1 c). Cela ferme le trou du fait 7.
+2. **Identité** : déterminée par `OdyseeIdentityResolver` à partir du seul claim `Jellyfin-UserId` du principal
+   (ADR-004 §5, RS-M5) ; jamais d'un paramètre `userId`.
 3. **Revérification Jellyfin** par `IAuthorizationService.AuthorizeAsync(User, <DefaultPolicy>)`, en réutilisant
    la politique par défaut de l'hôte (`ApiServiceCollectionExtensions.cs` L63-68, `DefaultAuthorizationHandler.cs`
    L41-93) :
@@ -209,16 +250,40 @@ Pour chaque requête, donc pour chaque requête Range et à chaque saut, dans l'
 
    Ce code n'est pas recopié : il est appelé tel quel. Le fonctionnement de l'appel programmatique est déduit du
    code, **NON VÉRIFIÉ** (L0). En repli : réimplémenter ces trois tests avec `INetworkManager.IsInLocalNetwork` et
-   `UserEntityExtensions.IsParentalScheduleAllowed` (`Jellyfin.Data/UserEntityExtensions.cs` L148).
+   `UserEntityExtensions.IsParentalScheduleAllowed` (`Jellyfin.Data/UserEntityExtensions.cs` L148). Refus : 403.
 4. **Visibilité de l'élément** : `item.IsVisibleStandalone(user)` (`BaseItem.cs` L2075-2083, qui inclut
-   `Channel.IsChannelVisible` et le contrôle parental par `OfficialRating`, L1898 et suivantes).
-5. **Budget de débit** par utilisateur et par claim (§8).
-6. **Permis** : enregistrement en mémoire de `(claimId, expiration = maintenant + 60 s)`, renouvelé à chaque requête.
+   `Channel.IsChannelVisible` et le contrôle parental par `OfficialRating`, L1898 et suivantes). Refus : **404**
+   identique à un Id inconnu.
+5. **Action autorisée** : seules les quatre actions `Videos.*Stream*` avec `static=true` passent ; toute action de la
+   liste de refus (§6), ou `static` absent : 403.
+6. **Débit** (§8) : limite par (utilisateur, claim), concurrence des relais par utilisateur et globale, budget.
+7. **Ticket à usage unique (RS-M1)** : dépôt en mémoire d'un crédit `(claimId, empreinte d'utilisateur,
+   expiration = maintenant + 10 s)`, juste avant l'exécution de l'action. Magasin borné : au plus 4 tickets en attente
+   par claim et 64 au total, le plus ancien étant retiré en cas de dépassement.
 
-Ce filtre règle **M3 sans aucun jeton du plugin** : l'identité et les droits sont ceux de la session Jellyfin,
+Ce filtre règle M3 **sans aucun jeton du plugin** : l'identité et les droits sont ceux de la session Jellyfin,
 revérifiés à chaque requête. Si l'accès distant est retiré, si le planning parental se ferme ou si l'utilisateur est
 désactivé, la requête suivante échoue. L'identité Odysee n'est **jamais** choisie par un paramètre d'URL. En V1, la
 lecture est toujours anonyme côté Odysee (voie RSS).
+
+**Pourquoi un ticket plutôt que le permis de 60 s (RS-M1).** Le permis initial était une autorisation **ambiante** :
+pendant 60 s, toute requête au point loopback portant le marqueur passait. Or le marqueur est transmis à ffmpeg par
+l'hôte (`EncodingHelper.GetUserAgentParam`, `EncodingHelper.cs` L523-525, `-user_agent`) : toute action de l'hôte
+oubliée dans la liste de refus du §6 aurait pu faire lire la source par ffmpeg pendant la durée du permis. La sécurité
+dépendait donc de l'exhaustivité de la liste. Avec le ticket, **le refus est la règle par défaut** : seule une action
+que `StreamGuardFilter` a explicitement autorisée dépose un crédit.
+
+- Le ticket **ne peut pas être transmis** au point loopback : le relais ne transmet que `User-Agent` et `Range`
+  (`FileStreamResponseHelpers.cs` L38-53), et la source (donc `Path`) est en cache 5 min et partagée
+  (`ChannelManager.cs` L404-416). C'est donc un **crédit côté serveur, par claim**.
+- Il est consommé presque aussitôt : l'action externe fait le GET loopback **de façon synchrone** pendant son
+  exécution (`VideosController.cs` L455-459, puis `FileStreamResponseHelpers.cs` L35-57).
+- Le point loopback consomme atomiquement le ticket valide le plus ancien de ce claim. Un ticket non consommé expire
+  au bout de 10 s et est compté (statistique « tickets expirés »).
+- Course résiduelle : un processus local qui connaît le marqueur du claim et de l'heure pourrait consommer le ticket
+  pendant les quelques millisecondes qui séparent le dépôt de la consommation ; la requête légitime échoue alors
+  (404 amont, compté). Ce cas suppose déjà un accès local et la connaissance du marqueur.
+- La notion de « claim chaud » (URL signée en cache, §8) ne sert plus qu'au budget ; elle n'ouvre plus le point.
 
 **b. Point loopback `GET /Odysee/Relay/{claimId}`** (`[AllowAnonymous]`, car le relais natif n'envoie aucune
 authentification). Il ne répond 302 que si **toutes** les conditions suivantes sont réunies ; sinon 404 sans
@@ -229,15 +294,56 @@ détail :
 | `claimId` = 40 caractères hexadécimaux minuscules | Validation d'entrée |
 | **Connexion locale** : `RemoteIpAddress` de boucle locale (y compris `::ffff:127.0.0.1`) **ou** égale à `Connection.LocalIpAddress` (connexion du serveur à lui-même quand Kestrel n'écoute pas sur la boucle locale, F10) | Seul le serveur peut appeler |
 | **`Host`** = l'adresse et le port calculés au §4 | Rejette une requête relayée par un proxy sous un autre nom |
-| **Aucun en-tête de transfert** : `X-Forwarded-*`, `X-Original-*` (posés par `UseForwardedHeaders` quand `KnownProxies` est renseigné), `X-Real-IP`, `Forwarded`, `Via`, `X-Client-IP`, `True-Client-IP`, `CF-Connecting-IP` | Un proxy inverse sur le même hôte. Note : avec `KnownProxies` vide, Jellyfin ne traite aucun en-tête de transfert (`ApiServiceCollectionExtensions.cs` L171-175), donc l'IP vue est celle du proxy local |
-| **Marqueur de relais** : `User-Agent` égal à une valeur aléatoire de 32 octets **tirée à chaque démarrage**, gardée en mémoire seulement. Elle est injectée par la source dynamique dans `RequiredHttpHeaders["User-Agent"]`, que le relais transmet (`EncodingHelper.cs` L7518/L7528, puis `FileStreamResponseHelpers.cs` L38-43) | Un proxy local ne connaît pas cette valeur. Elle n'est ni dans la base, ni dans la configuration, ni dans les réponses client (retirée au §1) |
-| **Permis actif** pour ce claim (§3a) | Le point ne sert que pendant qu'un utilisateur autorisé lit ce claim |
-| Budget par claim (§8) | Limite les abus |
-| **Garde financière** réévaluée sur un claim de moins de 60 s avant toute résolution RSS (§9) ; l'URL signée en cache n'est servie que si un permis est actif (F2) | Invariant financier |
+| **Aucun en-tête de transfert** : `X-Forwarded-*`, `X-Original-*` (posés par `UseForwardedHeaders` quand `KnownProxies` est renseigné), `X-Real-IP`, `Forwarded`, `Via`, `X-Client-IP`, `True-Client-IP`, `CF-Connecting-IP` | Filet contre un proxy inverse sur le même hôte, **sans valeur de garantie** (voir RS-F5 ci-dessous) |
+| **Marqueur de relais (RS-F4)** : `User-Agent` exactement égal à `Jellyfin-Plugin-Odysee/<version> (+https://github.com/garnajee/jellyfin-plugin-odysee) relay/<m>`, avec `m = base64url(HMAC-SHA256(cléDeDémarrage, "odysee:relay:" + claimId + ":" + h))[0..22]`, `h` = numéro d'heure UTC. Valeurs acceptées : heure courante **et** heure précédente (la source peut rester 5 min en cache). `cléDeDémarrage` : 32 octets tirés à chaque démarrage, en mémoire seulement. Comparaison en temps constant | Le marqueur est injecté par la source dynamique dans `RequiredHttpHeaders["User-Agent"]`, que le relais transmet (`EncodingHelper.cs` L7518/L7528, puis `FileStreamResponseHelpers.cs` L38-43). Il garde la forme du User-Agent identifiable du plugin (ADR-001 §4) |
+| **Ticket à usage unique** consommé pour ce claim (§3a, RS-M1) | Le point ne sert qu'à une requête de flux que `StreamGuardFilter` vient d'autoriser |
+| **Garde financière** réévaluée sur un claim de moins de 60 s avant toute résolution RSS (§9) ; l'URL signée en cache n'est servie que contre un ticket (F2) | Invariant financier |
+| **Validation de la cible (RS-M9)** avant d'émettre la 302 : voir §3c | Le client du relais suit toute redirection et renvoie au client le statut et le corps amont |
+
+- **Marqueur renvoyé au CDN (RS-F4)** : `SocketsHttpHandler` recopie probablement les en-têtes de la requête, dont
+  `User-Agent`, quand il suit la 302 (**NON VÉRIFIÉ**, vérification L0.4 bis). Le marqueur arrive alors chez
+  `player.odycdn.com`. Il est conçu pour que cette fuite soit sans conséquence : propre à un claim, valable au plus 2 h,
+  dérivé d'une clé qui change à chaque démarrage, et inutile sans ticket. Il reste un User-Agent identifiable honnête
+  (aucune usurpation).
+- **Journaux de l'hôte (RS-F4)** : `StreamBuilder` journalise `Path` en Debug (`StreamBuilder.cs` L736-741,
+  L1443-1451), donc l'adresse loopback et le claim. Ni le marqueur ni un secret n'y figurent. Documenté.
+- **Ce qui protège réellement le point (RS-F5)** : **seuls le marqueur et le ticket**. Les contrôles d'IP, de `Host` et
+  d'en-têtes de transfert ne sont qu'un filet :
+  - un nginx configuré **par défaut** devant Jellyfin sur le même hôte se connecte depuis la boucle locale, réécrit
+    `Host` en adresse amont (`$proxy_host`, par exemple `127.0.0.1:8096`) et n'ajoute aucun en-tête de transfert tant
+    que l'administrateur ne les configure pas (comportement par défaut de `proxy_set_header` d'après la documentation
+    nginx, **NON VÉRIFIÉ** en test) : il passe les trois premiers contrôles ;
+  - **sans `KnownProxies`**, Jellyfin ne traite aucun en-tête de transfert (`ApiServiceCollectionExtensions.cs`
+    L171-175, `ForwardedHeaders.None`) : `RemoteIpAddress` est l'adresse du proxy, souvent la boucle locale. Les
+    en-têtes `X-Forwarded-*` restent présents et sont refusés par le point ; s'ils sont absents, seule la paire
+    marqueur + ticket arrête la requête ;
+  - avec `KnownProxies` renseigné, `UseForwardedHeaders` remplace l'IP par celle du client réel et retire
+    `X-Forwarded-For` en le recopiant dans `X-Original-For` : la requête externe n'est plus locale.
+
+  Ces trois cas sont des vérifications explicites (V5 bis).
+
+**c. Validation de la redirection et confiance résiduelle dans le CDN (RS-M9).** Le client `NamedClient.Default` du
+relais suit les redirections (`Jellyfin.Server/Startup.cs` L88-108, `AllowAutoRedirect` par défaut) et renvoie au
+client le **statut et le corps amont** (`FileStreamResponseHelpers.cs` L57-96). Avant d'émettre la 302, le point
+valide donc le `Location` obtenu par la voie RSS :
+
+- URL absolue, schéma `https`, port 443 (implicite ou explicite) ;
+- hôte dans la liste fermée des hôtes RSS connus (`OdyseeUrls.AllowedRedirectHosts` du prototype :
+  `player.odycdn.com`, observé, `api-inventory.md` §4.3 ; `secure.odycdn.com`, cité au §4.1) ;
+- pas d'identifiants (`user:pass@`), pas d'**IP littérale**, pas de caractère de contrôle ;
+- résolution DNS de l'hôte : **toutes** les adresses doivent être publiques selon la politique d'IP de l'ADR-005 §2.
+  Limite : le client de l'hôte refait sa propre résolution (pas d'épinglage possible), si bien qu'une reliaison DNS
+  entre les deux reste théoriquement possible sur un hôte Odysee ; accepté, car l'hôte est sous le contrôle d'Odysee.
+
+Tout échec : 404 sans détail côté loopback, Warning limité, statistique. **Confiance résiduelle documentée** : une
+fois la 302 émise, le relais suit sans contrôle une éventuelle **seconde** redirection du CDN et renvoie son contenu.
+Le plugin ne peut pas l'empêcher sans écrire son propre relais (écarté) ; la sonde (§5) exige un 206 direct, ce qui
+détecte un CDN qui redirige, et le claim n'est alors pas mis en cache.
 
 Conséquences :
 
-- **M1 réglé** : plus aucun jeton permanent n'est stocké dans `Path`, ni même aucun `Path` en base (§2).
+- **M1 réglé** : plus aucun jeton permanent n'est stocké dans `Path`, ni même aucun `Path` en base (§2). **RS-M1
+  réglé** : plus d'autorisation ambiante, un ticket par requête autorisée.
 - **M2 réglé** : la route `/Odysee/Play` est **supprimée**, comme la route `/Odysee/Stream` à jeton client.
 - **F7 sans objet** : aucun jeton n'est émis.
 - Le secret HMAC disparaît de la configuration (F6).
@@ -268,6 +374,7 @@ ni ffprobe ni ffmpeg.
 |---|---|
 | Déclenchement | Dans `GetChannelItemMediaInfo`, si `CodecStore` n'a pas d'entrée pour `(claimId, sdHash)` **et** si une réservation liée à un utilisateur existe pour ce claim (§2, règle de réservation) |
 | Budget | La résolution RSS est comptée dans le budget global (§8), puis réutilisée immédiatement par le relais : **aucun claim distinct en plus** (la limite Odysee porte sur les claims distincts par IP et par fenêtre de 120 s, `api-inventory.md` §4.2) |
+| Statut exigé (RS-M9) | Chaque lecture de sonde exige une réponse **206** directe de l'hôte validé au §3c (client `odysee-media` sans redirection). Un 3xx, un 200 ou tout autre statut fait échouer la sonde **et** empêche la mise en cache de l'URL signée : le claim n'est pas relayé tant qu'une résolution suivante n'a pas donné un 206 |
 | Lecture 1 | `Range: bytes=0-65535`. Analyse des boîtes de premier niveau (`ftyp`, `moov`, `mdat`, `free`…) |
 | Lecture 2, si `mdat` précède `moov` (fichier non faststart) | Taille de `mdat` (32 ou 64 bits) donne le décalage de la boîte suivante ; `Range` de 64 Kio à ce décalage |
 | Lecture 3, si `moov` dépasse | Suite de `moov`, **plafonnée à 4 Mio au total** ; analyse incrémentale jusqu'au `stsd` de chaque piste |
@@ -286,9 +393,12 @@ ni ffprobe ni ffmpeg.
 
 ### 6. Anti-transcodage : filtre par descripteur d'action (F8)
 
-`StreamGuardFilter` identifie l'élément par les valeurs de route `itemId`, `routeItemId` ou `videoId`, puis, s'il
-s'agit d'un élément Odysee, applique une **liste de refus par contrôleur et action** (`ControllerActionDescriptor`).
-Cette liste est plus robuste que la correspondance de chemins du prototype :
+`StreamGuardFilter` identifie l'élément par l'argument d'action lié de type `Guid` (`itemId`, `routeItemId` ou
+`videoId`) et `item.ChannelId` (RS-F6), puis, s'il s'agit d'un élément Odysee, applique une **liste de refus par
+contrôleur et action** (`ControllerActionDescriptor`). Cette liste est plus robuste que la correspondance de chemins
+du prototype. Depuis RS-M1, elle n'est plus la seule barrière : une action absente de la liste n'obtient pas de ticket
+(§3a), donc ne peut pas atteindre le point loopback. Le refus **ne dépend pas de l'authentification** ; pour une
+requête anonyme, il prend la forme du 404 d'un Id inconnu (§3a, étape 1) :
 
 | Contrôleur.action (v12.4) | Décision |
 |---|---|
@@ -302,7 +412,7 @@ Cette liste est plus robuste que la correspondance de chemins du prototype :
 | **Règle générique** : toute autre action portant un attribut dont le nom de type est `ProducesVideoFileAttribute`, `ProducesAudioFileAttribute` ou `ProducesFileAttribute` (lu par réflexion, car `Jellyfin.Api` n'est pas sur NuGet) | 403 |
 
 - Le refus de User-Agent `Lavf*` (audit F9) est retiré : il gênait des clients mpv/ffmpeg légitimes. Le point loopback
-  exige de toute façon le marqueur et un permis.
+  exige de toute façon le marqueur et un ticket à usage unique (§3a).
 - **Filet de sécurité observé** : un abonnement à `ISessionManager.PlaybackStart` (`ISessionManager.cs` L27) journalise
   en Warning et compte toute session Odysee dont `PlayMethod` vaut `Transcode`, ce qui ne devrait jamais arriver. Il
   ne tue aucun processus : le modèle TranscodeKiller laisse démarrer ffmpeg, ce qui viole « jamais »
@@ -322,22 +432,44 @@ Cette liste est plus robuste que la correspondance de chemins du prototype :
 - Affichage de ces codes par Android et Android TV : **NON VÉRIFIÉ** (lot L0, humain).
 - Le client ne peut pas recevoir un message libre du plugin : la limitation est documentée.
 
-### 8. Limitation de débit
+### 8. Limitation de débit et partage équitable (RS-H1)
+
+**Constat de la revue (RS-H1)** : avec les règles initiales, un seul compte pouvait épuiser le budget du foyer. La
+limite par utilisateur (1 nouveau claim par 30 s, soit 4 par 120 s) dépassait le budget global (2 par 120 s) ; la
+réservation était décomptée dès `PlaybackInfo`, même sans lecture, et la sonde RSS partait dès ce `PlaybackInfo` ;
+la limite de 120 requêtes par minute était **par claim**, donc partagée entre spectateurs. Scénario : un compte lance
+un nouveau claim toutes les 60 s, et tous les autres reçoivent `RateLimitExceeded` ; trois spectateurs d'un même
+claim se bloquent mutuellement (429).
 
 | Niveau | Règle par défaut | Effet si dépassé |
 |---|---|---|
-| **Global, foyer** (même IP publique que tous les appareils) | Au plus **2 claims distincts nouvellement résolus par la voie RSS sur 120 s glissantes**, d'après `api-inventory.md` §4.2 (`download=true` → 429 au-delà de 2). Les re-résolutions d'un claim déjà actif sont gratuites. Réglage technique administrateur, car les valeurs de production ne sont pas vérifiées | `RateLimitExceeded` au `PlaybackInfo` ; 429 sur le point loopback |
-| Par utilisateur | 1 nouveau claim par 30 s et 30 `PlaybackInfo` Odysee par minute | `RateLimitExceeded` |
-| Par claim | 120 requêtes par minute sur le point loopback (les sauts produisent des rafales de Range) | 429 |
+| **Global, foyer** (même IP publique que tous les appareils) | Au plus **2 claims distincts nouvellement résolus par la voie RSS sur 120 s glissantes**, d'après `api-inventory.md` §4.2 (`download=true` → 429 au-delà de 2). Les re-résolutions d'un claim déjà actif sont gratuites. Réglage technique administrateur, car les valeurs de production ne sont pas vérifiées | `RateLimitExceeded` au `PlaybackInfo` ; 429 au filtre de flux |
+| **Seau par utilisateur** | Au plus **max(1, global − 1)** nouveaux claims par utilisateur sur la même fenêtre glissante (1 avec le réglage par défaut). Un utilisateur ne peut donc jamais occuper seul tout le budget dès que le global vaut 2 ou plus | `RateLimitExceeded` |
+| `PlaybackInfo` par utilisateur | 30 `PlaybackInfo` Odysee par minute | `RateLimitExceeded` |
+| **Concurrence des relais** | **2 relais actifs par utilisateur** et un **plafond global réglable** (défaut : 4). Un relais est compté du début de l'action de flux jusqu'à la fin de la réponse (`HttpContext.Response.OnCompleted` ; comptage déduit du code, **NON VÉRIFIÉ**, à mesurer au lot L7) | 429 au filtre de flux |
+| **Par (utilisateur, claim)** | 120 requêtes de flux par minute (les sauts produisent des rafales de Range), comptées par `StreamGuardFilter`. Remplace la limite par claim, partagée entre spectateurs. Le point loopback n'a plus de limite propre : il est borné par les tickets (§3a) | 429 |
 | 429 reçu d'Odysee | Respect de `Retry-After` (ou 120 s), budget global gelé, Warning, statistiques | `RateLimitExceeded` |
 
-- **Réservation au `PlaybackInfo`** : un filtre d'action exécuté avant `PlaybackInfo` réserve un créneau si le claim
-  n'est pas déjà « chaud » (URL signée en cache ou permis actif). L'utilisateur reçoit ainsi une erreur claire avant
-  de lancer le lecteur.
+- **Réservation au `PlaybackInfo`** : un filtre d'action exécuté avant `PlaybackInfo` réserve un créneau, dans le seau
+  de l'utilisateur et dans le budget global, si le claim n'est pas déjà « chaud » (URL signée en cache). L'utilisateur
+  reçoit ainsi une erreur claire avant de lancer le lecteur.
+  - **Restitution** : si aucune requête de flux de cet utilisateur pour ce claim n'arrive dans les 30 s, la
+    réservation est rendue au seau et au budget, **sauf si la résolution RSS a déjà été faite** (le coût est alors
+    engagé chez Odysee).
+  - **Conditionnel (L0.2 en cours)** : si des clients appellent `PlaybackInfo` sans lire, la réservation et la sonde
+    passent à la première requête de flux (§2).
+- **Identité pour le budget (RS-M5)** : l'utilisateur est celui du claim `Jellyfin-UserId` du principal
+  (`OdyseeIdentityResolver`, ADR-004 §5), jamais le `userId` de la requête, qu'un administrateur peut faire désigner
+  un autre utilisateur (`MediaInfoController.cs` L77, L151-167 ; `RequestHelpers.cs` L67-85). Clé API sans utilisateur
+  ou `userId` différent du principal : traité en anonyme, donc **aucune réservation** ni appel réseau.
+- **Statistiques de refus par empreinte d'utilisateur** (HMAC de l'Id utilisateur sous la clé d'identité, domaine
+  `"odysee:stats:user:"`, 8 caractères) : l'administrateur voit qu'un même compte provoque les refus, sans Id ni nom
+  dans les statistiques (ADR-006 §3).
 - Les autres appareils du foyer (navigateur sur odysee.com) consomment le même budget à l'insu du plugin : un 429 réel
   reste possible. Il est géré comme ci-dessus.
 - L'URL signée est mise en cache `min(5 min, rss_exp − 90 s)`, comme dans le prototype, et **partagée entre
-  utilisateurs** pour un même claim (elle n'est pas liée à un utilisateur, `api-inventory.md` §4.3).
+  utilisateurs** pour un même claim (elle n'est pas liée à un utilisateur, `api-inventory.md` §4.3), seulement après
+  validation du `Location` (§3c) et, quand une sonde a lieu, seulement si elle a obtenu un 206 (§5, RS-M9).
 
 ### 9. Garde financière durcie (F1, F3)
 
@@ -385,7 +517,8 @@ Cette liste est plus robuste que la correspondance de chemins du prototype :
   accessible, c'est une erreur.
 - **Reprise** : inchangée, gérée par Jellyfin (prototype, lignes 9b-9d). Le relais re-résout à chaque requête, donc
   la reprise fonctionne après expiration de l'URL signée.
-- Le plugin n'a plus aucun secret persistant pour la lecture.
+- Le plugin n'a plus aucun secret persistant pour la lecture (clé du marqueur en mémoire seulement). La clé d'identité
+  persistante (ADR-002 §1 a) sert à masquer les Id, pas à autoriser une lecture.
 - Le contrôle d'accès est plus strict que pour les éléments locaux de Jellyfin (relais anonyme permis par l'hôte) :
   les éléments Odysee exigent une session.
 - **Risque principal** : les drapeaux de la réponse `PlaybackInfo` dépendent du comportement des clients
@@ -398,11 +531,18 @@ Cette liste est plus robuste que la correspondance de chemins du prototype :
 | V1 | Web (Chromium et Firefox) : avec les drapeaux du §1, la requête vidéo part vers `/Videos/{id}/stream.mp4?Static=true…` ; saut au-delà de 11 min : 206 | Navigateur sans interface (local) puis humain | orchestrateur, humain |
 | V2 | Android TV, ancien et nouveau lecteur, et Android : lecture, saut au-delà de 11 min, affichage de `NotAllowed`/`NoCompatibleStream`/`RateLimitExceeded` | Humain sur appareils réels | humain |
 | V3 | Modèle dynamique : pas de doublon de source, pas de ffprobe, `LocationType=Remote`, bouton Lecture affiché | Conteneur | orchestrateur |
-| V4 | `/Videos/{id}/stream?static=true` anonyme pour un élément Odysee : 401 ; utilisateur sans accès distant hors réseau local : 403 ; hors planning parental : 403 | Conteneur + unitaire | expert sécurité |
-| V5 | Point loopback : refus sans marqueur, sans permis, avec `X-Forwarded-For`/`X-Original-For`/`Via`, avec un `Host` étranger, depuis une IP non locale | Unitaire + conteneur | expert sécurité |
+| V4 | `/Videos/{id}/stream?static=true` anonyme ou par clé API pour un élément Odysee : **404 identique** (statut, `Content-Type`, corps) à celui d'un Id inconnu, y compris sans `static=true` et sur les actions refusées (RS-M3) ; utilisateur sans accès distant hors réseau local : 403 ; hors planning parental : 403 ; élément non visible : 404 | Conteneur + unitaire | expert sécurité |
+| V5 | Point loopback : refus sans marqueur, avec le marqueur d'un autre claim ou d'une heure antérieure à la précédente, **sans ticket**, avec un ticket expiré (> 10 s) ou déjà consommé, avec `X-Forwarded-For`/`X-Original-For`/`Via`, avec un `Host` étranger, depuis une IP non locale | Unitaire (`FakeTimeProvider`) + conteneur | expert sécurité |
+| V5 bis | RS-F5 : nginx par défaut sur le même hôte (sans `KnownProxies`, sans en-têtes ajoutés) → une requête externe vers `/Odysee/Relay/{claim}` est refusée par le seul couple marqueur + ticket ; même essai avec `KnownProxies` renseigné et avec en-têtes `X-Forwarded-*` | Conteneur | expert sécurité |
+| V5 ter | RS-M1 : une action de l'hôte absente de la liste de refus (simulée par un contrôleur de test qui lance une lecture de la source avec le marqueur) n'obtient pas de 302 : aucun ticket | Intégration | expert sécurité |
+| V5 quater | RS-M2 : `PlaybackInfo` GET et POST, avec profil compatible, profil incompatible, `ErrorCode` posé (retour anticipé L184-187) et repli `ApiKey` : aucune source Odysee de la réponse ne contient `Path`, `RequiredHttpHeaders` ni `TranscodingUrl` ; la source du cache de 5 min est **inchangée** après la réponse (instance comparée avant/après) et une seconde réponse pour un autre utilisateur ne contient pas l'`ApiKey` du premier | Intégration + conteneur | expert sécurité |
+| V5 quinquies | RS-M9 : `Location` en `http`, port 8443, hôte inconnu, `user:pass@`, IP littérale, nom résolu en adresse privée → aucune 302 ; sonde recevant un 302 ou un 200 → échec, URL non mise en cache | Unitaire | expert sécurité |
+| V5 sexies | RS-F4 : le User-Agent reçu par le CDN (serveur de test qui joue le CDN derrière une 302) contient-il le marqueur ? Résultat consigné | Conteneur (L0.4 bis) | orchestrateur |
 | V6 | Routes du §6 : 403 pour un élément Odysee, inchangées pour un élément local, aucun processus ffmpeg | Conteneur (script) | expert tests |
 | V7 | Sonde MP4 : fixtures (faststart, non faststart, `moov` > 64 Kio, HEVC, VP9, AV1, Opus) ; plafond de 4 Mio respecté ; nombre de requêtes ≤ 3 | Unitaire (fichiers d'en-tête tronqués) | expert lecture vidéo |
 | V8 | Budget : 3ᵉ claim distinct en moins de 120 s → `RateLimitExceeded` sans appel RSS ; 429 Odysee → gel | Unitaire (`FakeTimeProvider`) | backend |
+| V8 bis | RS-H1, **deux utilisateurs** (`FakeTimeProvider`) : A lance un nouveau claim toutes les 60 s pendant 10 min ; B obtient un nouveau claim dans chaque fenêtre de 120 s ; A est refusé au-delà de son seau. Réservation sans requête de flux rendue après 30 s (sauf résolution RSS faite). 3 spectateurs d'un même claim avec des rafales de sauts : aucun 429. 3ᵉ relais simultané d'un utilisateur → 429 ; plafond global respecté. Refus comptés par empreinte d'utilisateur | Unitaire | backend |
+| V8 ter | RS-M5 : `PlaybackInfo` d'un administrateur avec `userId=<Bob>` et par clé API → budget de Bob intact, aucune réservation | Intégration | expert sécurité |
 | V9 | Garde : montant négatif, `release_time` illisible, tag avec U+200B, nom `..` → refus ; mutation test (désactiver le contrôle de prix → tests rouges) | Unitaire | expert sécurité |
 | V10 | NAS DS923+ derrière le proxy inverse DSM : en-têtes réellement ajoutés, refus du point loopback depuis l'extérieur | Humain sur le NAS | humain |
 | V11 | Appel programmatique de `IAuthorizationService` avec la politique par défaut | Conteneur (L0) | orchestrateur |

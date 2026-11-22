@@ -1,10 +1,16 @@
 # ADR-002 — Modèle des éléments, identité, conservation, contenu par utilisateur, recherche, contenus restreints
 
-- Statut : **proposé** (phase 2, 2026-11-20)
-- Auteur : architecte Jellyfin
-- Références : audit phase 0 (M4, M5, M6), `prototype-results.md` (lignes 2, 8, 9b-9d), `jellyfin12-study.md` §2, §3, §6.
+Amendé le 2026-11-20 (revue sécurité)
 
-Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
+- Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (constats RS-H1, RS-M3,
+  RS-M4, RS-M5, RS-M6, RS-F1, RS-F7, RS-F9)
+- Auteur : architecte Jellyfin
+- Références : audit phase 0 (M4, M5, M6), `prototype-results.md` (lignes 2, 8, 9b-9d), `jellyfin12-study.md` §2, §3, §6,
+  revue sécurité de phase 2.
+
+Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`). Les constats de la revue sécurité de phase 2 sont
+préfixés `RS-` (RS-H1, RS-M1 à RS-M9, RS-F1 à RS-F10) pour ne pas les confondre avec ceux de l'audit de phase 0
+(M1 à M6, F1 à F11).
 
 ## Contexte
 
@@ -15,7 +21,14 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
     Id du canal = `GetNewItemId("Channel " + Name, typeof(Channel))` (L604-609).
   - `GetNewItemId` = MD5 de `type.FullName + clé`. La clé est mise en minuscules si les Id sensibles à la casse sont
     désactivés (`LibraryManager.cs` L797-816) : un `claim_id` en hexadécimal minuscule n'est pas affecté.
-  - L'Id est **calculable sans secret** (conséquence de sécurité traitée dans ADR-003 §3).
+  - Avec `ExternalId = claim_id` (prototype), l'Id est **calculable sans secret**. Or certaines routes répondent sans
+    authentification selon que l'élément existe ou non : `GET /Items/{id}/Images/{type}` (`ImageController.cs`
+    L552-553, sans `[Authorize]`) renvoie 200 ou 404, et un Id inconnu sur `/Videos/{id}/stream` lève
+    `ResourceNotFoundException` (`StreamingHelpers.cs` L110-111), rendue en 404 `text/plain` « Error processing
+    request. » (`ExceptionMiddleware.cs` L93-98, L132). Un Id calculable donne donc un **oracle anonyme** de ce que le
+    foyer a regardé ou cherché (revue sécurité, RS-M3). Corrigé au §1.
+  - Les clés UserData d'un élément de canal sont `[ExternalId, Id]` (`BaseItem.cs` L1766-1778) : changer la formule
+    de l'`ExternalId` orphelinerait toutes les reprises existantes.
 - **Un élément = une ligne en base, avec un seul `ParentId`.** Chaque listage d'un dossier réaffecte le parent
   (`forceUpdate` si `ParentId` diffère, `ChannelManager.cs` L1088-1096).
 - **Purge par dossier.** Après chaque listage frais, `existingIds = _libraryManager.GetItemIds(query)`, puis
@@ -78,15 +91,59 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
 | Élément | Valeur | Règle |
 |---|---|---|
 | Nom du canal | `"Odysee"` | **Ne jamais le changer** : il entre dans l'Id de tous les éléments et du canal |
-| Type .NET | `Video` (`ContentType = Clip`, `MediaType = Video`) | Ne jamais le changer (même raison) ; apparaît dans la rangée « Vidéos » de la recherche (`jellyfin12-study.md` §3.4) |
-| `ChannelItemInfo.Id` donc `ExternalId` | `claim_id` (40 caractères hexadécimaux minuscules) | Stable, et clé des UserData |
-| `ProviderIds["Odysee"]` | `claim_id` | Permet de retrouver un élément par claim |
-| Id des dossiers fixes | `trending`, `recent` | Constantes publiques |
-| Id du dossier de conservation | `retention:<génération>` (§3 bis) | Préfixe constant, suffixe incrémenté à chaque rafraîchissement |
-| Id des dossiers de recherche | `search:<empreinte>:<aléa>` (§7) | Jamais le terme en clair |
+| Type .NET | `Video` (`ContentType = Clip`, `MediaType = Video`) | Ne jamais le changer (même raison) ; apparaît dans la rangée « Vidéos » de la recherche (`jellyfin12-study.md` §3.4). `Clip` : voir §6 bis |
+| `ChannelItemInfo.Id` donc `ExternalId` (**RS-M3**) | `hex(HMAC-SHA256(cléIdentité, "odysee:item:" + claim_id))[0..32]` (32 caractères hexadécimaux minuscules) | Stable tant que la clé est stable, clé des UserData, **non calculable sans la clé**. L'Id Jellyfin (`GetNewItemId(ExternalId + "Odysee" + "16")`, `ChannelManager.cs` L941-951) ne l'est donc pas non plus |
+| `ProviderIds["Odysee"]` | `claim_id` | Permet de retrouver le claim d'un élément (§1 b). Visible des seuls utilisateurs authentifiés qui voient l'élément |
+| Id des dossiers fixes | `trending`, `recent` | Constantes publiques (contenu public, aucun oracle) |
+| Id du dossier de conservation | `ExternalId = retention:<génération>` (§3 bis) ; Id Jellyfin du dossier (créé par le plugin, §3) = Guid tiré des 16 premiers octets de `HMAC-SHA256(cléIdentité, "odysee:folder:retention")` | Préfixe constant analysable, suffixe incrémenté à chaque rafraîchissement ; Id non calculable sans la clé |
+| Id des dossiers par utilisateur (phase 5, §4) | `u:<HMAC-SHA256(cléIdentité, "odysee:folder:user:" ‖ userId)[0..26] en base32>:<liste>:<génération>` | Préfixe `u:` analysable, partie opaque sous le domaine « dossier » |
+| Id des dossiers de recherche | `search:<empreinte>:<aléa>` (§7) | Jamais le terme en clair ; empreinte sous la clé de recherche (§7), distincte de la clé d'identité |
 
-Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). Toute modification du nom ou du type fait
-échouer la CI.
+Séparation des domaines : `"odysee:item:"` pour les éléments, `"odysee:folder:"` pour les dossiers, `"odysee:check"`
+pour la valeur de contrôle (§1 a). Une même entrée ne produit jamais le même condensat dans deux domaines.
+
+Un test unitaire fige la formule avec une **clé de test fixe** (valeur attendue pour un `claim_id` et une clé donnés).
+Toute modification du nom, du type, du domaine ou de la troncature fait échouer la CI.
+
+#### 1 a. Clé d'identité (`DataPath/odysee/keys/identity.key`)
+
+- 32 octets aléatoires (`RandomNumberGenerator`), créés au premier démarrage seulement.
+- Dossiers `DataPath/odysee` et `keys/` créés en **0700** avant tout fichier, fichier en **0600** dès la création
+  (`UnixCreateMode`, fichier temporaire compris), écriture atomique (temporaire dans le même dossier, vidage, puis
+  renommage). Mêmes règles que l'ADR-004 §3 (RS-M7).
+- Jamais dans `PluginConfiguration`, jamais journalisée, jamais renvoyée par une API.
+- **Jamais régénérée silencieusement.** Une nouvelle clé change tous les `ExternalId`, donc orpheline toutes les
+  reprises (`BaseItem.cs` L1766-1778) et crée des doublons. Au démarrage :
+
+  | Situation | Comportement |
+  |---|---|
+  | Clé absente, aucun élément Odysee en base, aucune valeur de contrôle en configuration | Premier démarrage : clé créée, valeur de contrôle `hex(HMAC(clé, "odysee:check"))[0..16]` (non secrète) écrite dans `PluginConfiguration` |
+  | Clé illisible, de mauvaise taille ou aux droits non corrigeables | **Canal désactivé** (`IsEnabledFor` faux, recherche muette, relais refusé), erreur au démarrage, alerte sur la page d'administration (ADR-006) |
+  | Clé absente **alors que** des éléments Odysee existent en base ou qu'une valeur de contrôle est configurée (cas d'une restauration : la sauvegarde de Jellyfin ne copie pas `DataPath/odysee`, `BackupService.cs` L407-456, alors que la restauration recopie `Data`, L156) | Même chose : canal désactivé et alerte. L'administrateur restaure le fichier, ou accepte explicitement une nouvelle clé (action d'administration qui annonce la perte des reprises) |
+  | Clé présente mais incohérente : valeur de contrôle différente, ou `HMAC(clé, claim)` différent de l'`ExternalId` pour un échantillon de 5 éléments Odysee en base (claim lu dans `ProviderIds["Odysee"]`) | Même chose |
+
+- La clé doit figurer dans la documentation de sauvegarde et de restauration (ADR-004 §3).
+
+#### 1 b. Retrouver le claim depuis l'`ExternalId`
+
+- Le rappel dynamique reçoit `item.ExternalId` (`ChannelManager.cs` L392-393), qui n'est plus le claim. Le plugin
+  calcule l'Id Jellyfin par `ILibraryManager.GetNewItemId(externalId + "Odysee" + "16", typeof(Video))`
+  (`ILibraryManager.cs` L545), lit l'élément (`GetItemById`, L201), puis `ProviderIds["Odysee"]`.
+- Il valide le format du claim (40 hexadécimaux minuscules) et vérifie **en temps constant** que
+  `HMAC(clé, "odysee:item:" + claim)` tronqué vaut l'`ExternalId`. Sinon : liste vide, aucun appel réseau.
+- Un dictionnaire borné en mémoire (`ExternalId → claim`, rempli au mapping) évite la lecture en base dans le cas
+  courant ; il n'est qu'un cache, la vérification HMAC s'applique toujours.
+- Même règle pour le fournisseur d'images (ADR-005 §1) et la conservation (§3).
+
+#### 1 c. Refus anonymes indiscernables d'un Id inconnu
+
+- Pour une requête **anonyme** (aucun claim `Jellyfin-UserId`), **tout refus du plugin** sur un élément Odysee
+  produit exactement la réponse d'un Id inconnu : le plugin lève `ResourceNotFoundException`
+  (`MediaBrowser.Common/Extensions/ResourceNotFoundException.cs` L8), que l'hôte rend en 404 `text/plain`
+  (`ExceptionMiddleware.cs` L93-98, L132). Jamais de 401 ni de 403 distinctifs (ADR-003 §3a).
+- Le refus d'un utilisateur authentifié pour défaut de visibilité (`IsVisibleStandalone` faux) suit la même règle.
+- Limite : `GET /Items/{id}/Images/{type}` reste anonyme dans l'hôte (`ImageController.cs` L552-553) ; le plugin ne le
+  filtre pas, car les clients chargent les images sans jeton. La protection repose sur l'Id non calculable.
 
 ### 2. Arborescence du canal : identique pour tous les utilisateurs
 
@@ -124,8 +181,10 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
 4. **Déclencheur** : `ILibraryManager.ItemRemoved` pour un élément Odysee dont le claim est dans le registre. Le plugin
    attend 30 s (anti-rebond), puis lance en tâche de fond `IChannelManager.GetChannelItemsInternal(ParentId =
    retention)`.
-   - L'élément est recréé avec le **même Id** et le même `ExternalId` ; ses UserData sont rattachées au rafraîchissement
-     (fait cité plus haut).
+   - L'élément est recréé avec le **même Id** et le même `ExternalId` (HMAC du claim sous la clé d'identité, §1 ; le
+     registre ne contient que des `claim_id`, l'`ExternalId` est recalculé) ; ses UserData sont rattachées au
+     rafraîchissement (fait cité plus haut). Si la clé d'identité est absente ou incohérente (§1 a), la conservation
+     est suspendue avec le canal.
    - Pendant quelques secondes, l'élément est absent de « Reprendre ».
    - **Jamais d'appel réentrant** depuis `GetChannelItems` (verrou global, L54/L833).
    - Une tâche quotidienne repasse aussi le dossier, pour rattraper un événement manqué, par exemple au redémarrage.
@@ -176,7 +235,8 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
   (`docs/decisions.md`, 2026-11-19).
 - **Conception retenue pour la suite** (à prototyper au lot L5-0) :
   1. **Matérialisation** : un dossier caché sans parent **par utilisateur et par liste**, avec
-     `ExternalId = "u:<empreinte opaque de l'utilisateur>:subs:<génération>"` (HMAC de l'Id utilisateur avec la clé du plugin).
+     `ExternalId = "u:<empreinte opaque de l'utilisateur>:subs:<génération>"` (HMAC de l'Id utilisateur sous la clé
+     d'identité, domaine `"odysee:folder:user:"`, §1).
      - Sa purge ne touche que ses propres enfants.
      - Les éléments sont partagés : ce sont des métadonnées publiques Odysee.
      - Un même claim présent chez Alice et chez Bob change de parent à chaque listage. S'il est purgé d'un dossier, il
@@ -192,6 +252,12 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
      brut. Tout élément en base est visible par tous ceux qui voient le canal (`jellyfin12-study.md` §2.3).
   4. **Conséquence sur la reprise** : la progression reste par utilisateur (UserData), indépendante du dossier ou de la
      playlist qui a fait entrer l'élément en base. Elle survit aux changements de parent grâce au registre (§3).
+  5. **Purge à la déconnexion ou à la suppression de l'utilisateur (RS-M6)** : liste explicite, exécutée après le
+     passage de la pierre tombale du magasin de secrets (ADR-004 §4) :
+     - la ou les playlists Odysee de l'utilisateur (`IPlaylistManager`) ;
+     - ses dossiers `u:` (`ILibraryManager.DeleteItem`, enfants compris) ;
+     - ses dossiers de recherche (§7) et ses entrées empreinte → terme ;
+     - ses entrées de caches indexées par son empreinte (ADR-004 §5) et ses compteurs de quota.
 - **Écarté** : un `FolderId` propre à l'utilisateur sous un dossier commun, avec `IHasCacheKey` (purge croisée, §2).
 
 ### 5. Contenu mature (M4)
@@ -231,6 +297,8 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
   indisponibles » (activé par défaut ; désactivé, ils sont exclus comme dans le prototype) : **arbitrage A5**.
 - `c:unlisted` (non répertorié) et les contenus programmés restent **exclus**. Un contenu non répertorié ne doit pas
   être exposé, et un contenu programmé n'a pas encore d'existence publique.
+- Le lien odysee.com de la description est **construit par le plugin** à partir du nom et du `claim_id` validés
+  (garde, ADR-003 §9), jamais recopié d'un champ de l'éditeur (§6 bis).
 - **Pour un utilisateur connecté (phase 5) disposant d'un achat ou d'une adhésion** : la lecture reste **impossible**.
   - La lecture serveur à serveur des contenus protégés n'est pas vérifiée et est probablement bloquée
     (`api-inventory.md` §7) ; la voie RSS renvoie 404 pour ces claims (§4.3).
@@ -239,20 +307,52 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
   - Exigence §1.8 : **partielle** (affichage et vérification des droits possibles, lecture impossible sans voie
     officielle d'Odysee).
 
+### 6 bis. Champs produits : aucune URL d'éditeur, texte brut, pas de sonde de l'hôte (RS-F1, RS-F7)
+
+- **Aucune URL fournie par un éditeur dans aucun champ produit** (`ChannelItemInfo` et `MediaSourceInfo`), et pas
+  seulement dans `ImageUrl` (ADR-005 §1). En particulier `People` : `PersonInfo.ImageUrl` serait recopiée sur l'entité
+  Personne (`LibraryManager.cs` L3915-3921, appelé par `ChannelManager.cs` L1165-1167), puis téléchargée par
+  `ConvertImageToLocal` via `GET /Persons/{name}/Images/{type}`, route anonyme (`ImageController.cs` L1176-1177) : c'est
+  E1 par une autre porte. Le plugin ne remplit **pas** `People` en V1 ; la chaîne Odysee va dans `Studios` (texte).
+- **Test par réflexion** : il parcourt toutes les propriétés de type `string`, collection de `string` ou objet imbriqué
+  (`PersonInfo`, `MediaSourceInfo`, `MediaStream`) des objets produits par `ClaimMapper` à partir d'une fixture dont
+  **chaque** champ texte de l'éditeur contient une URL piège (`https://piege.invalid/…`), et échoue si la chaîne piège
+  apparaît ailleurs que dans la liste blanche :
+  - `Overview`, après conversion en texte brut (ci-dessous), où l'URL n'est qu'un texte non cliquable ;
+  - aucune autre exception. Le lien odysee.com construit par le plugin (§6) et `HomePageUrl` (si renseigné, construit
+    par le plugin à partir du `claim_id`, jamais de l'éditeur) ne contiennent jamais la chaîne piège.
+- **`ISupportsMediaProbe` : jamais.** Sa présence ferait enregistrer des sources et sonder l'élément par l'hôte
+  (`ChannelManager.cs` L1016, L1177), donc ffprobe sur une source distante. Un test d'architecture vérifie que
+  `OdyseeChannel` ne l'implémente pas.
+- **`ContentType = Clip`** (`ChannelMediaContentType`, donc type `Video`, `ChannelManager.cs` L1006-1012) : pas de
+  `Movie` ni d'`Episode`, que les fournisseurs de métadonnées tiers chercheraient à identifier (ils sont actifs pour un
+  élément de canal quand `EnableMediaSourceDisplay` est faux, `BaseItemManager.cs` L36-37, L58-62).
+- **`Overview` en texte brut (RS-F7)** : jellyfin-web 10.11 rend l'`Overview` en Markdown avec HTML autorisé puis
+  DOMPurify (`itemDetails/index.js` L896, d'après la revue) ; le comportement de jellyfin-web 12.4 est
+  **NON VÉRIFIÉ**. Le plugin convertit donc la description en texte brut :
+  - suppression des balises et des entités HTML décodées puis réencodées en texte ;
+  - neutralisation de `![` (image Markdown, qui provoquerait un GET du navigateur vers un hôte de l'éditeur) et de
+    `<` (remplacé par `‹` ou échappé) ;
+  - liens Markdown `[texte](url)` réduits à `texte (url)` non interprétables ;
+  - longueur bornée (4 000 caractères).
+
 ### 7. Cycle de vie des résultats de recherche (M5)
 
 | Aspect | Décision |
 |---|---|
 | Dossier | Un dossier caché **sans parent par (utilisateur, terme)** : `ExternalId = "search:" + empreinte + ":" + aléa`, avec empreinte = `base32(HMAC-SHA256(clé_recherche, userId ‖ 0x00 ‖ terme_normalisé))[0..26]` et un aléa neuf à chaque création (§3 bis). Id = `GetNewItemId("odysee-search:" + empreinte + ":" + aléa, typeof(Folder))` |
 | Terme | **Jamais stocké en base ni sur disque.** Table empreinte → terme en mémoire seulement (durée de vie de 1 h). Après un redémarrage, le dossier sans entrée renvoie une liste vide : ses enfants sont purgés, ce qui est acceptable pour une recherche |
-| Clé de recherche | 32 octets aléatoires, `DataPath/odysee/keys/search.key`, droits 0600, jamais dans la configuration. Sans la clé, Bob ne peut pas calculer le dossier d'Alice |
-| Éléments | Partagés (métadonnées publiques). **Pas de bascule de parent** : le listage du dossier ne renvoie que les claims **absents de la base**, ou déjà enfants de ce dossier. Le fournisseur renvoie les Id de **tous** les résultats, y compris ceux déjà en base, calculés par la formule du §1 et vérifiés en base |
+| Clé de recherche | 32 octets aléatoires, `DataPath/odysee/keys/search.key`, droits 0600 (créée sous les règles de l'ADR-004 §3, RS-M7), jamais dans la configuration. Sans la clé, Bob ne peut pas calculer le dossier d'Alice. **Distincte de la clé d'identité (§1 a)** : les dossiers de recherche sont éphémères, si bien que cette clé peut être régénérée sans dommage (les dossiers existants sont purgés), alors que la clé d'identité ne doit jamais l'être |
+| Éléments | Partagés (métadonnées publiques). **Pas de bascule de parent** : le listage du dossier ne renvoie que les claims **absents de la base**, ou déjà enfants de ce dossier. Le fournisseur renvoie les Id de **tous** les résultats, y compris ceux déjà en base, calculés par la formule du §1 (HMAC sous la clé d'identité, puis `GetNewItemId`) et vérifiés en base |
+| Utilisateur (RS-M5) | Déterminé **uniquement** par `OdyseeIdentityResolver` (ADR-004 §5) à partir du claim `Jellyfin-UserId` du principal de la requête, et non de `SearchProviderQuery.UserId`. Celui-ci vient du paramètre `userId` (`ItemsController.cs` L263-265, L360-363), qu'un administrateur peut faire désigner un autre utilisateur (`RequestHelpers.cs` L67-85) ; une clé API donne `Guid.Empty`. Si `SearchProviderQuery.UserId` diffère du principal, ou si la requête vient d'une clé API ou est anonyme : recherche traitée en **anonyme** (aucun dossier par utilisateur, quotas de l'anonyme). Le principal est lu par `IHttpContextAccessor` (enregistré par l'hôte, `Startup.cs` L67 ; résolution depuis un fournisseur découvert par `GetExports` : déduite du code, **NON VÉRIFIÉE**, L0.11). En repli, sans contexte HTTP : recherche anonyme |
 | Visibilité entre utilisateurs | Le fournisseur ne renvoie les Id qu'à l'utilisateur qui recherche, après `Channel.IsVisible(user)` et `IsParentalAllowed`. Fuite résiduelle documentée : un élément matérialisé reste trouvable par la recherche SQL de Jellyfin pour un autre utilisateur qui voit le canal. Bob peut donc apprendre qu'une vidéo publique X a été matérialisée par quelqu'un. Il ne peut pas connaître le terme |
-| Quota | Au plus 20 éléments par dossier ; **10 dossiers par utilisateur, 50 au total** ; éviction du moins récemment utilisé |
+| Quota | Au plus 20 éléments par dossier ; **10 dossiers par utilisateur, 50 au total** ; éviction du moins récemment utilisé. Ces valeurs sont provisoires et **à mesurer** (RS-F9, lot L12) : nombre de dossiers réellement créés par une session de recherche Web et Android TV, coût en base |
+| Quota de nouveaux termes (RS-H1) | Au plus **6 nouveaux termes par utilisateur et par 10 min** (un terme déjà en cache 5 min ne compte pas) et 20 pour l'anonyme pris globalement ; au-delà, le fournisseur ne renvoie que les résultats déjà en base, sans appel Odysee, et compte un refus par empreinte d'utilisateur (ADR-006 §3). Empêche un compte d'épuiser le budget API du foyer par des recherches en rafale |
 | Purge | Tâche de fond toutes les 15 min : suppression (`ILibraryManager.DeleteItem`, API officielle) des dossiers non utilisés depuis plus de 1 h, ce qui purge aussi leurs enfants restés sous ce parent. Les claims du registre de conservation sont recréés sous `retention` par le mécanisme du §3 |
 | Miniatures | Supprimées avec l'élément (dossier de métadonnées, `LibraryManager.cs` L557-579) |
 | Concurrence | Une seule matérialisation en cours par (utilisateur, terme), partagée par les ~7 requêtes du Web et les ~15 d'Android TV (`jellyfin12-study.md` §3.4). Les réponses Odysee (lighthouse + `claim_search`) sont en cache 5 min **par terme**, communes à tous les utilisateurs, pour ne pas multiplier les appels |
 | `CanSearch` | Repris du prototype : terme de 3 caractères ou plus, `Video` demandé ou aucun type, `MediaTypes` vide ou `Video`, `ParentId` vide ou égal au canal |
+| Erreurs (RS-M4) | `SearchAsync` **ne lève jamais**, annulation comprise : `SearchManager` intercepte `Exception`, y compris `OperationCanceledException`, et journalise en Warning **avec le terme** (`SearchManager.cs` L319-323). Le fournisseur intercepte tout, renvoie la liste partielle disponible (§8) et compte l'erreur |
 | Score | ≤ 40, pour ne pas écraser les correspondances locales (SQL : 100/80/75/50) |
 | Recherche par URL ou par Id | Si le terme est une URL `odysee.com/...`, une URL `lbry://...` ou un `claim_id` de 40 caractères hexadécimaux, `resolve` ou `claim_search claim_ids` remplace lighthouse (§5.3 : « identifiants, URL ») |
 
@@ -261,11 +361,13 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
 - **Cause probable** (déduite du code, à confirmer au lot L0 avec des horodatages en Debug) :
   - le fournisseur attend la matérialisation avec le jeton d'annulation de la requête HTTP (`ItemsController.cs` L370) ;
   - si le client abandonne (frappe suivante, délai), l'attente est annulée et le fournisseur renvoie une liste vide,
-    car `SearchManager` intercepte l'exception (L314-321) ;
+    car `SearchManager` intercepte l'exception (`SearchManager.cs` L319-323, `catch (Exception)` qui inclut
+    `OperationCanceledException`, avec un Warning contenant le terme, L321) ;
   - la matérialisation continue en arrière-plan et profite à l'appel suivant.
 - **Décision** :
   1. Le fournisseur attend la matérialisation partagée **au plus 6 s** (réglage technique de 2 à 10 s). Il ignore
-     l'annulation de la requête pour ne pas perdre le travail, mais pas pour rendre la main.
+     l'annulation de la requête pour ne pas perdre le travail, mais pas pour rendre la main : à l'annulation, il
+     **rend la liste partielle sans lever** (RS-M4), pour que le terme n'apparaisse pas dans le Warning de l'hôte.
   2. À l'échéance, il renvoie les Id **déjà disponibles** : résultats déjà en base, et éléments créés au fil de l'eau,
      grâce à une matérialisation incrémentale qui publie les Id au fur et à mesure.
   3. La matérialisation se termine en arrière-plan et met son résultat en cache 5 min.
@@ -290,8 +392,12 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
 
 - La reprise survit aux sorties de « Tendances » et à la purge des recherches, avec une absence de quelques secondes
   dans « Reprendre » pendant la recréation. Le registre est une donnée du plugin, sans Id utilisateur.
-- Le registre et la clé de recherche sont deux nouveaux fichiers sous `DataPath/odysee/`, à documenter pour la
-  sauvegarde et la désinstallation.
+- Le registre, la clé de recherche et la **clé d'identité** sont des fichiers sous `DataPath/odysee/`, à documenter
+  pour la sauvegarde et la désinstallation. La sauvegarde native de Jellyfin ne les copie pas (`BackupService.cs`
+  L407-456) : **perdre la clé d'identité orpheline toutes les reprises Odysee**. Le plugin le détecte et désactive le
+  canal plutôt que de régénérer la clé (§1 a).
+- Le `claim_id` n'est plus lisible dans l'`ExternalId` ; il reste dans `ProviderIds["Odysee"]`. Tout code qui
+  supposait `ExternalId == claim_id` (prototype : `ClaimMapper`, `ItemIdentity`) doit être revu.
 - Les contenus par utilisateur dépendent d'un mécanisme (playlists par utilisateur) dont l'affichage sur Android TV
   n'est pas vérifié. S'il ne convient pas, les abonnements resteront **impossibles** à présenter nativement par
   utilisateur.
@@ -301,7 +407,10 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
 
 | # | Contrôle | Type | Responsable |
 |---|---|---|---|
-| V1 | Formule d'Id figée (valeur attendue) ; nom de canal et type inchangés | Unitaire | expert tests |
+| V1 | Formule d'Id figée avec une clé de test fixe (valeur attendue pour un claim et une clé) ; domaines `odysee:item:`/`odysee:folder:` distincts ; nom de canal et type inchangés | Unitaire | expert tests |
+| V1 bis | Clé d'identité : créée en 0600 sous des dossiers 0700 ; absente avec des éléments Odysee en base, tronquée, ou incohérente avec l'échantillon → canal désactivé, alerte, **aucune** nouvelle clé écrite ; premier démarrage → clé + valeur de contrôle | Unitaire + conteneur | expert sécurité |
+| V1 ter | Rappel dynamique avec un `ExternalId` forgé (claim valide mais HMAC faux) → liste vide, zéro appel réseau | Unitaire | expert sécurité |
+| V1 quater | Anonyme : `/Videos/{id}/stream` sur un élément Odysee existant et sur un Id inconnu → réponses identiques (statut, `Content-Type`, corps) ; même chose pour chaque action refusée par le plugin | Conteneur | expert sécurité |
 | V2 | Élément regardé à 30 %, sorti de « Tendances » (listage forcé sans lui) : supprimé, puis recréé sous `retention` en moins de 60 s, même Id, `PlaybackPositionTicks` conservé, présent dans `/UserItems/Resume`. **Recommencer moins de 3 h après** (seconde recréation, suffixe de génération) | Conteneur (script) | orchestrateur |
 | V2 bis | Recherche purgée puis relancée moins de 3 h après : résultats non vides | Conteneur | orchestrateur |
 | V3 | Dossier sans parent et enfants intacts après `CleanDatabaseScheduledTask`, « Actualiser les chaînes » et un redémarrage | Conteneur | expert Docker |
@@ -312,3 +421,9 @@ Un test unitaire fige la formule (valeur attendue pour un `claim_id` donné). To
 | V8 | Contenu mature : fixture de claim taggé `NSFW` avec U+200B, refusé ; `OfficialRating` présent ; un utilisateur limité à `PG` ne voit ni le canal ni les éléments de recherche | Unitaire + conteneur | expert sécurité |
 | V9 | Claim payant (fixture réelle anonymisée) dans une recherche : titre `[Payant]`, `PlaybackInfo` → `NotAllowed`, **zéro** requête RSS ni `get` (gestionnaire HTTP espion) | Intégration | expert sécurité |
 | V10 | Prototype L5-0 : playlist par utilisateur visible de son seul propriétaire sur Web, Android et Android TV | Conteneur + humain | expert bibliothèque, humain |
+| V11 | RS-F1 : test par réflexion sur la fixture « URL piège dans chaque champ » ; `People` vide ; `OdyseeChannel` n'implémente pas `ISupportsMediaProbe` ; `ContentType = Clip` | Unitaire | expert sécurité |
+| V12 | RS-F7 : `Overview` contenant `![x](https://piege.invalid/a.png)`, `<img src=…>`, `<script>`, entités HTML → texte brut sans `![` ni `<` ; affichage dans jellyfin-web 12.4 sans requête vers l'hôte piège | Unitaire + navigateur sans interface | expert sécurité |
+| V13 | RS-M4 : `SearchAsync` avec un jeton déjà annulé, un client Odysee qui lève, un délai dépassé → aucune exception, liste partielle ; aucun Warning de `SearchManager` contenant le terme dans les journaux capturés | Unitaire + conteneur | backend |
+| V14 | RS-M5 : recherche par un administrateur avec `userId=<Bob>`, par une clé API, en anonyme → traitée en anonyme, aucun dossier ni quota de Bob touché | Intégration + conteneur | expert sécurité |
+| V15 | RS-H1 : 7ᵉ nouveau terme d'un utilisateur en 10 min → pas d'appel Odysee, refus compté ; les autres utilisateurs ne sont pas affectés | Unitaire (`FakeTimeProvider`) | backend |
+| V16 | RS-M6 : déconnexion d'un utilisateur → playlists, dossiers `u:`, dossiers de recherche et entrées de cache de cet utilisateur supprimés, ceux des autres intacts | Conteneur | expert tests |

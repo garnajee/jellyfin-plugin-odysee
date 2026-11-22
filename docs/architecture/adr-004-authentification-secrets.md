@@ -1,5 +1,8 @@
 # ADR-004 — Authentification Odysee par utilisateur, secrets, isolation
 
+Amendé le 2026-11-20 (revue sécurité)
+
+- Amendements de la revue sécurité de phase 2 (préfixe `RS-`) : RS-M5 (§5), RS-M6 (§4), RS-M7 (§3), RS-F10 (§2).
 - Statut : **proposé** (phase 2, 2026-11-20). Mise en œuvre **bloquée par un tiers** : `client_id` OIDC à obtenir
   auprès d'Odysee. Le message n'est pas encore envoyé (`docs/decisions.md`, 2026-11-20).
 - Auteur : architecte Jellyfin
@@ -71,7 +74,16 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
 - L'utilisateur, souvent l'administrateur lui-même dans un foyer, saisit le code sur **n'importe quel appareil** avec
   **son propre** compte Odysee.
 - L'administrateur ne voit jamais le jeton obtenu. Il peut seulement déconnecter.
+- **Compte lié affiché (RS-F10)** : une fois la connexion obtenue, la page affiche pour cet utilisateur le **nom
+  Odysee lié** (nom d'affichage ou canal par défaut, jamais l'adresse e-mail), pour qu'une liaison au mauvais compte
+  se voie immédiatement. Bouton « Déconnecter » à côté.
 - Limite : il faut un administrateur pour lancer la connexion. C'est documenté.
+- **Hameçonnage par code d'appareil (RS-F10)**, documenté pour l'administrateur et l'utilisateur : un tiers peut
+  démarrer son propre Device Flow et inciter la victime à saisir le code **du tiers** sur `odysee.com/$/activate` ;
+  le tiers obtiendrait alors un jeton du compte Odysee de la victime. Règles affichées à côté du code :
+  ne saisir qu'un code affiché par **sa propre** page d'administration Jellyfin, à l'instant, et vérifier le nom
+  d'application affiché par Odysee ; un code reçu par message, e-mail ou d'une autre personne ne doit jamais être
+  saisi.
 
 **b. Voie secondaire (à prototyper, lot L5-0) : élément partagé « Se connecter à Odysee » à la racine du canal.**
 
@@ -98,7 +110,7 @@ expirent (`expires_in`) et ne sont jamais journalisés.
 **Écartés** :
 
 - un terme de recherche « magique » : effet de bord inattendu d'une recherche, et le terme est journalisé par
-  Jellyfin en Debug (`SearchManager.cs` L307-311) ;
+  Jellyfin en Debug (`SearchManager.cs` L312-316) ;
 - une page HTML du plugin hors de l'application web, via les `menuLinks` de `config.json` : obtention du jeton
   utilisateur non vérifiée, inexistante sur Android TV (`jellyfin12-study.md` §7) ;
 - l'injection de script dans l'interface web : revient à modifier le client.
@@ -108,24 +120,40 @@ expirent (`expires_in`) et ne sont jamais journalisés.
 | Aspect | Décision |
 |---|---|
 | Emplacement | `Path.Combine(IApplicationPaths.DataPath, "odysee", "users", "<userId N>.bin")`. **Un fichier par utilisateur Jellyfin.** Jamais dans `PluginConfiguration` (F6), jamais dans `DataFolderPath`, jamais dans `CachePath` |
-| Droits | Dossier en 0700 et fichier en 0600 (`File.SetUnixFileMode`, Linux) ; contrôle au démarrage et correction des droits si besoin, avec un Warning. Sous Windows : ACL héritées du dossier de données, limitation documentée |
+| Droits (RS-M7) | **Dossiers d'abord** : `DataPath/odysee`, `keys/` et `users/` créés en **0700** (`Directory.CreateDirectory(path, UnixFileMode)`) **avant** toute initialisation de Data Protection et avant tout fichier. **Fichiers créés directement en 0600** par `FileStreamOptions.UnixCreateMode`, **fichiers temporaires compris** (le renommage conserve le mode du temporaire). Pas de `SetUnixFileMode` après création, qui laisserait une fenêtre. Au démarrage : contrôle des modes, correction avec un Warning ; un mode non corrigeable désactive l'authentification (et le canal pour la clé d'identité, ADR-002 §1 a). Les fichiers du trousseau Data Protection écrits par le framework sont protégés par le mode 0700 de `keys/` puis ramenés à 0600 au démarrage. **ACL** : sur Synology DSM, des ACL peuvent élargir l'accès au-delà des bits Unix (**NON VÉRIFIÉ**) ; documenté (vérifier les droits du dossier monté, V3 bis). Sous Windows : ACL héritées du dossier de données, limitation documentée |
 | Chiffrement | **Trousseau Data Protection propre au plugin** : `DataProtectionProvider.Create(new DirectoryInfo(DataPath/odysee/keys), …)`, nom d'application `Jellyfin.Plugin.Odysee`. Chaque fichier est protégé avec un *purpose* lié à l'utilisateur (`odysee.user-secrets.v1.<userId>`) : un fichier copié sur un autre utilisateur ne se déchiffre pas. Le trousseau de l'hôte n'est **pas** utilisé (emplacement non maîtrisé, fait cité plus haut) |
+| Clé de chiffrement de clés (RS-M7), facultative | L'administrateur peut fournir une clé de chiffrement des clés **hors de `DataPath`** (fichier monté en lecture seule, chemin donné par une variable d'environnement, par exemple un secret Docker) : le trousseau est alors protégé par `ProtectKeysWith…` ou par un chiffrement équivalent. Sans elle, le comportement est celui de la ligne suivante. Mise en œuvre exacte : **NON VÉRIFIÉE** (API disponible dans `Microsoft.AspNetCore.DataProtection` hors Windows à confirmer, L0.8) |
 | Honnêteté du chiffrement | La clé est stockée **à côté** des données, sous `DataPath`. Le chiffrement protège contre une exposition accidentelle (copie d'un seul fichier, export de configuration, API de configuration du plugin). Il **ne protège pas** contre un accès complet au système de fichiers, documenté comme tel. La protection réelle vient des droits 0600 et de l'isolation du conteneur |
 | Contenu | `access_token`, `refresh_token`, leurs expirations, `sub` Odysee et un nom d'affichage pour l'état. **Pas d'adresse e-mail.** Pour le repli lien magique : `auth_token` |
 | Écriture | Atomique (fichier temporaire puis renommage), sous verrou par utilisateur |
-| Repli | Si le framework Data Protection est absent de l'image (à vérifier au lot L0) : fichier JSON en 0600 non chiffré, Warning au démarrage, limitation documentée |
+| Repli (RS-M7) | Si le framework Data Protection est absent de l'image ou échoue (à vérifier au lot L0) : **refus par défaut**, l'authentification est **désactivée** (mode anonyme seul), erreur visible sur la page d'administration. Le stockage JSON 0600 non chiffré n'est possible qu'après **acceptation explicite** de l'administrateur (case à cocher avec avertissement, enregistrée dans la configuration), jamais silencieusement |
+| Sauvegarde et restauration (RS-M7) | La sauvegarde native de Jellyfin **ne copie pas** `DataPath/odysee` (`BackupService.cs` L407-456), alors que la restauration recopie tout le dossier `Data` de l'archive (L156). Documentation : sauvegarder `DataPath/odysee` séparément (clé d'identité, ADR-002 §1 a ; trousseau ; secrets) avec les mêmes droits ; après restauration, vérifier les modes 0700/0600 ; une restauration sans `keys/` rend les secrets indéchiffrables (reconnexion nécessaire) et désactive le canal jusqu'à restauration de la clé d'identité. Une sauvegarde qui contient ces fichiers est aussi sensible que les secrets eux-mêmes |
 
 ### 4. Cycle de vie des jetons
 
 - **Interrogation du Device Flow** : service de fond, en respectant l'`interval` renvoyé, avec un recul de 5 s sur
   `slow_down`. Abandon à `expires_in`. Au plus une demande en cours par utilisateur, et 10 dans tout le serveur.
+  Chaque interrogation porte un `CancellationToken` propre à l'utilisateur, **annulé** par la déconnexion, la
+  suppression de l'utilisateur ou un nouveau « Connecter » (RS-M6).
+- **Génération et pierre tombale (RS-M6)**, dans l'interface du magasin de secrets **dès la V1** (même si
+  l'authentification reste bloquée) :
+  - chaque utilisateur a un **compteur de génération** persistant ; toute opération longue (interrogation du Device
+    Flow, renouvellement) lit la génération au départ et ne peut écrire que si elle est inchangée
+    (`TryWrite(userId, générationAttendue, secret)`, comparaison sous le verrou par utilisateur) ;
+  - la déconnexion et la suppression incrémentent la génération et écrivent une **pierre tombale** (fichier sans
+    secret, 0600) avant de supprimer le fichier de secrets : un Device Flow ou un renouvellement en vol qui se termine
+    après coup **ne réécrit pas** le fichier ;
+  - la pierre tombale est levée seulement par un nouveau « Connecter » explicite, qui ouvre une nouvelle génération.
 - **Renouvellement** : à l'usage, si l'expiration est à moins de 60 s, par `grant_type=refresh_token`, sous verrou
   par utilisateur (pas de double renouvellement). Échec `invalid_grant` : état « expiré », fichier supprimé, retour au
   mode anonyme, état visible de l'administrateur et, si la voie 2b est validée, de l'utilisateur.
-- **Déconnexion** : révocation du `refresh_token` au point `/revoke` (observé chez Roku, **NON VÉRIFIÉ** pour notre
-  client), puis **suppression du fichier dans tous les cas**, même si la révocation échoue (§6).
-- **Suppression d'un utilisateur Jellyfin** : consommateur `IEventConsumer<UserDeletedEventArgs>`, qui révoque puis
-  supprime le fichier. En repli, une tâche quotidienne supprime les fichiers dont l'utilisateur n'existe plus
+- **Déconnexion** : annulation des interrogations en cours, génération incrémentée et pierre tombale, révocation du
+  `refresh_token` au point `/revoke` (observé chez Roku, **NON VÉRIFIÉ** pour notre client), puis **suppression du
+  fichier dans tous les cas**, même si la révocation échoue (§6). Ensuite, **liste de purge explicite** (RS-M6,
+  ADR-002 §4 point 5) : playlists Odysee de l'utilisateur, dossiers `u:`, dossiers de recherche et entrées
+  empreinte → terme de l'utilisateur, entrées des caches indexées par son empreinte, compteurs de quota.
+- **Suppression d'un utilisateur Jellyfin** : consommateur `IEventConsumer<UserDeletedEventArgs>`, qui applique la
+  même séquence que la déconnexion (annulation, pierre tombale, révocation, suppression, liste de purge). En repli, une tâche quotidienne supprime les fichiers dont l'utilisateur n'existe plus
   (`IUserManager.GetUserById`).
 - **Désinstallation** : la documentation indique de supprimer `DataPath/odysee/`. Le plugin ne peut pas réagir de
   façon fiable à sa propre désinstallation.
@@ -133,9 +161,16 @@ expirent (`expires_in`) et ne sont jamais journalisés.
 ### 5. Isolation (§6, §11)
 
 - **L'identité Odysee utilisée pour un appel est toujours déduite côté serveur** de l'utilisateur Jellyfin
-  authentifié : claim `Jellyfin-UserId` de la requête, ou `SearchProviderQuery.UserId` ; jamais d'un paramètre d'URL,
-  d'un en-tête du client ni d'un champ de formulaire. Un `OdyseeIdentityResolver` unique fait cette déduction ; il
-  est couvert par des tests.
+  authentifié, par un `OdyseeIdentityResolver` unique, couvert par des tests (RS-M5) :
+  - il lit **uniquement** le claim `Jellyfin-UserId` du principal de la requête (`HttpContext.User`, via
+    `IHttpContextAccessor`, ADR-001 §3) ;
+  - il n'utilise **jamais** `SearchProviderQuery.UserId` ni le `userId` de `PlaybackInfo` : ces valeurs viennent d'un
+    paramètre de requête (`ItemsController.cs` L263-265, L360-363 ; `MediaInfoController.cs` L77, L151-167) qu'un
+    administrateur peut faire désigner un autre utilisateur (`RequestHelpers.cs` L67-85) ;
+  - si le `userId` demandé diffère du principal, si la requête vient d'une **clé API** (utilisateur `Guid.Empty`) ou
+    si elle est anonyme : identité **anonyme** ;
+  - la même règle sert au budget de débit (ADR-003 §8), aux quotas et aux dossiers de recherche (ADR-002 §7) ;
+  - jamais d'un paramètre d'URL, d'un en-tête du client ni d'un champ de formulaire.
 - Les appels authentifiés passent l'en-tête `Authorization` **par requête**, jamais dans `DefaultRequestHeaders`
   d'un client partagé.
 - **Aucune réponse authentifiée n'est mise en cache partagé.** Les caches de données utilisateur sont indexés par une
@@ -193,9 +228,13 @@ expirent (`expires_in`) et ne sont jamais journalisés.
 |---|---|---|---|
 | V1 | Device Flow complet contre un faux serveur OIDC (succès, `authorization_pending`, `slow_down`, `expired_token`, `access_denied`), renouvellement et révocation | Intégration | expert authentification |
 | V2 | Fichier d'Alice copié sous le nom de Bob : déchiffrement refusé | Unitaire | expert sécurité |
-| V3 | Droits 0700/0600 après création ; correction si droits trop larges | Unitaire (Linux) + conteneur | expert sécurité |
+| V3 | Droits 0700/0600 **dès la création** (dossiers avant Data Protection, fichiers et temporaires par `UnixCreateMode`, aucune fenêtre observable avec un `umask` 000) ; correction si droits trop larges | Unitaire (Linux) + conteneur | expert sécurité |
+| V3 bis | Droits et ACL réels du dossier `DataPath/odysee` sur le DS923+ (dossier monté) | Humain sur le NAS | humain |
+| V3 ter | Data Protection indisponible → authentification désactivée, aucun fichier non chiffré écrit ; après acceptation explicite → JSON 0600 | Unitaire | expert sécurité |
 | V4 | Aucun jeton dans les journaux, les réponses d'API d'administration, `PluginConfiguration` ou `CachePath` | Intégration + conteneur (grep) | expert sécurité |
-| V5 | Identité : impossible d'agir pour Bob en passant son Id en paramètre, en-tête ou corps | Intégration | expert sécurité |
+| V5 | Identité : impossible d'agir pour Bob en passant son Id en paramètre, en-tête ou corps, **y compris en tant qu'administrateur** (`userId=<Bob>`) et par clé API → anonyme (RS-M5) | Intégration | expert sécurité |
+| V5 bis | RS-M6 : déconnexion pendant un Device Flow en attente et pendant un renouvellement (faux OIDC qui répond après la déconnexion) → aucun fichier de secrets réécrit ; génération incrémentée ; interrogation annulée ; liste de purge exécutée | Intégration | expert authentification |
+| V5 ter | RS-F10 : nom Odysee lié affiché après connexion ; aucun e-mail ; texte anti-hameçonnage présent à côté du code | Conteneur | expert tests |
 | V6 | Data Protection disponible dans l'image `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` | Conteneur (L0) | orchestrateur |
 | V7 | `SendMessageCommand` affiché par Web, Android et Android TV ; playlist par utilisateur visible de son seul propriétaire | Conteneur + humain (L5-0) | humain |
 | V8 | Suppression d'un utilisateur Jellyfin : fichier supprimé | Conteneur | expert tests |

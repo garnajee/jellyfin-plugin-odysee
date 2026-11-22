@@ -1,6 +1,9 @@
 # ADR-001 — Structure générale, injection de dépendances, erreurs et journalisation
 
-- Statut : **proposé** (phase 2, 2026-11-20)
+Amendé le 2026-11-20 (revue sécurité)
+
+- Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (RS-M4, RS-M5, RS-F4, RS-F8 ;
+  préfixe `RS-` pour la distinguer de l'audit de phase 0)
 - Auteur : architecte Jellyfin
 - Cible : Jellyfin **v12.4** (`jellyfin/jellyfin@83d0d0e`), `net10.0`, paquets `Jellyfin.Controller`/`Jellyfin.Model` 12.4.0
 
@@ -57,7 +60,7 @@ en couches ; une couche ne dépend que des couches situées en dessous d'elle.
 | `Domain` | Règles pures et testables : garde financière (`ClaimAccessGuard`), politique de contenu (mature, payant), normalisation des tags, identité des éléments | Abstractions |
 | `Catalog` | `OdyseeChannel` (`IChannel`, `IRequiresMediaInfoCallback`), dossiers, `ClaimMapper`, service de conservation (ADR-002) | Domain, Abstractions |
 | `Search` | `OdyseeSearchProvider` (`IInternalSearchProvider`), matérialisation, dossiers de recherche (quota, purge) | Catalog |
-| `Playback` | Fabrique de sources dynamiques, sonde de codec MP4, résolveur d'URL signée, point de relais loopback, portier de lecture (budget et permis), filtres MVC | Domain, Security, Caching |
+| `Playback` | Fabrique de sources dynamiques, sonde de codec MP4, résolveur d'URL signée, point de relais loopback, portier de lecture (budget, partage équitable, tickets à usage unique), filtres MVC | Domain, Security, Caching |
 | `Images` | `OdyseeImageProvider` (`IDynamicImageProvider`), récupérateur d'images anti-SSRF | Security, Caching |
 | `Auth` | Phase 5 : Device Flow, lien magique, magasin de secrets par utilisateur | Security |
 | `Caching` | Cache disque borné (`CachePath/odysee`), cache mémoire borné propre au plugin | rien |
@@ -102,6 +105,12 @@ Odysee la retire ou fournit une voie officielle) sans toucher aux autres :
 - **Plus de `services.AddMemoryCache()` partagé.** Le plugin crée ses propres `MemoryCache` avec `SizeLimit`
   (ADR-005), pour ne pas dépendre du cache non borné de l'hôte (audit F11).
 - `TimeProvider` est injecté partout : les tests d'expiration n'utilisent jamais l'horloge réelle.
+- `IHttpContextAccessor` est enregistré par l'hôte (`Jellyfin.Server/Startup.cs` L67). Le fournisseur de recherche
+  s'en sert pour lire le principal de la requête (RS-M5, ADR-004 §5). Sa résolution depuis un service découvert par
+  `GetExports` est déduite du code, **NON VÉRIFIÉE** (L0.11).
+- **Clés du plugin** : un `PluginKeyStore` unique charge la clé d'identité (ADR-002 §1 a) et la clé de recherche
+  (ADR-002 §7) sous `DataPath/odysee/keys/`, selon les règles de création de l'ADR-004 §3 (0700/0600, écriture
+  atomique). La clé de démarrage du marqueur (ADR-003 §3b) reste en mémoire.
 
 ### 4. Clients HTTP sortants
 
@@ -133,10 +142,14 @@ Odysee la retire ou fournit une voie officielle) sans toucher aux autres :
   - **canal** : en cas d'échec, l'exception **remonte** (comportement du prototype conservé). Une liste vide ferait
     supprimer les éléments existants du dossier (`deadIds`, `ChannelManager.cs` L755-776), donc perdre leur place
     dans « Reprendre » (ADR-002) ;
-  - **recherche** : en cas d'échec, liste vide (`SearchManager` intercepte de toute façon les exceptions des
-    fournisseurs, `SearchManager.cs` L314-321) et compteur d'erreurs ;
-  - **contrôleurs du plugin** : code HTTP précis (401, 403, 404, 429, 502, 503) et message court en texte, sans détail
-    interne ;
+  - **recherche** : `SearchAsync` **ne lève jamais**, annulation comprise ; en cas d'échec ou d'annulation, il renvoie la
+    liste partielle disponible (parfois vide) et incrémente un compteur (RS-M4). **Correction** : la version initiale
+    s'appuyait sur l'interception par `SearchManager` ; or celle-ci (`SearchManager.cs` L319-323, `catch (Exception)`,
+    qui inclut `OperationCanceledException`) journalise en Warning **avec le terme en clair** (L321). Laisser
+    remonter une exception, même d'annulation, ferait donc journaliser le terme ;
+  - **contrôleurs et filtres du plugin** : code HTTP précis (401, 403, 404, 429, 502, 503) et message court en texte,
+    sans détail interne ; **exception** : pour une requête anonyme sur un élément Odysee, tout refus est le 404 d'un Id
+    inconnu (ADR-002 §1 c, RS-M3) ;
   - **`PlaybackInfo`** : un code `PlaybackErrorCode` (`NotAllowed`, `NoCompatibleStream`, `RateLimitExceeded`,
     `MediaBrowser.Model/Dlna/PlaybackErrorCode.cs` L11-21) plutôt qu'un échec du lecteur (ADR-003).
 - Chaque erreur Odysee alimente `Diagnostics` (compteur, dernière erreur horodatée, sans donnée privée, ADR-006).
@@ -159,10 +172,23 @@ Odysee la retire ou fournit une voie officielle) sans toucher aux autres :
   - ne sont **jamais** journalisés : `rss_sig`, `hash77`, `auth_token`, `access_token`, `refresh_token`, `device_code`,
     `user_code`, en-tête `Authorization`, adresse e-mail.
 - **Termes de recherche** : le plugin ne journalise que leur empreinte (8 premiers caractères d'un HMAC). Jellyfin
-  journalise lui-même le terme en Debug (`SearchManager.cs` L307-311) et en Warning si un fournisseur échoue (L318) :
-  hors du contrôle du plugin, à documenter.
+  journalise lui-même le terme en Debug (`SearchManager.cs` L312-316) : hors du contrôle du plugin, à documenter. Le
+  Warning de l'hôte qui contient le terme (L321) n'est émis que si le fournisseur lève : le plugin ne lève jamais
+  (§5, RS-M4).
+- **Journaux de l'hôte hors du contrôle du plugin (RS-F4, RS-F8)**, à documenter pour l'administrateur (ne pas
+  activer le niveau Debug en production, ou traiter ces journaux comme sensibles) :
+  - « Slow HTTP Response » en Debug journalise l'URL complète, donc un éventuel `ApiKey=` de la chaîne de requête
+    (`ResponseTimeMiddleware.cs` L51-58) ;
+  - `StreamBuilder` journalise `Path` en Debug (`StreamBuilder.cs` L736-741, L1443-1451), donc l'adresse loopback et
+    le claim lu ;
+  - les noms de chaîne placés dans `Studios` deviennent des entités Studio en base, qui peuvent survivre à la purge des
+    éléments et révéler les chaînes matérialisées, y compris par une recherche (persistance et journalisation de leur
+    création par l'hôte : **NON VÉRIFIÉ**, vérification L0.12).
 - **Test automatique** : les tests d'intégration capturent tous les journaux (fournisseur de journaux de test) et
-  échouent si l'une des expressions interdites apparaît (`rss_sig=`, `hash77=`, `Bearer `, `auth_token=`, un e-mail).
+  échouent si l'une des expressions interdites apparaît. Liste étendue (RS-F8) : `rss_sig=`, `rss_exp=`, `hash77=`,
+  `Bearer `, `auth_token=`, `access_token`, `refresh_token`, `ApiKey=`, `api_key=` (insensible à la casse),
+  `device_code`, `user_code`, le préfixe du marqueur de relais `relay/` suivi de sa valeur (ADR-003 §3b), toute valeur
+  de clé du plugin encodée (hexadécimal ou base64), un terme de recherche de la fixture, un e-mail.
 
 ### 7. Arborescence cible
 
@@ -176,11 +202,13 @@ src/Jellyfin.Plugin.Odysee/
   Catalog/              OdyseeChannel.cs, FolderCatalog.cs, ClaimMapper.cs, RetentionRegistry.cs, RetentionService.cs
   Search/               OdyseeSearchProvider.cs, SearchMaterializer.cs, SearchFolderStore.cs
   Playback/             DynamicSourceFactory.cs, Mp4CodecProbe.cs, CodecStore.cs, SignedUrlResolver.cs,
-                        RelayController.cs, PlaybackGate.cs, StreamGuardFilter.cs, PlaybackInfoFilter.cs
+                        RelayController.cs, PlaybackGate.cs, RelayTicketStore.cs, RelayMarker.cs,
+                        StreamGuardFilter.cs, PlaybackInfoFilter.cs
   Images/               OdyseeImageProvider.cs, SafeImageFetcher.cs
   Auth/                 (phase 5) DeviceFlowService.cs, UserSecretStore.cs, OdyseeIdentityResolver.cs
   Caching/              DiskCache.cs, BoundedMemoryCache.cs
-  Security/             LoopbackGuard.cs, RateLimiter.cs, LogRedactor.cs, IpAddressPolicy.cs
+  Security/             LoopbackGuard.cs, RateLimiter.cs, LogRedactor.cs, IpAddressPolicy.cs, PluginKeyStore.cs,
+                        RedirectTargetValidator.cs
   Diagnostics/          PluginMetrics.cs, RecentErrors.cs
   Admin/                AdminController.cs
 tests/Jellyfin.Plugin.Odysee.Tests/              unitaires (sans réseau)
@@ -235,6 +263,7 @@ secret HMAC dans la configuration, `AssumedVideoCodec`/`AssumedAudioCodec` comme
 | Aucune chaîne `"get"` de méthode JSON-RPC, `purchase_create`, `preference_set`… dans l'assembly | Unitaire | expert tests |
 | `IOdyseeStreamLocator` n'est appelable qu'avec `VerifiedFreeClaim` | Compilation + unitaire | backend |
 | Disjoncteur, réessai unique, absence de réessai sur 429 et RSS | Unitaire (`HttpMessageHandler` factice + `FakeTimeProvider`) | backend |
-| Aucun secret ni URL signée dans les journaux capturés | Intégration | expert sécurité |
+| Aucun secret ni URL signée dans les journaux capturés, avec la liste étendue du §6 (RS-F8) | Intégration | expert sécurité |
+| `SearchAsync` ne lève jamais, même avec un jeton annulé (RS-M4) | Unitaire | backend |
 | `AddHostedService` depuis le registrateur démarre bien dans Jellyfin 12.4 | Conteneur (lot 0) | orchestrateur / expert Docker |
 | Chargement du plugin, `Active`, aucun `Malfunctioned` | Conteneur | expert Docker |

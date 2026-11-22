@@ -1,6 +1,9 @@
 # ADR-005 — Cache, miniatures et protection SSRF (correctif E1)
 
-- Statut : **proposé** (phase 2, 2026-11-20)
+Amendé le 2026-11-20 (revue sécurité)
+
+- Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (RS-M3, RS-M8, RS-F1, RS-F2,
+  RS-F3 ; préfixe `RS-` pour la distinguer de l'audit de phase 0)
 - Auteur : architecte Jellyfin
 - Références : audit phase 0 **E1** (bloquant hors environnement de test), F11 ; MASTERPROMPT §9, §11 ;
   `api-inventory.md` §1 n° 24.
@@ -55,8 +58,11 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
 
 - `ChannelItemInfo.ImageUrl` reste **toujours vide**. Jellyfin ne télécharge donc jamais lui-même une URL fournie
   par un éditeur Odysee. **E1 est corrigé à la source.**
+- La règle vaut pour **tous** les champs produits, pas seulement `ImageUrl` : `People[].ImageUrl` passerait aussi par
+  `ConvertImageToLocal` (ADR-002 §6 bis, RS-F1).
 - **Voie principale** : `OdyseeImageProvider : IDynamicImageProvider`.
-  - `Supports(item)` : élément du canal Odysee dont l'`ExternalId` est un `claim_id`.
+  - `Supports(item)` : élément du canal Odysee (`ChannelId`) dont `ProviderIds["Odysee"]` est un `claim_id` valide et
+    dont l'`ExternalId` vaut le HMAC de ce claim sous la clé d'identité (ADR-002 §1 b, RS-M3).
   - `GetSupportedImages` : `Primary`.
   - `GetImage` : récupère l'URL de miniature du claim (cache mémoire des claims, sinon `claim_search claim_ids`,
     sans appel de flux), puis la télécharge **par le récupérateur sûr (§2)**, et renvoie
@@ -83,7 +89,11 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
   frontend, **NON VÉRIFIÉ en réel**, à tester au lot L4).
   - Effets : moins d'octets dans les copies permanentes de Jellyfin ; le NAS ne parle qu'à un hôte Odysee connu ; c'est
     Odysee qui va chercher l'URL arbitraire.
-  - En cas d'échec, téléchargement direct de l'URL d'origine, **toujours** par le récupérateur sûr.
+  - **Pas de repli direct par défaut (RS-F2)** : en cas d'échec du redimensionneur, pas d'image (l'élément reste sans
+    miniature, nouvel essai au rafraîchissement suivant). Télécharger directement l'URL de l'éditeur révélerait
+    l'adresse IP publique du foyer et l'activité de visionnage à un hôte arbitraire choisi par l'éditeur. Option
+    administrateur « Autoriser le téléchargement direct des miniatures » (désactivée par défaut, avec cet
+    avertissement) ; si elle est activée, le téléchargement passe **toujours** par le récupérateur sûr.
 
 ### 2. Récupérateur d'images anti-SSRF (`SafeImageFetcher`)
 
@@ -93,12 +103,14 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
 | Port | 443 (port par défaut) uniquement |
 | Forme de l'URL | Absolue, longueur ≤ 2 048 ; pas d'identifiants (`user:pass@`) ; pas de caractère `\|` ni de caractère de contrôle ; **IP littérale refusée** dans l'hôte |
 | Résolution DNS puis connexion | `SocketsHttpHandler.ConnectCallback` du plugin : `Dns.GetHostAddressesAsync`, filtrage de **chaque** adresse, puis connexion de la socket **à l'adresse validée** (pas de seconde résolution, donc pas de reliaison DNS entre contrôle et connexion) |
-| Adresses refusées, IPv4 | `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4`, `240/4`, `255.255.255.255` |
-| Adresses refusées, IPv6 | `::`, `::1`, `::/96` (IPv4 compatible), `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`, `2001:db8::/32`, `2001::/32` (Teredo), `2002::/16` (6to4), `64:ff9b::/96` et `64:ff9b:1::/48` (NAT64) |
+| Adresses refusées, IPv4 | `0.0.0.0/8`, `10/8`, `100.64/10`, `127/8`, `169.254/16`, `172.16/12`, `192.0.0/24`, `192.0.2/24`, `192.88.99/24`, `192.168/16`, `198.18/15`, `198.51.100/24`, `203.0.113/24`, `224/4`, `240/4`, `255.255.255.255`, et (RS-F3) `192.31.196.0/24` (AS112), `192.52.193.0/24` (AMT), `192.175.48.0/24` (AS112, délégation directe) |
+| Adresses IPv6 : **liste blanche (RS-F3)** | Seul l'espace unicast global `2000::/3` est accepté (tout le reste est refusé : `::`, `::1`, `::/96`, `fc00::/7`, `fe80::/10`, `fec0::/10`, `ff00::/8`, `64:ff9b::/96`, `64:ff9b:1::/48`…). Dans `2000::/3`, sont refusés : `2001::/32` (Teredo), `2001:2::/48` (tests de performance), `2001:10::/28` et `2001:20::/28` (ORCHID), `2001:db8::/32` et `3fff::/20` (documentation), `2002::/16` (6to4). `5f00::/16` (SRv6), hors de `2000::/3`, est refusé de fait et figure dans la table de tests |
+| IP publique du foyer | Un nom résolu vers l'**IP publique du foyer** passe le contrôle « adresse publique » et peut atteindre, par épingle NAT, les services exposés par le routeur (interface DSM, redirections de ports). Documenté ; réglage administrateur facultatif « adresses supplémentaires à refuser » (IP publique ou plages du FAI) |
 | IPv4 mappée | `::ffff:a.b.c.d` est ramenée en IPv4, puis contrôlée par la liste IPv4 |
 | Proxy | `UseProxy = false` : un proxy d'environnement résoudrait le nom lui-même et contournerait le contrôle |
 | Redirections | `AllowAutoRedirect = false`. Au plus 2 redirections suivies **manuellement**, chacune revalidée par toutes les règles ci-dessus |
 | Réponse | Statut 200 ; `Content-Type` parmi `image/jpeg`, `image/png`, `image/webp`, `image/gif` ; **signature binaire vérifiée** (`FF D8 FF`, `89 50 4E 47`, `RIFF....WEBP`, `GIF8`) ; SVG refusé |
+| **Dimensions (RS-M8)** | Lues dans l'en-tête, sans décoder l'image : PNG `IHDR`, JPEG premier marqueur `SOFn`, WebP `VP8 `/`VP8L`/`VP8X`, GIF descripteur d'écran logique et descripteur de chaque image. Refus si largeur ou hauteur > **4096**, si largeur × hauteur > **16 Mpx** (16 × 1024 × 1024 = 16 777 216 pixels, soit exactement 4096 × 4096), ou si les dimensions sont illisibles. **GIF borné** : chaque image du GIF respecte les mêmes limites, et au plus 100 images (parcours des blocs dans le tampon de 5 Mio). Raison : une « bombe d'image » (PNG de 30000 × 30000 compressé en quelques Ko) serait décodée par l'encodeur d'images de Jellyfin, qui n'applique pas cette borne |
 | Taille et durée | `Content-Length` ≤ 5 Mio **et** lecture du flux interrompue au-delà de 5 Mio ; délai total de 10 s ; décompression automatique désactivée |
 | Divers | Pas de cookies (`UseCookies = false`), pas d'authentification, User-Agent du plugin ; concurrence de 4 téléchargements |
 | Journal | Refus en Debug, avec l'hôte et la raison, sans l'URL complète ; compteur `image_fetch_refused_total` |
@@ -131,7 +143,7 @@ Le prototype ne vérifiait que `https` (`ClaimMapper.IsHttpsUrl`). Il est rempla
 | Claims hydratés (métadonnées publiques) | 5 min ; 60 s pour la garde à la lecture, ADR-003 §9 |
 | Réponses lighthouse et `claim_search` par terme | 5 min |
 | URL signées | `min(5 min, rss_exp − 90 s)`, **mémoire uniquement** |
-| Permis de relais | 60 s |
+| Tickets de relais (ADR-003 §3a) | 10 s, magasin borné (4 par claim, 64 au total) |
 | Empreinte → terme de recherche | 1 h, ADR-002 §7 |
 
 - Les données d'authentification (phase 5) ne passent **jamais** par ces caches : elles restent dans le magasin de
@@ -174,6 +186,9 @@ Le prototype ne vérifiait que `https` (`ClaimMapper.IsHttpsUrl`). Il est rempla
 |---|---|---|---|
 | V1 | Politique d'IP : table de cas (chaque plage refusée, `::ffff:10.0.0.1`, `64:ff9b::a00:1`, IP publique acceptée) | Unitaire | expert sécurité |
 | V2 | Récupérateur : redirection vers `http://`, vers `https://10.0.0.1`, vers un nom résolu en `127.0.0.1` → refus ; réponse de 6 Mio → coupée ; `text/html` → refus ; signature PNG falsifiée → refus | Unitaire (`ConnectCallback` et DNS injectables) | expert sécurité |
+| V2 bis | RS-M8 : PNG 30000 × 30000 de quelques Ko, JPEG 5000 × 3000, WebP `VP8X` 8192 × 8192, GIF de 101 images ou d'une image interne trop grande, en-tête tronqué → refus ; 4096 × 4096 et 3840 × 2160 → acceptés ; 4097 × 1 → refusé | Unitaire | expert sécurité |
+| V2 ter | RS-F3 : table IPv6 (chaque plage refusée de `2000::/3`, `5f00::1`, `3fff::1`, `2001:2::1`, adresse globale acceptée) et nouvelles plages IPv4 | Unitaire | expert sécurité |
+| V2 quater | RS-F2 : redimensionneur en échec → pas d'image et **aucune** requête vers l'hôte d'origine (option désactivée) | Unitaire | backend |
 | V3 | **E1 de bout en bout** : claim fictif dont la miniature pointe vers un serveur piège du réseau Docker → **aucune** requête reçue par le piège | Conteneur | expert sécurité, orchestrateur |
 | V4 | `ImageUrl` toujours vide dans les `ChannelItemInfo` produits | Unitaire | backend |
 | V5 | Fournisseur dynamique appelé pour un élément de canal avec `IDisableMediaSourceDisplay` ; image affichée ; aucun fournisseur de métadonnées tiers sollicité | Conteneur (L0) | orchestrateur |
