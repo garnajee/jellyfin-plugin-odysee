@@ -1,0 +1,137 @@
+{
+  "_fixture": {
+    "captured_at": "2026-11-22T20:12:30Z",
+    "endpoint": "POST https://api.na-backend.odysee.com/api/v1/proxy?m=claim_search (anonymous)",
+    "method": "claim_search",
+    "params": {
+      "claim_type": [
+        "stream"
+      ],
+      "stream_types": [
+        "video"
+      ],
+      "any_tags": [
+        "c:purchase"
+      ],
+      "has_source": true,
+      "order_by": [
+        "release_time"
+      ],
+      "page": 1,
+      "page_size": 1,
+      "no_totals": true
+    },
+    "user_agent": "Jellyfin-Plugin-Odysee/0.0.1 fixture-capture (+https://github.com/garnajee/jellyfin-plugin-odysee)",
+    "anonymization": [
+      "claim names replaced by redacted-<fixture> in name, normalized_name and URLs",
+      "fields removed recursively: access_token, address, auth_token, email, public_key, public_key_id, refresh_token",
+      "third-party content: titles, descriptions, thumbnails and channel description/cover/thumbnail/website neutralized (also inside reposted_claim); tags, fee, source, release_time kept as captured"
+    ]
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "blocked": {
+      "channels": [],
+      "total": 0
+    },
+    "items": [
+      {
+        "amount": "0.001",
+        "canonical_url": "lbry://@Pascalvietti#0/redacted-purchase#1",
+        "claim_id": "1bac6778972274ecb8b59343307a8227f0bf879f",
+        "claim_op": "create",
+        "confirmations": 8,
+        "height": 2233994,
+        "is_channel_signature_valid": true,
+        "meta": {
+          "activation_height": 2233994,
+          "creation_height": 2233994,
+          "creation_timestamp": 1795377468,
+          "effective_amount": "0.001",
+          "expiration_height": 4336394,
+          "is_controlling": true,
+          "reposted": 0,
+          "support_amount": "0.0",
+          "take_over_height": 2233994
+        },
+        "name": "redacted-purchase",
+        "normalized_name": "redacted-purchase",
+        "nout": 0,
+        "permanent_url": "lbry://redacted-purchase#1bac6778972274ecb8b59343307a8227f0bf879f",
+        "short_url": "lbry://redacted-purchase#1",
+        "signing_channel": {
+          "amount": "0.001",
+          "canonical_url": "lbry://@Pascalvietti#0",
+          "claim_id": "019e7f83b2de76babfa98cce1bef2175ea605a17",
+          "claim_op": "update",
+          "confirmations": 291462,
+          "has_signing_key": false,
+          "height": 1942540,
+          "meta": {
+            "activation_height": 1942540,
+            "claims_in_channel": 37,
+            "creation_height": 1942504,
+            "creation_timestamp": 1768763878,
+            "effective_amount": "0.001",
+            "expiration_height": 4044940,
+            "is_controlling": true,
+            "reposted": 0,
+            "support_amount": "0.0",
+            "take_over_height": 1942504
+          },
+          "name": "@Pascalvietti",
+          "normalized_name": "@pascalvietti",
+          "nout": 0,
+          "permanent_url": "lbry://@Pascalvietti#019e7f83b2de76babfa98cce1bef2175ea605a17",
+          "short_url": "lbry://@Pascalvietti#0",
+          "timestamp": 1768767045,
+          "txid": "08515b0f0adcca4ea7d6b55bcb09ef6f21c67eceb1364d2d4a541b1049cda743",
+          "type": "claim",
+          "value": {
+            "languages": [
+              "fr"
+            ],
+            "title": "Pascalofficiel"
+          },
+          "value_type": "channel"
+        },
+        "timestamp": 1795377468,
+        "txid": "84bc6f3b5553ab7c194951c87b2f8c33451ae473674c20241e8c36b0737aa41c",
+        "type": "claim",
+        "value": {
+          "description": "[redacted]",
+          "languages": [
+            "fr"
+          ],
+          "license": "None",
+          "release_time": "1795376619",
+          "source": {
+            "hash": "078416a5f2531fd3f2fe4923beecd40301d0b7edbd6f94e92d21f353d8d7b8e1a9dfc4ce60b5f2669a7ea9055098b91c",
+            "media_type": "video/mp4",
+            "name": "redacted.mp4",
+            "sd_hash": "738e913dab156c16ebca40787b7bf91236a91a5fe6285f0d9d3c6392b57a228a16be4ed6752f9d75ed8390cd0a6d310c",
+            "size": "202182759"
+          },
+          "stream_type": "video",
+          "tags": [
+            "c:purchase",
+            "c:purchase:5.00"
+          ],
+          "thumbnail": {
+            "url": "https://thumbnails.example.invalid/redacted.webp"
+          },
+          "title": "[redacted purchase fixture]",
+          "video": {
+            "duration": 1159,
+            "height": 524,
+            "width": 760
+          }
+        },
+        "value_type": "stream"
+      }
+    ],
+    "page": 1,
+    "page_size": 1
+  },
+  "id": 1
+}

@@ -1,0 +1,138 @@
+{
+  "_fixture": {
+    "captured_at": "2026-11-22T20:12:30Z",
+    "endpoint": "POST https://api.na-backend.odysee.com/api/v1/proxy?m=claim_search (anonymous)",
+    "method": "claim_search",
+    "params": {
+      "claim_type": [
+        "stream"
+      ],
+      "stream_types": [
+        "video"
+      ],
+      "fee_amount": ">0",
+      "fee_currency": "lbc",
+      "has_source": true,
+      "order_by": [
+        "release_time"
+      ],
+      "page": 1,
+      "page_size": 1,
+      "no_totals": true
+    },
+    "user_agent": "Jellyfin-Plugin-Odysee/0.0.1 fixture-capture (+https://github.com/garnajee/jellyfin-plugin-odysee)",
+    "anonymization": [
+      "claim names replaced by redacted-<fixture> in name, normalized_name and URLs",
+      "fields removed recursively: access_token, address, auth_token, email, public_key, public_key_id, refresh_token",
+      "third-party content: titles, descriptions, thumbnails and channel description/cover/thumbnail/website neutralized (also inside reposted_claim); tags, fee, source, release_time kept as captured"
+    ]
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "blocked": {
+      "channels": [],
+      "total": 0
+    },
+    "items": [
+      {
+        "amount": "0.01",
+        "canonical_url": "lbry://@moongaLovesBally#e/redacted-paid#7",
+        "claim_id": "74bdcadf495534ea4da8933d561762def39291df",
+        "claim_op": "create",
+        "confirmations": 3363,
+        "height": 2230639,
+        "is_channel_signature_valid": true,
+        "meta": {
+          "activation_height": 2230639,
+          "creation_height": 2230639,
+          "creation_timestamp": 1794845123,
+          "effective_amount": "0.01",
+          "expiration_height": 4333039,
+          "is_controlling": true,
+          "reposted": 0,
+          "support_amount": "0.0",
+          "take_over_height": 2230639
+        },
+        "name": "redacted-paid",
+        "normalized_name": "redacted-paid",
+        "nout": 0,
+        "permanent_url": "lbry://redacted-paid#74bdcadf495534ea4da8933d561762def39291df",
+        "short_url": "lbry://redacted-paid#7",
+        "signing_channel": {
+          "amount": "0.01",
+          "canonical_url": "lbry://@moongaLovesBally#e",
+          "claim_id": "e95bbc9d53b619ef5db09a010dda5b71325d9285",
+          "claim_op": "update",
+          "confirmations": 3322,
+          "has_signing_key": false,
+          "height": 2230680,
+          "meta": {
+            "activation_height": 2230680,
+            "claims_in_channel": 2,
+            "creation_height": 2136573,
+            "creation_timestamp": 1787756818,
+            "effective_amount": "0.01",
+            "expiration_height": 4333080,
+            "is_controlling": true,
+            "reposted": 0,
+            "support_amount": "0.0",
+            "take_over_height": 2136573
+          },
+          "name": "@moongaLovesBally",
+          "normalized_name": "@moongalovesbally",
+          "nout": 0,
+          "permanent_url": "lbry://@moongaLovesBally#e95bbc9d53b619ef5db09a010dda5b71325d9285",
+          "short_url": "lbry://@moongaLovesBally#e",
+          "timestamp": 1794851973,
+          "txid": "84edd25184fb72c6edbe0466c6c5f52549c0763e998c780f5cea94310abec405",
+          "type": "claim",
+          "value": {
+            "tags": [
+              "saltsana",
+              "kwenyu",
+              "upnd",
+              "forward",
+              "zambia"
+            ],
+            "title": "Moonga Loves Bally"
+          },
+          "value_type": "channel"
+        },
+        "timestamp": 1794845123,
+        "txid": "cb0e3b2bc235fba6be9cca4cdb5c7d54c446d159a1aa85a23f2e766c57966972",
+        "type": "claim",
+        "value": {
+          "description": "[redacted]",
+          "fee": {
+            "amount": "1",
+            "currency": "LBC"
+          },
+          "languages": [
+            "en"
+          ],
+          "source": {
+            "hash": "7ffac6f01121c50d0e7850f1051a726ee7e07e99dcb472cbba214bcf4a50edcd001ead1a5dff4fc3a291ec174cbd1fee",
+            "media_type": "video/mp4",
+            "name": "redacted.mp4",
+            "sd_hash": "031d728d70fc08c163cb33760825eb886a5d266ffda78448ba385a7083ae2924180308d9ade9b4099226d141bbfff961",
+            "size": "3099136"
+          },
+          "stream_type": "video",
+          "thumbnail": {
+            "url": "https://thumbnails.example.invalid/redacted.webp"
+          },
+          "title": "[redacted paid fixture]",
+          "video": {
+            "duration": 8,
+            "height": 640,
+            "width": 360
+          }
+        },
+        "value_type": "stream"
+      }
+    ],
+    "page": 1,
+    "page_size": 1
+  },
+  "id": 1
+}

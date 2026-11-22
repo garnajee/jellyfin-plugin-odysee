@@ -1,0 +1,149 @@
+{
+  "_fixture": {
+    "captured_at": "2026-11-22T20:12:30Z",
+    "endpoint": "POST https://api.na-backend.odysee.com/api/v1/proxy?m=claim_search (anonymous)",
+    "method": "claim_search",
+    "params": {
+      "claim_type": [
+        "stream"
+      ],
+      "stream_types": [
+        "video"
+      ],
+      "any_tags": [
+        "c:members-only"
+      ],
+      "has_source": true,
+      "order_by": [
+        "release_time"
+      ],
+      "page": 1,
+      "page_size": 1,
+      "no_totals": true
+    },
+    "user_agent": "Jellyfin-Plugin-Odysee/0.0.1 fixture-capture (+https://github.com/garnajee/jellyfin-plugin-odysee)",
+    "anonymization": [
+      "claim names replaced by redacted-<fixture> in name, normalized_name and URLs",
+      "fields removed recursively: access_token, address, auth_token, email, public_key, public_key_id, refresh_token",
+      "third-party content: titles, descriptions, thumbnails and channel description/cover/thumbnail/website neutralized (also inside reposted_claim); tags, fee, source, release_time kept as captured"
+    ]
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "blocked": {
+      "channels": [],
+      "total": 0
+    },
+    "items": [
+      {
+        "amount": "0.001",
+        "canonical_url": "lbry://@Remember-t3j#3/redacted-members#8",
+        "claim_id": "8be23103c189fce472e08d2055b583a43c0d8fd9",
+        "claim_op": "create",
+        "confirmations": 1955,
+        "height": 2232047,
+        "is_channel_signature_valid": true,
+        "meta": {
+          "activation_height": 2232047,
+          "creation_height": 2232047,
+          "creation_timestamp": 1795069494,
+          "effective_amount": "0.001",
+          "expiration_height": 4334447,
+          "is_controlling": true,
+          "reposted": 0,
+          "support_amount": "0.0",
+          "take_over_height": 2232047
+        },
+        "name": "redacted-members",
+        "normalized_name": "redacted-members",
+        "nout": 0,
+        "permanent_url": "lbry://redacted-members#8be23103c189fce472e08d2055b583a43c0d8fd9",
+        "short_url": "lbry://redacted-members#8",
+        "signing_channel": {
+          "amount": "0.001",
+          "canonical_url": "lbry://@Remember-t3j#3",
+          "claim_id": "3ccb714685eeea3afaba2f7a655938e34e86fb14",
+          "claim_op": "create",
+          "confirmations": 291843,
+          "has_signing_key": false,
+          "height": 1942159,
+          "meta": {
+            "activation_height": 1942159,
+            "claims_in_channel": 192,
+            "creation_height": 1942159,
+            "creation_timestamp": 1768727415,
+            "effective_amount": "0.001",
+            "expiration_height": 4044559,
+            "is_controlling": true,
+            "reposted": 0,
+            "support_amount": "0.0",
+            "take_over_height": 1942159
+          },
+          "name": "@Remember-t3j",
+          "normalized_name": "@remember-t3j",
+          "nout": 0,
+          "permanent_url": "lbry://@Remember-t3j#3ccb714685eeea3afaba2f7a655938e34e86fb14",
+          "short_url": "lbry://@Remember-t3j#3",
+          "timestamp": 1768727415,
+          "txid": "6f9268bb9c100be8bfe6f32dedd2f9d6408bc8101d586822821b6caeb074dc0e",
+          "type": "claim",
+          "value": {
+            "languages": [
+              "en"
+            ],
+            "tags": [
+              "music",
+              "entertainment",
+              "ai",
+              "beauty",
+              "women",
+              "c:disable-download"
+            ],
+            "title": "Remember this?"
+          },
+          "value_type": "channel"
+        },
+        "timestamp": 1795069494,
+        "txid": "380e8968c5321743a86552858a6c2b02c670317d47942a5795c65c24a7f39f62",
+        "type": "claim",
+        "value": {
+          "description": "[redacted]",
+          "languages": [
+            "en"
+          ],
+          "license": "None",
+          "release_time": "1795068942",
+          "source": {
+            "hash": "e26941aa3f75240e14bf8ed6ff42355ce21438f73bfbc3f3842b5d2b9c3d1bff4b249af996a2cb9a6dada5af415f74b2",
+            "media_type": "video/mp4",
+            "name": "redacted.mp4",
+            "sd_hash": "7434608e2330c42d897cb37ddc8e13b0e4e2ae214b005cb0c6c0f0e16646940063a4dcf04177481d1c99996443a2fba2",
+            "size": "150536432"
+          },
+          "stream_type": "video",
+          "tags": [
+            "music",
+            "music video",
+            "ai",
+            "beauty",
+            "entertainment",
+            "c:members-only"
+          ],
+          "thumbnail": {
+            "url": "https://thumbnails.example.invalid/redacted.webp"
+          },
+          "title": "[redacted members fixture]",
+          "video": {
+            "duration": 165,
+            "height": 1080,
+            "width": 1920
+          }
+        },
+        "value_type": "stream"
+      }
+    ],
+    "page": 1,
+    "page_size": 1
+  },
+  "id": 1
+}
