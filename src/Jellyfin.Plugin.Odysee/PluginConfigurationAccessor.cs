@@ -1,0 +1,15 @@
+using Jellyfin.Plugin.Odysee.Configuration;
+
+namespace Jellyfin.Plugin.Odysee;
+
+/// <summary>
+/// Lit la configuration du plugin. Seul endroit, avec <see cref="Plugin"/>, qui touche <c>Plugin.Instance</c> :
+/// le plugin est instancié par <c>PluginManager</c>, hors du conteneur de services (ADR-001 §3).
+/// </summary>
+public sealed class PluginConfigurationAccessor : IPluginConfigurationAccessor
+{
+    private static readonly PluginConfiguration _defaults = new();
+
+    /// <inheritdoc />
+    public PluginConfiguration Current => Plugin.Instance?.Configuration ?? _defaults;
+}

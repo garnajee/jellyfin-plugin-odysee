@@ -130,7 +130,7 @@ public class OdyseePlayController : ControllerBase
 
         if (!authorized)
         {
-            _logger.LogInformation("Accès refusé à /Odysee/Stream/{ClaimId} (jeton absent, invalide ou expiré)", claimId);
+            _logger.LogDebug("Accès refusé à /Odysee/Stream/{ClaimId} (jeton absent, invalide ou expiré)", claimId); // audit F11 : Debug
             return Refuse(StatusCodes.Status401Unauthorized, "Jeton de lecture absent, invalide ou expiré.");
         }
 

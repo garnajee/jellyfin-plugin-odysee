@@ -53,10 +53,12 @@ public sealed class OdyseePlaybackInfoFilter : IAsyncResultFilter
             var match = StreamRouteMatcher.Match(request.Path.Value, null);
             if (match.Kind == StreamRouteKind.PlaybackInfo
                 && _lookup.GetOdyseeItem(match.ItemId) is { } item
-                && ClaimAccessGuard.IsClaimId(item.ExternalId))
+                && item.ProviderIds.TryGetValue(ItemIdentity.ProviderKey, out var claimId)
+                && ClaimAccessGuard.IsClaimId(claimId))
             {
+                // ExternalId est désormais un Id à clé secrète (constat M3) : le claim_id vient de ProviderIds.
                 Guid? userId = Guid.TryParse(context.HttpContext.User.FindFirst(UserIdClaimType)?.Value, out var uid) ? uid : null;
-                Rewrite(response, item.ExternalId, userId, BuildPublicBaseUrl(request), _pathBuilder);
+                Rewrite(response, claimId, userId, BuildPublicBaseUrl(request), _pathBuilder);
             }
         }
 

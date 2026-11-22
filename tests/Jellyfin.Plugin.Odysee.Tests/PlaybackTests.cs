@@ -21,7 +21,7 @@ public class PlayTokenServiceTests
     public void UserToken_RoundTrips()
     {
         var time = new FixedTimeProvider(Claims.Now);
-        var svc = new PlayTokenService(new FakeSettings(), time);
+        var svc = new PlayTokenService(new FakeKeyStore(), time);
         var (exp, sig) = svc.CreateUserToken(Claims.FreeId, User);
         Assert.Equal((Claims.Now + TimeSpan.FromHours(8)).ToUnixTimeSeconds(), exp);
         Assert.True(svc.ValidateUserToken(Claims.FreeId, User, exp, sig));
@@ -30,7 +30,7 @@ public class PlayTokenServiceTests
     [Fact]
     public void UserToken_IsBoundToClaimUserAndExpiry()
     {
-        var svc = new PlayTokenService(new FakeSettings(), new FixedTimeProvider(Claims.Now));
+        var svc = new PlayTokenService(new FakeKeyStore(), new FixedTimeProvider(Claims.Now));
         var (exp, sig) = svc.CreateUserToken(Claims.FreeId, User);
         Assert.False(svc.ValidateUserToken("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", User, exp, sig));
         Assert.False(svc.ValidateUserToken(Claims.FreeId, Guid.NewGuid(), exp, sig));
@@ -43,7 +43,7 @@ public class PlayTokenServiceTests
     public void UserToken_Expires()
     {
         var time = new FixedTimeProvider(Claims.Now);
-        var svc = new PlayTokenService(new FakeSettings(), time);
+        var svc = new PlayTokenService(new FakeKeyStore(), time);
         var (exp, sig) = svc.CreateUserToken(Claims.FreeId, User);
         time.Now += TimeSpan.FromHours(8) + TimeSpan.FromSeconds(1);
         Assert.False(svc.ValidateUserToken(Claims.FreeId, User, exp, sig));
@@ -52,7 +52,7 @@ public class PlayTokenServiceTests
     [Fact]
     public void RelayToken_IsPerClaim()
     {
-        var svc = new PlayTokenService(new FakeSettings());
+        var svc = new PlayTokenService(new FakeKeyStore());
         var token = svc.CreateRelayToken(Claims.FreeId);
         Assert.True(svc.ValidateRelayToken(Claims.FreeId, token));
         Assert.False(svc.ValidateRelayToken("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", token));
@@ -62,7 +62,7 @@ public class PlayTokenServiceTests
     [Fact]
     public void Paths_AreBuiltAsExpected()
     {
-        var builder = new PlayPathBuilder(new PlayTokenService(new FakeSettings(), new FixedTimeProvider(Claims.Now)));
+        var builder = new PlayPathBuilder(new PlayTokenService(new FakeKeyStore(), new FixedTimeProvider(Claims.Now)));
         var relay = new Uri(builder.BuildRelayPath("http://127.0.0.1:8096/jf/", Claims.FreeId));
         Assert.Equal("/jf/Odysee/Stream/" + Claims.FreeId, relay.AbsolutePath);
         Assert.True(QueryHelpers.ParseQuery(relay.Query).ContainsKey("r"));
@@ -79,7 +79,7 @@ public class PlayTokenServiceTests
 
 public class PlaybackInfoRewriteTests
 {
-    private static PlayPathBuilder Builder() => new(new PlayTokenService(new FakeSettings(), new FixedTimeProvider(Claims.Now)));
+    private static PlayPathBuilder Builder() => new(new PlayTokenService(new FakeKeyStore(), new FixedTimeProvider(Claims.Now)));
 
     private static PlaybackInfoResponse Response(bool directPlay) => new()
     {

@@ -1,4 +1,5 @@
-// PROTOTYPE phase 0
+// PROTOTYPE phase 0 : interface monolithique, scindée au lot L3 en IOdyseeCatalogApi, IOdyseeTextSearchApi et
+// IOdyseeStreamLocator (ADR-001 §2).
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -46,28 +47,4 @@ public interface IOdyseeClient
     /// <param name="cancellationToken">Jeton d'annulation.</param>
     /// <returns>Le claim ou null.</returns>
     Task<OdyseeClaim?> GetClaimByIdAsync(string claimId, TimeSpan maxAge, CancellationToken cancellationToken);
-}
-
-/// <summary>Échec d'appel Odysee (transport, HTTP, JSON-RPC ou JSON).</summary>
-public sealed class OdyseeApiException : Exception
-{
-    /// <summary>Initializes a new instance of the <see cref="OdyseeApiException"/> class.</summary>
-    public OdyseeApiException()
-    {
-    }
-
-    /// <summary>Initializes a new instance of the <see cref="OdyseeApiException"/> class.</summary>
-    /// <param name="message">Message.</param>
-    public OdyseeApiException(string message)
-        : base(message)
-    {
-    }
-
-    /// <summary>Initializes a new instance of the <see cref="OdyseeApiException"/> class.</summary>
-    /// <param name="message">Message.</param>
-    /// <param name="innerException">Cause.</param>
-    public OdyseeApiException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
 }

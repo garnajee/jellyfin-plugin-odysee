@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Security;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
@@ -92,25 +93,11 @@ public static class OdyseeUrls
     }
 
     /// <summary>
-    /// Version journalisable d'une URL : la requête (signature, jetons) est masquée.
+    /// Version journalisable d'une URL (délègue à <see cref="LogRedactor.RedactUrl"/>, ADR-001 §6).
     /// </summary>
     /// <param name="url">URL.</param>
-    /// <returns>Chaîne sans requête.</returns>
-    public static string Mask(Uri? url)
-    {
-        if (url is null)
-        {
-            return "(null)";
-        }
-
-        if (!url.IsAbsoluteUri)
-        {
-            return "(relative)";
-        }
-
-        var withoutQuery = url.GetLeftPart(UriPartial.Path);
-        return string.IsNullOrEmpty(url.Query) ? withoutQuery : withoutQuery + "?***";
-    }
+    /// <returns>Forme masquée.</returns>
+    public static string Mask(Uri? url) => LogRedactor.RedactUrl(url);
 
     /// <summary>
     /// URL publique odysee.com d'un claim : <c>https://odysee.com/{name}:{claimId}</c> (forme des liens RSS, api-inventory §3).

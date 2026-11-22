@@ -38,6 +38,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
     private readonly IUserManager _userManager;
     private readonly IMemoryCache _cache;
     private readonly OdyseeItemLookup _lookup;
+    private readonly IItemIdentityProvider _identity;
     private readonly ILogger<OdyseeSearchProvider> _logger;
     private readonly ConcurrentDictionary<string, Lazy<Task<Guid[]>>> _inflight = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _materializeLock = new(1, 1);
@@ -49,14 +50,17 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
     /// <param name="channelManager">Canaux.</param>
     /// <param name="userManager">Utilisateurs.</param>
     /// <param name="cache">Cache mémoire.</param>
+    /// <param name="identity">Identité des éléments (recherche muette sans clé d'identité).</param>
     /// <param name="logger">Journal.</param>
     public OdyseeSearchProvider(
         ILibraryManager libraryManager,
         IChannelManager channelManager,
         IUserManager userManager,
         IMemoryCache cache,
+        IItemIdentityProvider identity,
         ILogger<OdyseeSearchProvider> logger)
     {
+        _identity = identity;
         _libraryManager = libraryManager;
         _channelManager = channelManager;
         _userManager = userManager;
@@ -75,7 +79,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
     public int Priority => 200; // après SqlSearchProvider (100)
 
     /// <inheritdoc />
-    public bool CanSearch(SearchProviderQuery query) => IsEligible(query, _lookup.ChannelId);
+    public bool CanSearch(SearchProviderQuery query) => _identity.IsAvailable && IsEligible(query, _lookup.ChannelId);
 
     /// <summary>
     /// Filtre strict : le web lance ~7 requêtes /Items?searchTerm= en parallèle et Android TV ~15 ; on ne répond

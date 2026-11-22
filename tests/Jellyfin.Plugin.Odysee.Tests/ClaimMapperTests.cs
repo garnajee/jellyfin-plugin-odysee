@@ -14,14 +14,17 @@ public class ClaimMapperTests
 {
     private const string Path = "http://127.0.0.1:8096/Odysee/Stream/" + Claims.FreeId + "?r=abc";
 
+    private static readonly string ExternalId = Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId);
+
     [Fact]
-    public void Id_IsClaimId_AndStable()
+    public void Id_IsTheKeyedExternalId_NotTheClaimId_AndStable()
     {
-        var a = ClaimMapper.ToChannelItem(Claims.Free(), Path, default);
+        var a = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
         var claim = Claims.Free();
         claim.Value!.Title = "Titre modifié";
-        var b = ClaimMapper.ToChannelItem(claim, Path, default);
-        Assert.Equal(Claims.FreeId, a.Id);
+        var b = ClaimMapper.ToChannelItem(claim, ExternalId, Path, default);
+        Assert.Equal(ExternalId, a.Id);
+        Assert.NotEqual(Claims.FreeId, a.Id);
         Assert.Equal(a.Id, b.Id);
         Assert.Equal(Claims.FreeId, a.ProviderIds[ClaimMapper.ProviderKey]);
     }
@@ -29,8 +32,9 @@ public class ClaimMapperTests
     [Fact]
     public void Metadata_IsMapped()
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), Path, default);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
         Assert.Equal("Channel Roundup: May 2026", item.Name);
+        Assert.Equal("PG-13", item.OfficialRating);
         Assert.Equal(ChannelItemType.Media, item.Type);
         Assert.Equal(ChannelMediaType.Video, item.MediaType);
         Assert.Equal(ChannelMediaContentType.Clip, item.ContentType);
@@ -49,13 +53,13 @@ public class ClaimMapperTests
     {
         var claim = Claims.Free();
         claim.Value!.Thumbnail!.Url = "http://insecure/x.jpg";
-        Assert.Null(ClaimMapper.ToChannelItem(claim, Path, default).ImageUrl);
+        Assert.Null(ClaimMapper.ToChannelItem(claim, ExternalId, Path, default).ImageUrl);
     }
 
     [Fact]
     public void MediaSource_IsStaticDirectPlayOnly_WithStablePath()
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), Path, default);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
         var source = Assert.Single(item.MediaSources);
         Assert.Equal(Path, source.Path);
         Assert.DoesNotContain("odycdn", source.Path, StringComparison.OrdinalIgnoreCase);
@@ -73,7 +77,7 @@ public class ClaimMapperTests
     [Fact]
     public void VideoStream_IsAlwaysDeclared_CodecUnknownByDefault()
     {
-        var source = ClaimMapper.ToChannelItem(Claims.Free(), Path, default).MediaSources.Single();
+        var source = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default).MediaSources.Single();
         var video = Assert.Single(source.MediaStreams);
         Assert.Equal(MediaStreamType.Video, video.Type);
         Assert.Null(video.Codec);
@@ -84,7 +88,7 @@ public class ClaimMapperTests
     [Fact]
     public void ConfiguredCodecs_AreDeclared()
     {
-        var source = ClaimMapper.ToChannelItem(Claims.Free(), Path, new DeclaredCodecs("h264", "aac")).MediaSources.Single();
+        var source = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, new DeclaredCodecs("h264", "aac")).MediaSources.Single();
         Assert.Equal(2, source.MediaStreams.Count);
         Assert.Equal("h264", source.MediaStreams.Single(s => s.Type == MediaStreamType.Video).Codec);
         Assert.Equal("aac", source.MediaStreams.Single(s => s.Type == MediaStreamType.Audio).Codec);
@@ -93,8 +97,8 @@ public class ClaimMapperTests
     [Fact]
     public void SourceRevision_IncreasesDateModified()
     {
-        var r0 = ClaimMapper.ToChannelItem(Claims.Free(), Path, default, 0);
-        var r1 = ClaimMapper.ToChannelItem(Claims.Free(), Path, default, 1);
+        var r0 = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default, 0);
+        var r1 = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default, 1);
         Assert.True(r1.DateModified > r0.DateModified);
     }
 
@@ -103,7 +107,7 @@ public class ClaimMapperTests
     {
         var claim = Claims.Free();
         claim.Value!.Video = null;
-        var item = ClaimMapper.ToChannelItem(claim, Path, default);
+        var item = ClaimMapper.ToChannelItem(claim, ExternalId, Path, default);
         Assert.Null(item.RunTimeTicks);
         var video = item.MediaSources.Single().MediaStreams.Single();
         Assert.Null(video.Width);

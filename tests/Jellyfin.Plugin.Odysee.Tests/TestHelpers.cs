@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
+using Jellyfin.Plugin.Odysee.Security;
 
 namespace Jellyfin.Plugin.Odysee.Tests;
 
@@ -63,25 +64,70 @@ internal sealed class FixedTimeProvider : TimeProvider
 
 internal sealed class FakeSettings : IOdyseeSettings
 {
-    private readonly byte[] _key = new byte[32];
-
-    public FakeSettings()
-    {
-        for (var i = 0; i < _key.Length; i++)
-        {
-            _key[i] = (byte)i;
-        }
-    }
-
     public string? AssumedVideoCodec { get; set; }
 
     public string? AssumedAudioCodec { get; set; }
 
-    public ReadOnlySpan<byte> TokenKey => _key;
-
-    public TimeSpan PlayTokenLifetime { get; set; } = TimeSpan.FromHours(8);
-
     public int MediaSourceRevision { get; set; }
+
+    public string OfficialRating { get; set; } = "PG-13";
+
+    public bool ShowRestrictedAsUnavailable { get; set; } = true;
+}
+
+/// <summary>Magasin de clés en mémoire, à clés déterministes (octets 0..31 décalés par le nom).</summary>
+internal sealed class FakeKeyStore : IPluginKeyStore
+{
+    private readonly Dictionary<Guid, int> _generations = new();
+
+    public KeyLoadStatus NextStatus { get; set; } = KeyLoadStatus.Loaded;
+
+    public List<string> Requested { get; } = new();
+
+    public static byte[] KeyFor(string name)
+    {
+        var key = new byte[32];
+        for (var i = 0; i < key.Length; i++)
+        {
+            key[i] = (byte)(i + name.Length);
+        }
+
+        return key;
+    }
+
+    public KeyLoadResult GetOrCreateKey(string name, CorruptKeyPolicy corruptPolicy)
+    {
+        Requested.Add(name);
+        var available = NextStatus is KeyLoadStatus.Loaded or KeyLoadStatus.Created or KeyLoadStatus.Regenerated;
+        return TestKeys.Result(NextStatus, available ? KeyFor(name) : null);
+    }
+
+    public int GetUserGeneration(Guid userId) => _generations.GetValueOrDefault(userId);
+
+    public int AdvanceUserGeneration(Guid userId) => _generations[userId] = GetUserGeneration(userId) + 1;
+}
+
+internal static class TestKeys
+{
+    /// <summary>Clé de test : octets 0..31.</summary>
+    public static byte[] Sequential()
+    {
+        var key = new byte[32];
+        for (var i = 0; i < key.Length; i++)
+        {
+            key[i] = (byte)i;
+        }
+
+        return key;
+    }
+
+    public static KeyLoadResult Result(KeyLoadStatus status, byte[]? key)
+        => (KeyLoadResult)Activator.CreateInstance(
+            typeof(KeyLoadResult),
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            null,
+            new object?[] { status, key },
+            null)!;
 }
 
 internal static class Claims
