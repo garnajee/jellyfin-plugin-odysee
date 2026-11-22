@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Linq;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
-using Jellyfin.Plugin.Odysee.Odysee.Http;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Dto;
@@ -24,7 +23,7 @@ public readonly record struct DeclaredCodecs(string? VideoCodec, string? AudioCo
 public static class ClaimMapper
 {
     /// <summary>Clé ProviderIds du claim.</summary>
-    public const string ProviderKey = "Odysee";
+    public const string ProviderKey = ItemIdentity.ProviderKey;
 
     /// <summary>
     /// Convertit un claim DÉJÀ validé par <see cref="ClaimAccessGuard"/>.
@@ -34,8 +33,9 @@ public static class ClaimMapper
     /// <param name="codecs">Codecs déclarés.</param>
     /// <param name="sourceRevision">Révision des sources : ajoutée en secondes à DateModified pour que ChannelManager
     /// (forceUpdate si DateModified augmente, v12.4 L1075) réécrive les sources quand la config change.</param>
+    /// <param name="officialRating">Classification appliquée (ADR-002 §5, arbitrage A4) ; vide = valeur par défaut.</param>
     /// <returns>L'élément de canal.</returns>
-    public static ChannelItemInfo ToChannelItem(OdyseeClaim claim, string mediaPath, DeclaredCodecs codecs, int sourceRevision = 0)
+    public static ChannelItemInfo ToChannelItem(OdyseeClaim claim, string mediaPath, DeclaredCodecs codecs, int sourceRevision = 0, string? officialRating = null)
     {
         ArgumentNullException.ThrowIfNull(claim);
         ArgumentException.ThrowIfNullOrWhiteSpace(mediaPath);
@@ -43,7 +43,7 @@ public static class ClaimMapper
         var claimId = claim.ClaimId ?? throw new ArgumentException("Claim sans identifiant.", nameof(claim));
         var name = claim.Name ?? claimId;
 
-        var webUrl = OdyseeUrls.BuildWebUrl(name, claimId);
+        var webUrl = ItemIdentity.BuildWebUrl(name, claimId);
         var released = FromUnix(value.ReleaseTime) ?? FromUnix(claim.Timestamp);
         var modified = (FromUnix(claim.Timestamp) ?? released ?? DateTime.UnixEpoch).AddSeconds(Math.Max(0, sourceRevision));
 
@@ -68,6 +68,7 @@ public static class ClaimMapper
             DateCreated = released,
             DateModified = modified,
             HomePageUrl = webUrl,
+            OfficialRating = string.IsNullOrWhiteSpace(officialRating) ? ContentPolicy.DefaultOfficialRating : officialRating.Trim(),
             Tags = (value.Tags ?? new List<string>())
                 .Where(t => !string.IsNullOrWhiteSpace(t) && !t.StartsWith("c:", StringComparison.OrdinalIgnoreCase))
                 .Select(t => t.Trim())

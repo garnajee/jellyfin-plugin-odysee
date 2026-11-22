@@ -27,11 +27,7 @@ public sealed class OdyseeClient : IOdyseeClient
     /// Tags exclus côté serveur. Correspondance exacte seulement : la garde rattrape <c>c:purchase:&lt;prix&gt;</c>.
     /// Les tags « mature » sont une liste partielle (FE/ui/constants/tags.ts en contient davantage) : NON EXHAUSTIF.
     /// </summary>
-    internal static readonly string[] ExcludedTags =
-    [
-        "c:members-only", "c:purchase", "c:rental", "c:unlisted",
-        "mature", "nsfw", "porn", "xxx",
-    ];
+    internal static readonly IReadOnlyList<string> ExcludedTags = ContentPolicy.CatalogExcludedTags;
 
     private const int OverFetchFactor = 3;
 

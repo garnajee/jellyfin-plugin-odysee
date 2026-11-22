@@ -1,7 +1,7 @@
-// PROTOTYPE phase 0
 // Modèles JSON des réponses Odysee. Source des champs : docs/odysee/api-inventory.md §2.1, §2.2, §3
 // (réponses réelles du 2026-11-19 et docstrings lbry-sdk OdyseeTeam@7080e2d).
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -88,10 +88,30 @@ public sealed class ClaimValue
     [JsonPropertyName("thumbnail")]
     public ClaimThumbnail? Thumbnail { get; set; }
 
-    /// <summary>Gets or sets la date de publication (chaîne contenant un timestamp Unix).</summary>
+    /// <summary>
+    /// Gets or sets la valeur brute de <c>release_time</c> (chaîne contenant un timestamp Unix, api-inventory §3).
+    /// Conservée telle quelle pour distinguer « absente » de « présente mais illisible » (audit F1).
+    /// </summary>
     [JsonPropertyName("release_time")]
-    [JsonConverter(typeof(LenientInt64Converter))]
-    public long? ReleaseTime { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement ReleaseTimeRaw { get; set; }
+
+    /// <summary>Gets l'état de <c>release_time</c>.</summary>
+    [JsonIgnore]
+    public TimestampState ReleaseTimeState => UnixTimestamp.GetState(ReleaseTimeRaw);
+
+    /// <summary>
+    /// Gets or sets la date de publication en secondes Unix (null si absente ou illisible).
+    /// L'écriture remplace la valeur brute par la chaîne correspondante (forme renvoyée par Odysee).
+    /// </summary>
+    [JsonIgnore]
+    public long? ReleaseTime
+    {
+        get => UnixTimestamp.TryRead(ReleaseTimeRaw, out var seconds) ? seconds : null;
+        set => ReleaseTimeRaw = value is long seconds
+            ? JsonSerializer.SerializeToElement(seconds.ToString(CultureInfo.InvariantCulture))
+            : default;
+    }
 
     /// <summary>Gets or sets les infos vidéo.</summary>
     [JsonPropertyName("video")]
@@ -163,6 +183,7 @@ public sealed class ClaimFee
 {
     /// <summary>Gets or sets le montant (chaîne ou nombre selon les réponses ; analysé par la garde).</summary>
     [JsonPropertyName("amount")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public JsonElement Amount { get; set; }
 
     /// <summary>Gets or sets la devise (LBC, USD…).</summary>

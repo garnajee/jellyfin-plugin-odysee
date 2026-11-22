@@ -1,4 +1,3 @@
-// PROTOTYPE phase 0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -35,27 +34,17 @@ public static class OdyseeUrls
 
     /// <summary>
     /// Construit l'URL de la pièce jointe RSS : <c>https://odysee.com/$/rss/media/{name}/{claimId}/{sd6}.mp4</c>.
-    /// À n'appeler QUE pour un claim validé par <see cref="ClaimAccessGuard"/>.
+    /// N'accepte qu'un <see cref="VerifiedFreeClaim"/>, que seule <see cref="ClaimAccessGuard"/> produit (ADR-001 §2) :
+    /// le serveur d'Odysee appelle lui-même <c>get</c> derrière cette URL (api-inventory §1 n° 8).
     /// </summary>
-    /// <param name="name">Nom du claim.</param>
-    /// <param name="claimId">Identifiant (40 hex).</param>
-    /// <param name="sdHash">sd_hash complet ou préfixe (≥ 6 hex).</param>
+    /// <param name="claim">Claim vérifié gratuit.</param>
     /// <returns>L'URL.</returns>
-    public static Uri BuildRssMediaUrl(string name, string claimId, string sdHash)
+    public static Uri BuildRssMediaUrl(VerifiedFreeClaim claim)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (!ClaimAccessGuard.IsClaimId(claimId))
-        {
-            throw new ArgumentException("Identifiant de claim invalide.", nameof(claimId));
-        }
-
-        if (!ClaimAccessGuard.IsSdHash(sdHash))
-        {
-            throw new ArgumentException("sd_hash invalide.", nameof(sdHash));
-        }
-
-        var sd6 = sdHash[..6].ToLowerInvariant();
-        return new Uri(RssMediaBase + Uri.EscapeDataString(name) + "/" + claimId + "/" + sd6 + ".mp4", UriKind.Absolute);
+        ArgumentNullException.ThrowIfNull(claim);
+        return new Uri(
+            RssMediaBase + Uri.EscapeDataString(claim.Name) + "/" + claim.ClaimId + "/" + claim.SdHashPrefix + ".mp4",
+            UriKind.Absolute);
     }
 
     /// <summary>
@@ -129,6 +118,5 @@ public static class OdyseeUrls
     /// <param name="name">Nom.</param>
     /// <param name="claimId">Identifiant.</param>
     /// <returns>L'URL.</returns>
-    public static string BuildWebUrl(string name, string claimId)
-        => "https://odysee.com/" + Uri.EscapeDataString(name) + ":" + claimId;
+    public static string BuildWebUrl(string name, string claimId) => ItemIdentity.BuildWebUrl(name, claimId);
 }

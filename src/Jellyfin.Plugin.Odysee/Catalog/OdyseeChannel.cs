@@ -25,13 +25,13 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 public sealed class OdyseeChannel : IChannel
 {
     /// <summary>Identifiant du dossier Tendances.</summary>
-    public const string TrendingFolderId = "trending";
+    public const string TrendingFolderId = ItemIdentity.TrendingFolderId;
 
     /// <summary>Identifiant du dossier Récents.</summary>
-    public const string RecentFolderId = "recent";
+    public const string RecentFolderId = ItemIdentity.RecentFolderId;
 
     /// <summary>Préfixe des dossiers de recherche (jamais listés à la racine).</summary>
-    public const string SearchFolderPrefix = "search:";
+    public const string SearchFolderPrefix = ItemIdentity.SearchFolderPrefix;
 
     private readonly IOdyseeClient _client;
     private readonly IServerApplicationHost _appHost;

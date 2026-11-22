@@ -15,7 +15,7 @@ public static class OdyseeConstants
     /// Nom du canal. NE JAMAIS LE CHANGER : il entre dans le calcul de l'Id de tous les éléments
     /// (<c>ChannelManager.GetIdToHash</c>, jellyfin v12.4).
     /// </summary>
-    public const string ChannelName = "Odysee";
+    public const string ChannelName = Domain.ItemIdentity.ChannelName;
 
     /// <summary>
     /// User-Agent identifiable envoyé à Odysee.

@@ -117,12 +117,12 @@ public sealed class OdyseeStreamResolver : IOdyseeStreamResolver
 
         // GARDE FINANCIÈRE : avant toute construction d'URL RSS (le serveur d'Odysee appelle get, qui peut acheter).
         var decision = ClaimAccessGuard.Evaluate(claim, _timeProvider.GetUtcNow());
-        if (!decision.IsAllowed)
+        if (decision.Verified is not { } verified)
         {
             return new(decision.IsAccessRestriction ? StreamResolveStatus.Forbidden : StreamResolveStatus.Unplayable, null, decision.Reason);
         }
 
-        var rssUrl = OdyseeUrls.BuildRssMediaUrl(claim.Name!, claim.ClaimId!, claim.Value!.Source!.SdHash!);
+        var rssUrl = OdyseeUrls.BuildRssMediaUrl(verified);
 
         Uri? location;
         try
