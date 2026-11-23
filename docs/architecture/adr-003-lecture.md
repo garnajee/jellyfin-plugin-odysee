@@ -85,7 +85,7 @@ v12.4 `0a580ce`, `src/components/playback/playbackmanager.js`). `atv:` = jellyfi
    `MediaSourceManager.cs` L378, l'extraction de sous-titres (`SubtitleEncoder.cs` L128) et l'extraction de pièces
    jointes (`AttachmentExtractor.cs` L71). **Les listes d'éléments n'utilisent que les sources statiques**
    (`DtoService.cs` L410) : l'invariant « aucun appel de flux au listing » tient avec le modèle dynamique.
-   VÉRIFIÉ (L0.1, 2026-11-20) : 2 dossiers et 40 éléments listés avec `Fields=MediaSources,Path`, aucun appel du
+   VÉRIFIÉ (L0.1, 2026-11-22) : 2 dossiers et 40 éléments listés avec `Fields=MediaSources,Path`, aucun appel du
    rappel, seules requêtes Odysee `claim_search`.
 9. **Les drapeaux de transcodage sont recalculés par le serveur** (`MediaSourceManager.GetStaticMediaSources`
    L405-417, `MediaInfoHelper.SetDeviceSpecificData` L182-345). Le plugin ne peut pas interdire le transcodage au
@@ -97,7 +97,7 @@ v12.4 `0a580ce`, `src/components/playback/playbackmanager.js`). `atv:` = jellyfi
       n'est demandé (L372-374). Le faststart n'est vérifié (L178-186) ou corrigé (`-movflags +faststart`, L423) que
       si l'éditeur a activé ces options.
     - La chaîne d'envoi web d'Odysee n'a pas été étudiée : **NON VÉRIFIÉ**.
-11. **Chrome for Testing 1254 décode le H.264.** VÉRIFIÉ (L0.2, 2026-11-20) :
+11. **Chrome for Testing 1254 décode le H.264.** VÉRIFIÉ (L0.2, 2026-11-22) :
     `canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"') = "probably"`, `MediaSource.isTypeSupported(avc1)`
     vrai, et la vidéo a réellement avancé (19 s, puis 3 019 s après un saut). Le fait admis pendant la préparation de
     L0, selon lequel ce Chromium de test ne décoderait pas le H.264 (d'où une falsification de `canPlayType` prévue
@@ -156,14 +156,14 @@ et POST, `MediaInfoController.cs` L72 et suivantes), **y compris les réponses d
   (`MediaSourceManager.cs` L203-224). La réponse normale porte des copies (`MediaInfoHelper.cs` L111-113), mais le filtre
   ne s'y fie pas : il **remplace chaque source Odysee de la réponse par sa propre copie** (sérialisation puis
   désérialisation, comme l'hôte) **avant** toute écriture. Effacer `Path` sur une instance du cache casserait le relais
-  pour tous ; y poser un `ApiKey` le ferait fuir entre utilisateurs. VÉRIFIÉ (L0.1, 2026-11-20) : après une réponse
+  pour tous ; y poser un `ApiKey` le ferait fuir entre utilisateurs. VÉRIFIÉ (L0.1, 2026-11-22) : après une réponse
   réécrite (`Path=null`, en-têtes vidés), la requête de flux suivante a reçu la source du cache intacte (marqueur
   présent) ; l'hôte clone bien les sources (`MediaInfoHelper.cs` L114).
 - **Éligibilité décidée d'après le serveur, avant réécriture (L0.2).** Le filtre lit la valeur `SupportsDirectPlay`
   **calculée par le serveur** (codecs de la source comparés au profil du client, `MediaInfoHelper.SetDeviceSpecificData`)
   **avant** de la réécrire. Une source est « jugée lisible » si et seulement si cette valeur est vraie ; sinon la
   réponse porte `NoCompatibleStream` (§7), sans `TranscodingUrl`. Lire le drapeau après l'avoir mis à `false`
-  transformerait toutes les réponses en `NoCompatibleStream`. VÉRIFIÉ (L0.1, 2026-11-20) sur prototype : profil h264
+  transformerait toutes les réponses en `NoCompatibleStream`. VÉRIFIÉ (L0.1, 2026-11-22) sur prototype : profil h264
   → `SupportsDirectPlay=false`, `SupportsDirectStream=true`, `SupportsTranscoding=false`, aucune erreur ; profil sans
   h264 → `NoCompatibleStream`, une source, `TranscodingUrl` construite par le serveur puis effacée par le filtre.
 - **Détection d'un élément Odysee (RS-F6)** : par l'argument d'action lié `itemId` de type `Guid`
@@ -180,7 +180,7 @@ et POST, `MediaInfoController.cs` L72 et suivantes), **y compris les réponses d
 | `RequiredHttpHeaders` | vidé | Retire le marqueur de relais (§3) de la réponse |
 
 - Le choix de lecture appartient au client ; le serveur ne peut que l'orienter.
-  - **Web : VÉRIFIÉ (L0.2, 2026-11-20 et 2026-11-22)**, Chromium (Chrome for Testing 1254) et Firefox (Playwright
+  - **Web : VÉRIFIÉ (L0.2, 2026-11-22)**, Chromium (Chrome for Testing 1254) et Firefox (Playwright
     `firefox-1490`), interface réelle de Jellyfin Web 12.4 : `POST PlaybackInfo`, puis
     `GET /Videos/{id}/stream.mp4?Static=true&mediaSourceId=…&ApiKey=…` avec `Range: bytes=0-` → 206 ; pause de
     690 s puis saut à 3 000 s → nouvelle requête Range → 206, nouvelle résolution RSS côté serveur, lecture reprise.
@@ -209,7 +209,7 @@ et POST, `MediaInfoController.cs` L72 et suivantes), **y compris les réponses d
 
 ### 2. Modèle de source : dynamique (`IRequiresMediaInfoCallback`), retenu (VÉRIFIÉ, L0.1)
 
-VÉRIFIÉ (L0.1, 2026-11-20) sur prototype : une seule source, sans doublon d'Id ; aucun ffprobe (fournisseurs
+VÉRIFIÉ (L0.1, 2026-11-22) sur prototype : une seule source, sans doublon d'Id ; aucun ffprobe (fournisseurs
 `TrickplayProvider`, `ProbeProvider` et fournisseur d'images exécutés pour 20 éléments neufs, sans fichier
 `FFmpeg.*.log` ni processus `ffprobe`) ; `LocationType=Remote`, `Path=null` ; bouton Lecture affiché sur le Web
 (Chromium et Firefox) ; listage sans appel du rappel.
@@ -243,7 +243,7 @@ VÉRIFIÉ (L0.1, 2026-11-20) sur prototype : une seule source, sans doublon d'Id
     (`SessionManager.cs` L382) et par les sous-titres (`SubtitleController.cs` L355) ;
   - les extracteurs de sous-titres et de pièces jointes.
 
-  **Le rappel est aussi appelé par la route de flux** quand le cache de 5 min a expiré. VÉRIFIÉ (L0.1, 2026-11-20) :
+  **Le rappel est aussi appelé par la route de flux** quand le cache de 5 min a expiré. VÉRIFIÉ (L0.1, 2026-11-22) :
   `GET /Videos/{id}/stream.mp4` de Jellyfin Web 12 min après le premier appel a déclenché un second rappel, et la
   ligne de `StreamGuardFilter` **précède** ce rappel dans le journal. La règle « `StreamGuardFilter` crée la
   réservation » s'applique donc dans l'ordre voulu.
@@ -385,7 +385,7 @@ détail :
 
 - **Marqueur transmis jusqu'au CDN après la 302 (RS-F4, L0.4).** Le client du relais conserve l'en-tête `User-Agent`
   quand il suit la redirection : seule l'autorisation est retirée par .NET (déduit du comportement de .NET). Observé
-  (L0.4, 2026-11-20) : le relais a suivi la 302 et le CDN a répondu **206** à une requête dont l'User-Agent était le
+  (L0.4, 2026-11-22) : le relais a suivi la 302 et le CDN a répondu **206** à une requête dont l'User-Agent était le
   marqueur ; l'en-tête n'a pas été capturé côté CDN (L0.4 bis partiel). **Odysee voit donc le marqueur**
   (`player.odycdn.com`), et le CDN accepte un User-Agent arbitraire (observé). Le marqueur est conçu pour que cette
   fuite soit sans conséquence : propre à un claim, valable au plus 2 h, dérivé d'une clé qui change à chaque
@@ -522,7 +522,7 @@ requête anonyme, il prend la forme du 404 d'un Id inconnu (§3a, étape 1) :
 | Profil client incompatible avec les codecs sondés | `ErrorCode = NoCompatibleStream`, aucune `TranscodingUrl` | « Erreur de lecture — Ce client n'est pas compatible avec le média et le serveur n'envoie pas de format compatible. » VÉRIFIÉ (L0.2, 2026-11-22) |
 | Claim payant, réservé aux membres, en location, non répertorié ou programmé (garde) | `ErrorCode = NotAllowed` (`PlaybackErrorCode.cs` L11) | « Erreur de lecture — La lecture de ce média n'est pas autorisée. » VÉRIFIÉ (L0.2, 2026-11-22). Texte générique : la raison précise figure dans le titre et la description de l'élément (ADR-002 §6) |
 | Budget de débit épuisé | `ErrorCode = RateLimitExceeded` (L21) | « Erreur de lecture — Ce média ne peut pas être lu à cause de la limite de débit. » VÉRIFIÉ (L0.2, 2026-11-22) |
-| Odysee indisponible ou en erreur | `NoCompatibleStream` + journal Warning + statistiques | Même texte que la première ligne |
+| Odysee indisponible ou en erreur | `NoCompatibleStream` + journal Warning + statistiques | Même texte que la première ligne (déduit : même code d'erreur, cas non joué en L0) |
 
 - **Second dialogue générique** : dans les trois cas, jellyfin-web affiche ensuite un second dialogue, « Il y a eu une
   erreur lors de l'exécution de la requête. Veuillez réessayer plus tard. », et n'émet aucune requête de flux.
@@ -631,16 +631,16 @@ claim se bloquent mutuellement (429).
 
 | # | Contrôle | Type | Responsable |
 |---|---|---|---|
-| V1 | Web (Chromium et Firefox) : avec les drapeaux du §1, la requête vidéo part vers `/Videos/{id}/stream.mp4?Static=true…` ; saut au-delà de 11 min : 206 ; textes d'erreur du §7. VÉRIFIÉ (L0.2, 2026-11-20 et 2026-11-22) sur prototype : Chrome for Testing 1254 et Firefox, saut à 3 000 s après 690 s de pause → 206, textes du §7 relevés ; à rejouer sur le code du lot L7 | Navigateur sans interface (local) puis humain | orchestrateur, humain |
+| V1 | Web (Chromium et Firefox) : avec les drapeaux du §1, la requête vidéo part vers `/Videos/{id}/stream.mp4?Static=true…` ; saut au-delà de 11 min : 206 ; textes d'erreur du §7. VÉRIFIÉ (L0.2, 2026-11-22) sur prototype : Chrome for Testing 1254 et Firefox, saut à 3 000 s après 690 s de pause → 206, textes du §7 relevés ; à rejouer sur le code du lot L7 | Navigateur sans interface (local) puis humain | orchestrateur, humain |
 | V2 | Android TV, ancien et nouveau lecteur, et Android : lecture, saut au-delà de 11 min, affichage de `NotAllowed`/`NoCompatibleStream`/`RateLimitExceeded`, `PlaybackInfo` sur la page de détail (Q11), méthode affichée dans le tableau de bord. **NON VÉRIFIÉ** (liste H1 à H10 de `l0-results.md`) | Humain sur appareils réels | humain |
-| V3 | Modèle dynamique : pas de doublon de source, pas de ffprobe, `LocationType=Remote`, bouton Lecture affiché, `Fields=MediaSources` = `Placeholder` sans appel du rappel, `IsRemote=false` dans la source. VÉRIFIÉ (L0.1, 2026-11-20) sur prototype ; à rejouer sur le code du lot L7 | Conteneur | orchestrateur |
+| V3 | Modèle dynamique : pas de doublon de source, pas de ffprobe, `LocationType=Remote`, bouton Lecture affiché, `Fields=MediaSources` = `Placeholder` sans appel du rappel, `IsRemote=false` dans la source. VÉRIFIÉ (L0.1, 2026-11-22) sur prototype ; à rejouer sur le code du lot L7 | Conteneur | orchestrateur |
 | V4 | `/Videos/{id}/stream?static=true` anonyme ou par clé API (Guid utilisateur vide) pour un élément Odysee : **404 identique** (statut, `Content-Type`, corps) à celui d'un Id inconnu, y compris sans `static=true` et sur les actions refusées (RS-M3) ; utilisateur sans accès distant hors réseau local : 403 ; hors planning parental : 403 ; élément non visible : 404. Refus 403 d'accès distant et de planning : VÉRIFIÉ (L0.3, 2026-11-22) sur prototype. Réponses 404 : **à vérifier au lot L7** (le prototype répondait 401 et 403) | Conteneur + unitaire | expert sécurité |
 | V5 | Point loopback : refus sans marqueur, avec le marqueur d'un autre claim ou d'une heure antérieure à la précédente, **sans ticket**, avec un ticket expiré (> 10 s) ou déjà consommé, avec `X-Forwarded-For`/`X-Original-For`/`Via`, avec un `Host` étranger, depuis une IP non locale | Unitaire (`FakeTimeProvider`) + conteneur | expert sécurité |
 | V5 bis | RS-F5 : nginx par défaut sur le même hôte (sans `KnownProxies`, sans en-têtes ajoutés) → une requête externe vers `/Odysee/Relay/{claim}` est refusée par le seul couple marqueur + ticket ; même essai avec `KnownProxies` renseigné et avec en-têtes `X-Forwarded-*` | Conteneur | expert sécurité |
 | V5 ter | RS-M1 : une action de l'hôte absente de la liste de refus (simulée par un contrôleur de test qui lance une lecture de la source avec le marqueur) n'obtient pas de 302 : aucun ticket | Intégration | expert sécurité |
 | V5 quater | RS-M2 : `PlaybackInfo` GET et POST, avec profil compatible, profil incompatible, `ErrorCode` posé (retour anticipé L184-187) et repli `ApiKey` : aucune source Odysee de la réponse ne contient `Path`, `RequiredHttpHeaders` ni `TranscodingUrl` ; la source du cache de 5 min est **inchangée** après la réponse (instance comparée avant/après) et une seconde réponse pour un autre utilisateur ne contient pas l'`ApiKey` du premier | Intégration + conteneur | expert sécurité |
 | V5 quinquies | RS-M9 : `Location` en `http`, port 8443, hôte inconnu, `user:pass@`, IP littérale, nom résolu en adresse privée → aucune 302 ; sonde recevant un 302 ou un 200 → échec, URL non mise en cache | Unitaire | expert sécurité |
-| V5 sexies | RS-F4 : le User-Agent reçu par le CDN (serveur de test qui joue le CDN derrière une 302) contient-il le marqueur ? Résultat consigné. **Partiel (L0.4, 2026-11-20)** : CDN réel en 206 avec le marqueur comme User-Agent, transmission déduite du comportement de .NET ; capture côté CDN non faite | Conteneur (L0.4 bis) | orchestrateur |
+| V5 sexies | RS-F4 : le User-Agent reçu par le CDN (serveur de test qui joue le CDN derrière une 302) contient-il le marqueur ? Résultat consigné. **Partiel (L0.4, 2026-11-22)** : CDN réel en 206 avec le marqueur comme User-Agent, transmission déduite du comportement de .NET ; capture côté CDN non faite | Conteneur (L0.4 bis) | orchestrateur |
 | V6 | Routes du §6 : 403 pour un élément Odysee, inchangées pour un élément local, aucun processus ffmpeg | Conteneur (script) | expert tests |
 | V7 | Sonde MP4 : fixtures (faststart, non faststart, `moov` > 64 Kio, HEVC, VP9, AV1, Opus) ; plafond de 4 Mio respecté ; nombre de requêtes ≤ 3 | Unitaire (fichiers d'en-tête tronqués) | expert lecture vidéo |
 | V8 | Budget : 3ᵉ claim distinct en moins de 120 s → `RateLimitExceeded` sans appel RSS ; 429 Odysee → gel | Unitaire (`FakeTimeProvider`) | backend |
@@ -649,6 +649,6 @@ claim se bloquent mutuellement (429).
 | V9 | Garde : montant négatif, `release_time` illisible, tag avec U+200B, nom `..` → refus ; mutation test (désactiver le contrôle de prix → tests rouges) | Unitaire | expert sécurité |
 | V10 | NAS DS923+ derrière le proxy inverse DSM : en-têtes réellement ajoutés, mode réseau du conteneur (`network_mode: host` ou pont), refus du point loopback depuis l'extérieur par le seul couple marqueur + ticket | Humain sur le NAS | humain |
 | V11 | Appel programmatique de `IAuthorizationService` avec la politique par défaut. VÉRIFIÉ (L0.3, 2026-11-22) : résultats identiques à un point `[Authorize]` natif, `FailedRequirements` vide en cas d'échec | Conteneur (L0) | orchestrateur |
-| V12 | Éligibilité (L0.2) : le filtre lit le `SupportsDirectPlay` calculé par le serveur avant réécriture ; profil compatible → `SupportsDirectStream=true`, aucune erreur ; profil incompatible → `NoCompatibleStream`, aucune `TranscodingUrl`. VÉRIFIÉ (L0.1, 2026-11-20) sur prototype ; à rejouer sur le code du lot L7 | Intégration + conteneur | expert lecture vidéo |
-| V13 | Rappel déclenché par la route de flux après expiration du cache de 5 min : la réservation de `StreamGuardFilter` précède le rappel, la résolution RSS a lieu sous réservation. Ordre VÉRIFIÉ (L0.1, 2026-11-20) sur prototype ; à rejouer au lot L7 | Conteneur | expert lecture vidéo |
+| V12 | Éligibilité (L0.2) : le filtre lit le `SupportsDirectPlay` calculé par le serveur avant réécriture ; profil compatible → `SupportsDirectStream=true`, aucune erreur ; profil incompatible → `NoCompatibleStream`, aucune `TranscodingUrl`. VÉRIFIÉ (L0.1, 2026-11-22) sur prototype ; à rejouer sur le code du lot L7 | Intégration + conteneur | expert lecture vidéo |
+| V13 | Rappel déclenché par la route de flux après expiration du cache de 5 min : la réservation de `StreamGuardFilter` précède le rappel, la résolution RSS a lieu sous réservation. Ordre VÉRIFIÉ (L0.1, 2026-11-22) sur prototype ; à rejouer au lot L7 | Conteneur | expert lecture vidéo |
 | V14 | Adresse loopback (§4) : interface précise → première interface, relais 206 (VÉRIFIÉ, L0.10, 2026-11-22, sur prototype) ; HTTPS seul (**NON VÉRIFIÉ**) | Conteneur | expert Docker |

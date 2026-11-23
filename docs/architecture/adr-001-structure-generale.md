@@ -41,7 +41,7 @@ Convention de citation : sauf mention contraire, `Fichier.cs Lx` désigne `jelly
     L1010-1021) ;
   - les filtres MVC globaux enregistrés par `Configure<MvcOptions>` sont pris en compte (prototype, scénarios 3 et 4) ;
   - `services.AddHostedService<T>()` est utilisé par l'hôte dans la même collection (`Jellyfin.Server/Startup.cs`
-    L153-155). **Utilisation depuis le registrateur d'un plugin : VÉRIFIÉ (L0.7, 2026-11-20 et 2026-11-22)** :
+    L153-155). **Utilisation depuis le registrateur d'un plugin : VÉRIFIÉ (L0.7, 2026-11-22)** :
     `StartAsync` appelé à chacun des 4 démarrages du conteneur, juste après `Kestrel is listening`, `StopAsync` appelé
     à l'arrêt, et les abonnements aux événements (`UserDataSaved`, `ItemRemoved`) posés dans `StartAsync`
     fonctionnent (L0.6).

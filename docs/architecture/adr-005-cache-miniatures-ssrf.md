@@ -45,7 +45,7 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
    - `EnableMediaSourceDisplay` est faux seulement si le canal implémente `IDisableMediaSourceDisplay`
      (`ChannelManager.cs` L100, `BaseItem.cs` L491-497).
    - Le fournisseur dynamique doit donc s'accompagner de `IDisableMediaSourceDisplay` sur le canal.
-   - **VÉRIFIÉ (L0.5, 2026-11-20)** sur prototype : avec `IDisableMediaSourceDisplay`, le fournisseur dynamique est
+   - **VÉRIFIÉ (L0.5, 2026-11-22)** sur prototype : avec `IDisableMediaSourceDisplay`, le fournisseur dynamique est
      appelé pour chacun des 20 éléments neufs pendant le rafraîchissement de création ; après 25 s, 20 éléments sur 20
      ont `ImageTags.Primary` ; `EnableMediaSourceDisplay=false` dans les DTO.
 6. **Chemins** : `IApplicationPaths.CachePath` (L74) et `DataPath` (L32) sont résolus à l'exécution. Ils ne doivent
@@ -68,7 +68,7 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
   par un éditeur Odysee. **E1 est corrigé à la source.**
 - La règle vaut pour **tous** les champs produits, pas seulement `ImageUrl` : `People[].ImageUrl` passerait aussi par
   `ConvertImageToLocal` (ADR-002 §6 bis, RS-F1).
-- **Voie principale** : `OdyseeImageProvider : IDynamicImageProvider`. **Confirmée : VÉRIFIÉ (L0.5, 2026-11-20)** sur
+- **Voie principale** : `OdyseeImageProvider : IDynamicImageProvider`. **Confirmée : VÉRIFIÉ (L0.5, 2026-11-22)** sur
   prototype (fournisseur appelé, image affichée, aucun fournisseur tiers, aucun ffprobe).
   - `Supports(item)` : élément du canal Odysee (`ChannelId`) dont `ProviderIds["Odysee"]` est un `claim_id` valide et
     dont l'`ExternalId` vaut le HMAC de ce claim sous la clé d'identité (ADR-002 §1 b, RS-M3).
@@ -80,7 +80,7 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
     `EnableMediaSourceDisplay=false` dans les DTO, si bien que le Web masque le bloc d'informations techniques de la
     source. C'est acceptable.
   - Effet de bord possible : les fournisseurs de *métadonnées* distants (L37) deviennent eux aussi actifs pour ces
-    éléments `Video`. **Sans effet observé : VÉRIFIÉ (L0.5, 2026-11-20)**. Fournisseurs exécutés pour 20 éléments
+    éléments `Video`. **Sans effet observé : VÉRIFIÉ (L0.5, 2026-11-22)**. Fournisseurs exécutés pour 20 éléments
     neufs : `TrickplayProvider`, `ProbeProvider` et le fournisseur du plugin seulement ; aucune ligne de journal de
     TMDb, OMDb, MusicBrainz ni AudioDB, alors que ces plugins sont actifs ; aucun fichier `FFmpeg.*.log` ni processus
     `ffprobe` (ADR-003 §2).
@@ -101,7 +101,7 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
     récupérateur sûr.
 - **Taille** : la miniature est demandée **redimensionnée** au redimensionneur d'Odysee,
   `https://thumbnails.odycdn.com/optimize/s:<L>:<H>/quality:85/plain/<url>` (`api-inventory.md` n° 24 : observé dans le
-  frontend). **VÉRIFIÉ en réel (L0.5, 2026-11-20)** : `s:390:220/quality:85` → 200 `image/webp`, 6 à 54 Kio, pour des
+  frontend). **VÉRIFIÉ en réel (L0.5, 2026-11-22)** : `s:390:220/quality:85` → 200 `image/webp`, 6 à 54 Kio, pour des
   miniatures hébergées sur `thumbs.odycdn.com` et `thumbnails.lbry.com` ; le fournisseur du prototype ne passait que
   par lui (aucune URL d'éditeur appelée par le serveur). Réponse partielle à Q6 : l'hôte de redirection éventuel et
   le comportement sur une URL hostile (adresse privée, hôte inexistant) ne sont **pas testés** ; le récupérateur sûr
@@ -211,8 +211,8 @@ Le prototype ne vérifiait que `https` (`ClaimMapper.IsHttpsUrl`). Il est rempla
 | V2 quater | RS-F2 : redimensionneur en échec → pas d'image et **aucune** requête vers l'hôte d'origine (option désactivée) | Unitaire | backend |
 | V3 | **E1 de bout en bout** : claim fictif dont la miniature pointe vers un serveur piège du réseau Docker → **aucune** requête reçue par le piège | Conteneur | expert sécurité, orchestrateur |
 | V4 | `ImageUrl` toujours vide dans les `ChannelItemInfo` produits | Unitaire | backend |
-| V5 | Fournisseur dynamique appelé pour un élément de canal avec `IDisableMediaSourceDisplay` ; image affichée ; aucun fournisseur de métadonnées tiers sollicité. VÉRIFIÉ (L0.5, 2026-11-20) sur prototype : 20/20 images, aucun fournisseur tiers, aucun ffprobe ; à rejouer sur le code du lot L6 | Conteneur (L0) | orchestrateur |
+| V5 | Fournisseur dynamique appelé pour un élément de canal avec `IDisableMediaSourceDisplay` ; image affichée ; aucun fournisseur de métadonnées tiers sollicité. VÉRIFIÉ (L0.5, 2026-11-22) sur prototype : 20/20 images, aucun fournisseur tiers, aucun ffprobe ; à rejouer sur le code du lot L6 | Conteneur (L0) | orchestrateur |
 | V6 | Cache disque : écriture atomique (arrêt brutal au milieu de l'écriture → aucun fichier final corrompu), `*.tmp` nettoyés, plafond jamais dépassé sous 8 écritures parallèles, LRU correct, expiration à 15 min (`FakeTimeProvider`) | Unitaire + intégration (système de fichiers temporaire) | expert cache |
 | V7 | Configuration à 600 Mo → refusée ou ramenée à 500 | Unitaire | backend |
 | V8 | Aucun fichier du cache ne contient `rss_sig`, `hash77` ou un jeton (grep) | Conteneur | expert sécurité |
-| V9 | Redimensionneur Odysee : réponse réelle, type, taille ; hôte de redirection ; URL hostile. **Partiel (L0.5, 2026-11-20)** : 200 `image/webp`, 6 à 54 Kio ; redirection et URL hostile non testées | Test réel ponctuel | expert Odysee |
+| V9 | Redimensionneur Odysee : réponse réelle, type, taille ; hôte de redirection ; URL hostile. **Partiel (L0.5, 2026-11-22)** : 200 `image/webp`, 6 à 54 Kio ; redirection et URL hostile non testées | Test réel ponctuel | expert Odysee |

@@ -263,6 +263,9 @@ fuite ; pas de DLNA en 12.4 (constats de la revue, non re-vérifiés dans ce doc
 
 Non couverts par L0 : L0.11 à L0.13 (non exécutés), Android et Android TV (humain), WebKit, HTTPS seul.
 
+Les marqueurs « VÉRIFIÉ (L0.x, 2026-11-22) » des ADR portent la date du rapport L0 ; les dates des essais
+(2026-11-20 ou 2026-11-22) figurent dans `docs/phase3/l0-results.md`.
+
 ## 5. Décisions nécessitant un arbitrage humain
 
 | # | Question | Proposition de l'architecte |
