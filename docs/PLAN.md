@@ -21,7 +21,7 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 | 0/1 — Audit et faisabilité | TERMINÉE — audit : validé avec réserves (tests clients réels restants) | architecte, expert API Jellyfin, expert Odysee, expert auth |
 | 2 — Architecture | TERMINÉE — ADR amendés (revue sécurité + résultats L0), `docs/architecture/` | architecte, sécurité, auditeur |
 | 3 — Socle du plugin | TERMINÉE — L0 (risques), L1 (socle, CI), L2 (garde financière) ; 476 tests | backend, docker, tests |
-| 4 — Catalogue et recherche | EN COURS — L3, L4, L6 livrés et testés en conteneur ; L5 (recherche) à faire | bibliothèque, backend |
+| 4 — Catalogue et recherche | TERMINÉE — L3, L4, L5, L6 livrés et testés en conteneur (relecture sécurité de L5 reportée à l'audit L13) | bibliothèque, backend |
 | 5 — Authentification | à faire | auth, sécurité |
 | 6 — Lecture | à faire | lecture vidéo |
 | 7 — Interactions | à faire | bibliothèque, auth |
