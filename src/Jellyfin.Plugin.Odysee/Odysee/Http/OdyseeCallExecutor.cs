@@ -180,7 +180,16 @@ internal sealed class OdyseeCallExecutor
         var shouldWarn = false;
         lock (_lock)
         {
-            if (counts)
+            if (exception.Kind == OdyseeApiErrorKind.RateLimited)
+            {
+                // 429 : geler la capacité jusqu'à now + Retry-After (120 s par défaut), sans requête réseau d'ici là.
+                var freezeUntil = now + (exception.RetryAfter ?? OdyseeHttpErrors.DefaultRetryAfter);
+                if (_openUntil is null || freezeUntil > _openUntil)
+                {
+                    _openUntil = freezeUntil;
+                }
+            }
+            else if (counts)
             {
                 _consecutiveFailures++;
                 if (isProbe || _consecutiveFailures >= FailureThreshold)

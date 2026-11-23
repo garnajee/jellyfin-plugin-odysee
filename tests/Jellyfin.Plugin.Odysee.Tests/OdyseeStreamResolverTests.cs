@@ -65,6 +65,17 @@ public class OdyseeStreamResolverTests
         Assert.Equal("https://odysee.com/$/rss/media/channel-roundup-may-2026/" + Claims.FreeId + "/786fca.mp4", rss.RequestUri!.AbsoluteUri);
     }
 
+    [Theory]
+    [InlineData(-1L)]
+    [InlineData(253402300800L)]
+    [InlineData(long.MaxValue)]
+    public async Task RssExp_OutOfRange_IsTreatedAsAbsent_WithoutException(long exp)
+    {
+        var (resolver, _, _) = Create(Claims.Free(), _ => Redirect(SignedLocation(exp)));
+        var result = await resolver.ResolveAsync(Claims.FreeId, CancellationToken.None);
+        Assert.Equal(StreamResolveStatus.Ok, result.Status);
+    }
+
     [Fact]
     public async Task SignedUrl_IsCached_UntilEarlierOfFiveMinutesAndRssExpMinusMargin()
     {

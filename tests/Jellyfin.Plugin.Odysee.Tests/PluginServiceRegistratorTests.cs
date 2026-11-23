@@ -45,6 +45,16 @@ public class PluginServiceRegistratorTests
         Assert.True(sawThrottle);
     }
 
+    [Theory]
+    [InlineData(OdyseeConstants.HttpClientName)]
+    [InlineData(OdyseeConstants.HttpClientNoRedirectName)]
+    public void NamedClients_BoundTheResponseBuffer(string name)
+    {
+        using var provider = Build();
+        using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
+        Assert.Equal(8L * 1024 * 1024, client.MaxResponseContentBufferSize);
+    }
+
     [Fact]
     public void OdyseeServices_Resolve_FromTheContainer()
     {

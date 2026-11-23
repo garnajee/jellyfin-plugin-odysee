@@ -351,6 +351,66 @@ public sealed class SafeImageFetcherTests : IDisposable
     }
 
     [Fact]
+    public void RealHandler_IsConfiguredWithoutProxyRedirectOrCookies()
+    {
+        // Le gestionnaire réel du récupérateur (même fabrique que le constructeur public), résolveur et connecteur factices.
+        using var handler = SafeImageFetcher.CreateHandler(
+            (_, _) => Task.FromResult(new[] { _public }),
+            (_, _, _) => throw new IOException("no network"));
+        Assert.False(handler.UseProxy);
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseCookies);
+        Assert.Equal(DecompressionMethods.None, handler.AutomaticDecompression);
+        Assert.NotNull(handler.ConnectCallback);
+    }
+
+    [Fact]
+    public async Task RealHandler_FullFlow_RefusesLoopbackThenConnectsOnce_WithoutNetwork()
+    {
+        var resolutions = 0;
+        var connections = new List<(IPAddress Address, int Port)>();
+        var targets = new Queue<IPAddress>([IPAddress.Loopback, _public]);
+        var fetcher = Track(new SafeImageFetcher(
+            NullLogger<SafeImageFetcher>.Instance,
+            null,
+            null,
+            (_, _) =>
+            {
+                resolutions++;
+                return Task.FromResult(new[] { targets.Dequeue() });
+            },
+            (address, port, _) =>
+            {
+                connections.Add((address, port));
+                throw new IOException("refused by the test server");
+            },
+            null));
+
+        var loopback = await fetcher.FetchAsync("https://a.example.com/a.png", CancellationToken.None);
+        Assert.Equal(ImageFetchStatus.ForbiddenAddress, loopback.Status);
+        Assert.Empty(connections);
+
+        var valid = await fetcher.FetchAsync("https://b.example.com/a.png", CancellationToken.None);
+        Assert.Equal(ImageFetchStatus.NetworkError, valid.Status);
+        Assert.Equal(2, resolutions); // une seule résolution par tentative de connexion
+        Assert.Equal([(_public, 443)], connections);
+    }
+
+    [Fact]
+    public async Task Request_IsPinnedToHttp2OrLower()
+    {
+        HttpRequestMessage? seen = null;
+        var fetcher = Create(request =>
+        {
+            seen = request;
+            return Respond("image/png", ImageBuilders.Png(10, 10));
+        });
+        Assert.True((await fetcher.FetchAsync("https://cdn.example.com/a.png", CancellationToken.None)).IsSuccess);
+        Assert.Equal(HttpVersion.Version20, seen!.Version);
+        Assert.Equal(HttpVersionPolicy.RequestVersionOrLower, seen.VersionPolicy);
+    }
+
+    [Fact]
     public async Task RealHandler_WithSystemResolver_RefusesLocalhost()
     {
         // Aucun accès Internet nécessaire : « localhost » se résout localement vers une adresse de bouclage.

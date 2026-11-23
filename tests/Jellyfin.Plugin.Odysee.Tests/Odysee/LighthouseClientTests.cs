@@ -24,6 +24,15 @@ public class LighthouseClientTests
     }
 
     [Fact]
+    public async Task Search_BodyLargerThanTheLimit_IsRefusedAsParseError()
+    {
+        var huge = "[" + new string(' ', OdyseeConstants.MaxResponseBytes + 1024) + "]";
+        var handler = new FakeHttpMessageHandler((_, _) => Hits(huge));
+        var ex = await Assert.ThrowsAsync<OdyseeApiException>(() => Create(handler).SearchAsync("linux", 0, 20, CancellationToken.None));
+        Assert.Equal(OdyseeApiErrorKind.Parse, ex.Kind);
+    }
+
+    [Fact]
     public async Task Search_ReturnsValidDistinctIds_InRelevanceOrder()
     {
         var a = new string('a', 40);

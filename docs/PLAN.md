@@ -64,11 +64,11 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde financière sans contournement.
 
 - [ ] **M1** contrôle DNS « toutes adresses publiques » du `Location` signé (ADR-003 §3c, test V5 quinquies) — **condition de sortie de L7**
-- [ ] **M2** respect de `Retry-After` après un 429 (gel des appels) — **condition de sortie de L7**
-- [ ] F1 `rss_exp` hors bornes → exception non typée ; F2 forcer HTTP/2 max dans le récupérateur d'images (HTTP/3 contourne `ConnectCallback`)
+- [x] **M2** respect de `Retry-After` après un 429 (gel des appels) — **condition de sortie de L7**
+- [x] F1 `rss_exp` hors bornes → exception non typée ; F2 forcer HTTP/2 max dans le récupérateur d'images (HTTP/3 contourne `ConnectCallback`)
 - [x] F3 plafond d'entrées du cache disque + taille arrondie au bloc ; F5 refuser les liens symboliques dans le dossier de cache
-- [ ] F4 WebP/APNG animés bornés ; F6 corps de réponse Odysee bornés (8 Mio) ; F7 chemin/fragment du `Location`, `ScopeId`
-- [ ] Test permanent du vrai `SocketsHttpHandler` + `ConnectCallback`
+- [x] F4 WebP/APNG animés bornés ; F6 corps de réponse Odysee bornés (8 Mio) ; F7 chemin/fragment du `Location`, `ScopeId`
+- [x] Test permanent du vrai `SocketsHttpHandler` + `ConnectCallback`
 
 ## Note sur les agents
 

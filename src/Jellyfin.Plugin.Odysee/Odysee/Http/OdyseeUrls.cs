@@ -22,6 +22,9 @@ public static class OdyseeUrls
     /// <summary>Base de la pièce jointe RSS publique (api-inventory §4.3, ligne 8 du tableau).</summary>
     public const string RssMediaBase = "https://odysee.com/$/rss/media/";
 
+    /// <summary>Plus grande valeur acceptée pour <c>rss_exp</c> : 9999-12-31T23:59:59Z (borne de <see cref="DateTimeOffset"/>).</summary>
+    private const long MaxUnixSeconds = 253402300799;
+
     /// <summary>
     /// Hôtes acceptés pour la redirection signée. <c>player.odycdn.com</c> : hôte final observé (api-inventory §4.3).
     /// <c>secure.odycdn.com</c> : URL signée CDN77 citée en §4.1 (contenus protégés, normalement jamais atteinte
@@ -68,8 +71,10 @@ public static class OdyseeUrls
             || location.Port != 443
             || !string.IsNullOrEmpty(location.UserInfo)
             || location.HostNameType != UriHostNameType.Dns
+            || !string.IsNullOrEmpty(location.Fragment)
             || location.OriginalString.Any(char.IsControl)
-            || !AllowedRedirectHosts.Contains(location.Host))
+            || !AllowedRedirectHosts.Contains(location.Host)
+            || !HasExpectedPath(location))
         {
             return false;
         }
@@ -82,13 +87,14 @@ public static class OdyseeUrls
     /// Lit l'expiration <c>rss_exp</c> (secondes Unix) de l'URL signée si présente.
     /// </summary>
     /// <param name="signedUrl">URL signée.</param>
-    /// <returns>L'instant d'expiration ou null.</returns>
+    /// <returns>L'instant d'expiration, ou null si absente, illisible ou hors de [0, 253402300799].</returns>
     public static DateTimeOffset? ReadRssExpiry(Uri signedUrl)
     {
         ArgumentNullException.ThrowIfNull(signedUrl);
         var query = QueryHelpers.ParseQuery(signedUrl.Query);
         if (query.TryGetValue("rss_exp", out var values)
-            && long.TryParse(values.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var exp))
+            && long.TryParse(values.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var exp)
+            && exp is >= 0 and <= MaxUnixSeconds)
         {
             return DateTimeOffset.FromUnixTimeSeconds(exp);
         }
@@ -110,4 +116,18 @@ public static class OdyseeUrls
     /// <param name="claimId">Identifiant.</param>
     /// <returns>L'URL.</returns>
     public static string BuildWebUrl(string name, string claimId) => ItemIdentity.BuildWebUrl(name, claimId);
+
+    // player.odycdn.com : /v6/streams/{claim_id}/{sd6}.mp4 (api-inventory §4.3). secure.odycdn.com : URL signée CDN77
+    // /<hash>/v6/streams/<id>/<sd>.mp4 (api-inventory §4.1) : un segment de hachage, puis /v6/streams/.
+    private static bool HasExpectedPath(Uri location)
+    {
+        var path = location.AbsolutePath;
+        if (string.Equals(location.Host, "player.odycdn.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return path.StartsWith("/v6/streams/", StringComparison.Ordinal);
+        }
+
+        var secondSlash = path.IndexOf('/', 1);
+        return path.StartsWith('/') && secondSlash > 1 && path.AsSpan(secondSlash).StartsWith("/v6/streams/", StringComparison.Ordinal);
+    }
 }
