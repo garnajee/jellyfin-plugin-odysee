@@ -66,12 +66,17 @@ public class OdyseeUrlsTests
     [InlineData("https://2130706433/x.mp4")] // IPv4 en décimal : littéral
     [InlineData("https://player.odycdn.com:80/x.mp4")]
     [InlineData("https://player.odycdn.com/x.mp4\n?a=b")]
+    [InlineData("https://player.odycdn.com/v6/streams/x/786fca.mp4#frag")] // fragment non vide
+    [InlineData("https://player.odycdn.com/x.mp4")] // chemin hors /v6/streams/
+    [InlineData("https://player.odycdn.com/evil/v6/streams/x.mp4")]
+    [InlineData("https://secure.odycdn.com/x.mp4")]
+    [InlineData("https://secure.odycdn.com/v6/streams/x.mp4")] // pas de segment de hachage
     public void Redirect_RejectsOthers(string location)
         => Assert.False(OdyseeUrls.TryValidateSignedRedirect(new Uri(location), out _));
 
     [Fact]
     public void Redirect_AcceptsExplicitPort443()
-        => Assert.True(OdyseeUrls.TryValidateSignedRedirect(new Uri("https://player.odycdn.com:443/x.mp4"), out _));
+        => Assert.True(OdyseeUrls.TryValidateSignedRedirect(new Uri("https://player.odycdn.com:443/v6/streams/x/786fca.mp4"), out _));
 
     [Fact]
     public void Redirect_RejectsNullAndRelative()
@@ -87,6 +92,20 @@ public class OdyseeUrlsTests
         Assert.Equal("https://player.odycdn.com/v6/streams/x/786fca.mp4?***", masked);
         Assert.DoesNotContain("SECRET", masked, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("253402300800")]
+    [InlineData("9223372036854775807")]
+    [InlineData("abc")]
+    public void ReadRssExpiry_OutOfRange_ReturnsNull(string value)
+        => Assert.Null(OdyseeUrls.ReadRssExpiry(new Uri("https://player.odycdn.com/a.mp4?rss_exp=" + value)));
+
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(253402300799L)]
+    public void ReadRssExpiry_Bounds_AreAccepted(long value)
+        => Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(value), OdyseeUrls.ReadRssExpiry(new Uri("https://player.odycdn.com/a.mp4?rss_exp=" + value)));
 
     [Fact]
     public void ReadRssExpiry_ParsesQuery()

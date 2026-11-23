@@ -67,6 +67,12 @@ public static class IpAddressPolicy
             return IsAllowedV4(address.MapToIPv4());
         }
 
+        // Une adresse à portée (zone, ex. fe80::1%eth0) n'est jamais une destination publique.
+        if (address.ScopeId != 0)
+        {
+            return false;
+        }
+
         Span<byte> bytes = stackalloc byte[16];
         if (!address.TryWriteBytes(bytes, out var written) || written != 16)
         {

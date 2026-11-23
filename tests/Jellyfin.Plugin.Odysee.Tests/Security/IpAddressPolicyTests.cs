@@ -7,6 +7,13 @@ namespace Jellyfin.Plugin.Odysee.Tests.Security;
 /// <summary>ADR-005 V1 et V2 ter : table de la politique d'adresses (RS-F3).</summary>
 public class IpAddressPolicyTests
 {
+    [Fact]
+    public void Ipv6WithScopeId_IsRefused()
+    {
+        Assert.True(IpAddressPolicy.IsAllowed(IPAddress.Parse("2606:4700::1111")));
+        Assert.False(IpAddressPolicy.IsAllowed(new IPAddress(IPAddress.Parse("2606:4700::1111").GetAddressBytes(), 3)));
+    }
+
     [Theory]
     [InlineData("0.0.0.0")]
     [InlineData("0.255.255.255")]
