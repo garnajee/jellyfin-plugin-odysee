@@ -8,6 +8,45 @@ namespace Jellyfin.Plugin.Odysee.Tests.Images;
 /// <summary>ADR-005 V2 bis (RS-M8) : dimensions lues dans l'en-tête, bombes refusées.</summary>
 public class ImageHeaderInspectorTests
 {
+    private static byte[] ApngWith(uint frames)
+    {
+        var png = ImageBuilders.Png(10, 10).ToList();
+        png.AddRange([0, 0, 0, 8, (byte)'a', (byte)'c', (byte)'T', (byte)'L']);
+        png.AddRange([(byte)(frames >> 24), (byte)(frames >> 16), (byte)(frames >> 8), (byte)frames, 0, 0, 0, 0]);
+        png.AddRange([0, 0, 0, 0]);
+        png.AddRange([0, 0, 0, 0, (byte)'I', (byte)'D', (byte)'A', (byte)'T']);
+        return [.. png];
+    }
+
+    [Theory]
+    [InlineData(1u, true)]
+    [InlineData(100u, true)]
+    [InlineData(101u, false)]
+    [InlineData(uint.MaxValue, false)]
+    public void Apng_FrameCountIsBounded(uint frames, bool accepted)
+    {
+        var result = ImageHeaderInspector.Inspect(ApngWith(frames));
+        Assert.Equal(accepted, result.Accepted);
+        Assert.Equal(DetectedImageFormat.Png, result.Format);
+    }
+
+    [Fact]
+    public void Png_WithoutAnimationChunk_StaysAccepted()
+        => Assert.True(ImageHeaderInspector.Inspect(ImageBuilders.Png(390, 220)).Accepted);
+
+    [Fact]
+    public void WebP_AnimatedVp8x_IsRefused()
+    {
+        var data = ImageBuilders.WebPExtended(100, 100);
+        data[20] = 0x02; // drapeau d'animation
+        var result = ImageHeaderInspector.Inspect(data);
+        Assert.False(result.Accepted);
+        Assert.Equal(DetectedImageFormat.WebP, result.Format);
+
+        data[20] = 0x10; // métadonnées sans animation : accepté
+        Assert.True(ImageHeaderInspector.Inspect(data).Accepted);
+    }
+
     [Fact]
     public void Png_30000x30000Bomb_IsRefused()
     {
