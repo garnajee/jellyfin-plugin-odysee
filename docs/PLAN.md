@@ -23,7 +23,7 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 | 3 — Socle du plugin | TERMINÉE — L0 (risques), L1 (socle, CI), L2 (garde financière) ; 476 tests | backend, docker, tests |
 | 4 — Catalogue et recherche | TERMINÉE — L3, L4, L5, L6 livrés et testés en conteneur (relecture sécurité de L5 reportée à l'audit L13) | bibliothèque, backend |
 | 5 — Authentification | à faire | auth, sécurité |
-| 6 — Lecture | à faire | lecture vidéo |
+| 6 — Lecture | L7 livré et testé en conteneur (Web/Chromium) ; essais humains Android/Android TV restants (`docs/playback/README.md`) | lecture vidéo |
 | 7 — Interactions | à faire | bibliothèque, auth |
 | 8 — Cache et optimisation | à faire | cache, performance |
 | 9 — Tests complets | à faire | tests, docker, auditeur |
@@ -44,13 +44,13 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 ## Réserves de l'audit phase 0 (à intégrer en phase 2)
 
 - [x] **E1 SSRF des miniatures** — fermé côté code (fournisseur d'images + récupérateur anti-SSRF, L4/L6) ; piège réseau en conteneur (V3) encore à jouer
-- [ ] M1 supprimer le jeton relais permanent stocké dans `Path`
-- [ ] M2 supprimer ou restreindre `/Odysee/Play`
-- [ ] M3 jeton client lié à la session, court ; jamais d'identité Odysee via un paramètre d'URL
+- [x] M1 supprimer le jeton relais permanent stocké dans `Path` (L7 : source dynamique, migration de la base)
+- [x] M2 supprimer ou restreindre `/Odysee/Play` (L7 : routes `/Odysee/Play` et `/Odysee/Stream` supprimées)
+- [x] M3 jeton client lié à la session, court ; jamais d'identité Odysee via un paramètre d'URL (L7 : session Jellyfin revérifiée à chaque requête, aucun jeton du plugin)
 - [ ] M4 filtre contenu mature + `OfficialRating`
 - [ ] M5 purge / quota des éléments créés par la recherche, conception par utilisateur
 - [ ] Disparition des éléments sortis d'un dossier (dossier persistant « En cours »)
-- [ ] Stratégie de codec (supposer H.264/AAC ou lire l'en-tête MP4 à la première lecture)
+- [x] Stratégie de codec (L7 : sonde MP4 bornée, 3 requêtes / 4 Mio, cache `codecs/`)
 - [ ] Erreur explicite pour contenus payants / membres (§5.2, §7.4)
 
 ## Avant de figer l'architecture de lecture
@@ -63,8 +63,8 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 
 Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde financière sans contournement.
 
-- [ ] **M1** contrôle DNS « toutes adresses publiques » du `Location` signé (ADR-003 §3c, test V5 quinquies) — **condition de sortie de L7**
-- [x] **M2** respect de `Retry-After` après un 429 (gel des appels) — **condition de sortie de L7**
+- [x] **M1** contrôle DNS « toutes adresses publiques » du `Location` signé (ADR-003 §3c, test V5 quinquies) — **condition de sortie de L7** (`Security/RedirectTargetValidator.cs`, tests unitaires `RedirectTargetValidatorTests` et `SignedUrlResolverTests`)
+- [x] **M2** respect de `Retry-After` après un 429 (gel des appels) — **condition de sortie de L7** (gel du budget de lecture ajouté en L7 : `RateLimiter.Freeze`)
 - [x] F1 `rss_exp` hors bornes → exception non typée ; F2 forcer HTTP/2 max dans le récupérateur d'images (HTTP/3 contourne `ConnectCallback`)
 - [x] F3 plafond d'entrées du cache disque + taille arrondie au bloc ; F5 refuser les liens symboliques dans le dossier de cache
 - [x] F4 WebP/APNG animés bornés ; F6 corps de réponse Odysee bornés (8 Mio) ; F7 chemin/fragment du `Location`, `ScopeId`

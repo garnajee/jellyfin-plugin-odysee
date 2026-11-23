@@ -32,13 +32,20 @@ public static class ConfigurationValidator
             configuration.OfficialRating = rating;
         }
 
-        configuration.AssumedVideoCodec = (configuration.AssumedVideoCodec ?? string.Empty).Trim();
-        configuration.AssumedAudioCodec = (configuration.AssumedAudioCodec ?? string.Empty).Trim();
-
-        if (configuration.MediaSourceRevision < 0)
+        var mode = configuration.PlaybackPathMode?.Trim();
+        if (string.Equals(mode, "Flags", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "PathApiKey", StringComparison.OrdinalIgnoreCase))
         {
-            configuration.MediaSourceRevision = 0;
-            corrected.Add(nameof(PluginConfiguration.MediaSourceRevision));
+            configuration.PlaybackPathMode = string.Equals(mode, "Flags", StringComparison.OrdinalIgnoreCase) ? "Flags" : "PathApiKey";
+        }
+        else
+        {
+            configuration.PlaybackPathMode = PluginConfiguration.DefaultPlaybackPathMode;
+            corrected.Add(nameof(PluginConfiguration.PlaybackPathMode));
+        }
+
+        if (configuration.SourceModelVersion < 0)
+        {
+            configuration.SourceModelVersion = 0;
         }
 
         configuration.ConfigVersion = PluginConfiguration.CurrentConfigVersion;

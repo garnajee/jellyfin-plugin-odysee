@@ -64,12 +64,24 @@ public class PluginConfigurationTests
     [Fact]
     public void Validator_TrimsValues_AndSetsVersion()
     {
-        var configuration = new PluginConfiguration { OfficialRating = "  R  ", MediaSourceRevision = -3, AssumedVideoCodec = " h264 " };
+        var configuration = new PluginConfiguration { OfficialRating = "  R  ", PlaybackPathMode = " pathapikey ", SourceModelVersion = -3 };
         ConfigurationValidator.Normalize(configuration);
         Assert.Equal("R", configuration.OfficialRating);
-        Assert.Equal(0, configuration.MediaSourceRevision);
-        Assert.Equal("h264", configuration.AssumedVideoCodec);
+        Assert.Equal("PathApiKey", configuration.PlaybackPathMode);
+        Assert.Equal(0, configuration.SourceModelVersion);
         Assert.Equal(PluginConfiguration.CurrentConfigVersion, configuration.ConfigVersion);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("Redirect")]
+    public void Validator_UnknownPlaybackMode_FallsBackToFlags(string? mode)
+    {
+        var configuration = new PluginConfiguration { PlaybackPathMode = mode! };
+        var corrected = ConfigurationValidator.Normalize(configuration);
+        Assert.Equal("Flags", configuration.PlaybackPathMode);
+        Assert.Contains(nameof(PluginConfiguration.PlaybackPathMode), corrected);
     }
 
     [Fact]
@@ -82,13 +94,13 @@ public class PluginConfigurationTests
         using var reader = System.Xml.XmlReader.Create(text, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
         var configuration = (PluginConfiguration)serializer.Deserialize(reader)!;
         Assert.Equal(0, configuration.ConfigVersion);
-        Assert.Equal("h264", configuration.AssumedVideoCodec);
         ConfigurationValidator.Normalize(configuration);
 
         using var writer = new System.IO.StringWriter();
         serializer.Serialize(writer, configuration);
         Assert.DoesNotContain("SECRETVALUE", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("PlayToken", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("AssumedVideoCodec", writer.ToString(), StringComparison.Ordinal);
         Assert.Contains("<ConfigVersion>1</ConfigVersion>", writer.ToString(), StringComparison.Ordinal);
     }
 
@@ -107,11 +119,9 @@ public class PluginConfigurationTests
     [Fact]
     public void Settings_ReadFromAccessor()
     {
-        var accessor = new StubAccessor(new PluginConfiguration { OfficialRating = "R", AssumedVideoCodec = " H264 ", ShowRestrictedAsUnavailable = false });
+        var accessor = new StubAccessor(new PluginConfiguration { OfficialRating = "R", ShowRestrictedAsUnavailable = false });
         var settings = new PluginOdyseeSettings(accessor);
         Assert.Equal("R", settings.OfficialRating);
-        Assert.Equal("h264", settings.AssumedVideoCodec);
-        Assert.Null(settings.AssumedAudioCodec);
         Assert.False(settings.ShowRestrictedAsUnavailable);
     }
 

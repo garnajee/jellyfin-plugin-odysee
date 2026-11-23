@@ -43,7 +43,8 @@ wait_up() {
 
 cmd_pull() { "$ROOT/scripts/docker-build-lock.sh" "${COMPOSE[@]}" pull; }
 cmd_up() {
-    mkdir -p "$DIR/config" "$ROOT/artifacts/plugin"
+    # config/data/plugins doit exister avant le montage imbriqué du plugin (sinon il échoue après un reset).
+    mkdir -p "$DIR/config/data/plugins" "$ROOT/artifacts/plugin"
     "${COMPOSE[@]}" up -d
     wait_up
 }

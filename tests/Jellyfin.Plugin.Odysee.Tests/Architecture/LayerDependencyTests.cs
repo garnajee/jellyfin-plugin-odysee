@@ -40,8 +40,8 @@ public class LayerDependencyTests
     private static readonly (string SourceLayer, string TargetType, string Reason)[] _namedExceptions =
     [
         ("Odysee.Abstractions", Root + ".Domain.VerifiedFreeClaim", "écart n° 1 : IOdyseeStreamLocator n'accepte que VerifiedFreeClaim (ADR-001 §2)"),
-        ("Catalog", Root + ".Playback.PlayPathBuilder", "prototype, lots L4/L7 : sources dynamiques"),
-        ("Playback", Root + ".Catalog.OdyseeItemLookup", "prototype, lot L7 : StreamGuardFilter"),
+        ("Catalog", Root + ".Playback.DynamicSourceFactory", "écart n° 3 : OdyseeChannel délègue le rappel dynamique IRequiresMediaInfoCallback (ADR-003 §2)"),
+        ("Playback", Root + ".Catalog.OdyseeItemLookup", "écart n° 4 : identification d'un élément Odysee par son ChannelId (ADR-003 §3a étape 0, RS-F6)"),
     ];
 
     /// <summary>Espaces de noms externes interdits aux couches pures.</summary>

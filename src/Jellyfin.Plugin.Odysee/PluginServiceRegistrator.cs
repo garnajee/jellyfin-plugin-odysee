@@ -65,12 +65,25 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IOdyseeTextSearchApi, LighthouseClient>();
         serviceCollection.AddSingleton<IOdyseeStreamLocator, RssStreamLocator>();
 
-        // Composants du prototype, conservés jusqu'aux lots L4 à L7.
         serviceCollection.AddSingleton<FolderCatalog>();
-        serviceCollection.AddSingleton<IOdyseeStreamResolver, OdyseeStreamResolver>();
-        serviceCollection.AddSingleton<PlayTokenService>();
-        serviceCollection.AddSingleton<PlayPathBuilder>();
         serviceCollection.AddSingleton<OdyseeItemLookup>();
+
+        // Lecture (lot L7, ADR-003) : source dynamique, relais natif vers le point loopback, budget partagé.
+        serviceCollection.AddSingleton(provider => new RateLimiter(new RateLimiterOptions(), provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton(provider => new RelayMarker(provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton(provider => new RelayTicketStore(provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton<RelayAddress>();
+        serviceCollection.AddSingleton<PlaybackGate>();
+        serviceCollection.AddSingleton(_ => new RedirectTargetValidator(
+            (host, ct) => SafeConnector.SystemResolver(host, ct),
+            OdyseeUrls.AllowedRedirectHosts));
+#pragma warning disable CA2000 // Le gestionnaire appartient au client (disposeHandler: true), lui-même singleton.
+        serviceCollection.AddSingleton(_ => new ProbeHttpClient(SafeImageFetcher.CreateHandler(SafeConnector.SystemResolver, SafeConnector.SystemConnector)));
+#pragma warning restore CA2000
+        serviceCollection.AddSingleton<CodecStore>();
+        serviceCollection.AddSingleton<SignedUrlResolver>();
+        serviceCollection.AddSingleton<DynamicSourceFactory>();
+        serviceCollection.AddHostedService<SourceModelMigrationService>();
 
         // Conservation (ADR-002 §3) : registre, hôte, contenu du dossier et service de fond.
         serviceCollection.AddSingleton<RetentionRegistry>();
@@ -106,11 +119,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
         serviceCollection.AddSingleton<IChannel, OdyseeChannel>();
 
-        // Filtres MVC globaux (prototype, scénarios 3 et 4).
+        // Filtres MVC globaux : garde des routes de flux et de la liste de refus, réécriture de PlaybackInfo.
         serviceCollection.Configure<MvcOptions>(options =>
         {
-            options.Filters.Add<OdyseeTranscodeGuardFilter>();
-            options.Filters.Add<OdyseePlaybackInfoFilter>();
+            options.Filters.Add<StreamGuardFilter>();
+            options.Filters.Add<PlaybackInfoFilter>();
         });
     }
 

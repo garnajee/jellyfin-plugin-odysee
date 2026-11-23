@@ -55,6 +55,27 @@ public enum PluginCounter
 
     /// <summary>Matérialisations de recherche en échec.</summary>
     SearchMaterializationFailures,
+
+    /// <summary>Requêtes refusées par le point loopback (marqueur, ticket, connexion, en-têtes, Host).</summary>
+    RelayRefused,
+
+    /// <summary>Redirections servies par le point loopback.</summary>
+    RelayRedirects,
+
+    /// <summary>Lectures refusées par le budget (<c>RateLimitExceeded</c> ou 429 au filtre de flux).</summary>
+    PlaybackRateLimited,
+
+    /// <summary>Cibles de redirection signées refusées (forme, hôte, DNS non public ; RS-M9).</summary>
+    RedirectTargetsRejected,
+
+    /// <summary>Sondes MP4 réussies.</summary>
+    CodecProbes,
+
+    /// <summary>Sondes MP4 en échec (repli h264/aac non vérifié).</summary>
+    CodecProbeFailures,
+
+    /// <summary>Sources construites avec le repli h264/aac non vérifié.</summary>
+    CodecUnverified,
 }
 
 /// <summary>Instantané immuable des statistiques.</summary>

@@ -2,19 +2,17 @@ using System;
 using System.Collections.Generic;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
-using Jellyfin.Plugin.Odysee.Playback;
 using MediaBrowser.Controller.Channels;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Transforme les claims retenus d'un dossier en éléments de canal : lisibles (source = relais local) ou affichés
-/// comme indisponibles (aucune source, aucun relais, jamais d'appel de flux ; arbitrage A5).
+/// Transforme les claims retenus d'un dossier en éléments de canal : lisibles (source dynamique fournie à la lecture,
+/// ADR-003 §2) ou affichés comme indisponibles (aucune source, jamais d'appel de flux ; arbitrage A5).
 /// </summary>
 public sealed class CatalogItemMapper
 {
     private readonly IItemIdentityProvider _identity;
-    private readonly PlayPathBuilder _pathBuilder;
     private readonly IOdyseeSettings _settings;
     private readonly TimeProvider _timeProvider;
 
@@ -22,13 +20,11 @@ public sealed class CatalogItemMapper
     /// Initializes a new instance of the <see cref="CatalogItemMapper"/> class.
     /// </summary>
     /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
-    /// <param name="pathBuilder">Constructeur d'URL de relais.</param>
     /// <param name="settings">Réglages.</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
-    public CatalogItemMapper(IItemIdentityProvider identity, PlayPathBuilder pathBuilder, IOdyseeSettings settings, TimeProvider? timeProvider = null)
+    public CatalogItemMapper(IItemIdentityProvider identity, IOdyseeSettings settings, TimeProvider? timeProvider = null)
     {
         _identity = identity;
-        _pathBuilder = pathBuilder;
         _settings = settings;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -43,13 +39,10 @@ public sealed class CatalogItemMapper
     /// Convertit les entrées d'un dossier ; la garde est réévaluée pour chaque claim (défense en profondeur).
     /// </summary>
     /// <param name="entries">Entrées retenues par <see cref="FolderCatalog"/>.</param>
-    /// <param name="localBaseUrl">Adresse locale du serveur (relais), ex. <c>http://127.0.0.1:8096</c>.</param>
     /// <returns>Les éléments de canal.</returns>
-    public List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries, string localBaseUrl)
+    public List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        var codecs = new DeclaredCodecs(_settings.AssumedVideoCodec, _settings.AssumedAudioCodec);
-        var revision = _settings.MediaSourceRevision;
         var rating = _settings.OfficialRating;
         var now = _timeProvider.GetUtcNow();
         var items = new List<ChannelItemInfo>(entries.Count);
@@ -65,9 +58,6 @@ public sealed class CatalogItemMapper
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         _identity.GetItemExternalId(claimId),
-                        _pathBuilder.BuildRelayPath(localBaseUrl, claimId),
-                        codecs,
-                        revision,
                         rating,
                         includeStudios: PopulateStudios));
                     break;
@@ -75,9 +65,6 @@ public sealed class CatalogItemMapper
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         _identity.GetItemExternalId(claimId),
-                        null,
-                        codecs,
-                        revision,
                         rating,
                         decision.Reason,
                         PopulateStudios));
