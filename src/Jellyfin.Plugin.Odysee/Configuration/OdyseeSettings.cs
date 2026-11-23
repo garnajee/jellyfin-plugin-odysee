@@ -1,28 +1,26 @@
-// PROTOTYPE phase 0
 using System;
-using System.Security.Cryptography;
 
 namespace Jellyfin.Plugin.Odysee.Configuration;
 
 /// <summary>
-/// Accès aux réglages, abstrait pour les tests.
+/// Réglages dérivés de la configuration, abstraits pour les tests. Aucun secret ici (audit F6).
 /// </summary>
 public interface IOdyseeSettings
 {
-    /// <summary>Gets le codec vidéo supposé (null si inconnu).</summary>
+    /// <summary>Gets le codec vidéo supposé (null si inconnu). Prototype, lot L7.</summary>
     string? AssumedVideoCodec { get; }
 
-    /// <summary>Gets le codec audio supposé (null si inconnu).</summary>
+    /// <summary>Gets le codec audio supposé (null si inconnu). Prototype, lot L7.</summary>
     string? AssumedAudioCodec { get; }
 
-    /// <summary>Gets la clé HMAC des jetons de lecture.</summary>
-    ReadOnlySpan<byte> TokenKey { get; }
-
-    /// <summary>Gets la durée de validité d'un jeton client.</summary>
-    TimeSpan PlayTokenLifetime { get; }
-
-    /// <summary>Gets la révision des sources.</summary>
+    /// <summary>Gets la révision des sources. Prototype, lot L7.</summary>
     int MediaSourceRevision { get; }
+
+    /// <summary>Gets la classification appliquée (A4).</summary>
+    string OfficialRating { get; }
+
+    /// <summary>Gets a value indicating whether les contenus payants et membres sont affichés comme indisponibles (A5).</summary>
+    bool ShowRestrictedAsUnavailable { get; }
 }
 
 /// <summary>
@@ -30,42 +28,33 @@ public interface IOdyseeSettings
 /// </summary>
 public sealed class PluginOdyseeSettings : IOdyseeSettings
 {
-    // Repli si le plugin n'est pas encore instancié : clé éphémère (les jetons ne survivent pas au redémarrage).
-    private readonly byte[] _fallbackKey = RandomNumberGenerator.GetBytes(32);
+    private readonly IPluginConfigurationAccessor _configuration;
 
-    /// <inheritdoc />
-    public string? AssumedVideoCodec => Normalize(Plugin.Instance?.Configuration.AssumedVideoCodec);
-
-    /// <inheritdoc />
-    public string? AssumedAudioCodec => Normalize(Plugin.Instance?.Configuration.AssumedAudioCodec);
-
-    /// <inheritdoc />
-    public ReadOnlySpan<byte> TokenKey
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PluginOdyseeSettings"/> class.
+    /// </summary>
+    /// <param name="configuration">Accès à la configuration.</param>
+    public PluginOdyseeSettings(IPluginConfigurationAccessor configuration)
     {
-        get
-        {
-            var secret = Plugin.Instance?.Configuration.PlayTokenSecret;
-            if (!string.IsNullOrEmpty(secret))
-            {
-                try
-                {
-                    return Convert.FromBase64String(secret);
-                }
-                catch (FormatException)
-                {
-                    // Secret corrompu : clé éphémère.
-                }
-            }
-
-            return _fallbackKey;
-        }
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     }
 
     /// <inheritdoc />
-    public TimeSpan PlayTokenLifetime => TimeSpan.FromHours(Math.Clamp(Plugin.Instance?.Configuration.PlayTokenLifetimeHours ?? 8, 1, 48));
+    public string? AssumedVideoCodec => Normalize(_configuration.Current.AssumedVideoCodec);
 
     /// <inheritdoc />
-    public int MediaSourceRevision => Plugin.Instance?.Configuration.MediaSourceRevision ?? 0;
+    public string? AssumedAudioCodec => Normalize(_configuration.Current.AssumedAudioCodec);
+
+    /// <inheritdoc />
+    public int MediaSourceRevision => _configuration.Current.MediaSourceRevision;
+
+    /// <inheritdoc />
+    public string OfficialRating => string.IsNullOrWhiteSpace(_configuration.Current.OfficialRating)
+        ? PluginConfiguration.DefaultOfficialRating
+        : _configuration.Current.OfficialRating.Trim();
+
+    /// <inheritdoc />
+    public bool ShowRestrictedAsUnavailable => _configuration.Current.ShowRestrictedAsUnavailable;
 
     private static string? Normalize(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();

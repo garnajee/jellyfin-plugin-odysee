@@ -2,7 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Dto;
@@ -22,26 +23,29 @@ public readonly record struct DeclaredCodecs(string? VideoCodec, string? AudioCo
 public static class ClaimMapper
 {
     /// <summary>Clé ProviderIds du claim.</summary>
-    public const string ProviderKey = "Odysee";
+    public const string ProviderKey = ItemIdentity.ProviderKey;
 
     /// <summary>
     /// Convertit un claim DÉJÀ validé par <see cref="ClaimAccessGuard"/>.
     /// </summary>
     /// <param name="claim">Claim validé.</param>
+    /// <param name="externalId">Id externe à clé secrète (<see cref="IItemIdentityProvider"/>), jamais le claim_id.</param>
     /// <param name="mediaPath">URL stable du point de redirection (sans URL signée, sans jeton expirant).</param>
     /// <param name="codecs">Codecs déclarés.</param>
     /// <param name="sourceRevision">Révision des sources : ajoutée en secondes à DateModified pour que ChannelManager
     /// (forceUpdate si DateModified augmente, v12.4 L1075) réécrive les sources quand la config change.</param>
+    /// <param name="officialRating">Classification appliquée (ADR-002 §5, arbitrage A4) ; vide = valeur par défaut.</param>
     /// <returns>L'élément de canal.</returns>
-    public static ChannelItemInfo ToChannelItem(OdyseeClaim claim, string mediaPath, DeclaredCodecs codecs, int sourceRevision = 0)
+    public static ChannelItemInfo ToChannelItem(OdyseeClaim claim, string externalId, string mediaPath, DeclaredCodecs codecs, int sourceRevision = 0, string? officialRating = null)
     {
         ArgumentNullException.ThrowIfNull(claim);
+        ArgumentException.ThrowIfNullOrWhiteSpace(externalId);
         ArgumentException.ThrowIfNullOrWhiteSpace(mediaPath);
         var value = claim.Value ?? throw new ArgumentException("Claim sans valeur.", nameof(claim));
         var claimId = claim.ClaimId ?? throw new ArgumentException("Claim sans identifiant.", nameof(claim));
         var name = claim.Name ?? claimId;
 
-        var webUrl = OdyseeUrls.BuildWebUrl(name, claimId);
+        var webUrl = ItemIdentity.BuildWebUrl(name, claimId);
         var released = FromUnix(value.ReleaseTime) ?? FromUnix(claim.Timestamp);
         var modified = (FromUnix(claim.Timestamp) ?? released ?? DateTime.UnixEpoch).AddSeconds(Math.Max(0, sourceRevision));
 
@@ -52,8 +56,8 @@ public static class ClaimMapper
 
         var item = new ChannelItemInfo
         {
-            // Id stable = claim_id : devient ExternalId ; l'Id Jellyfin = GetNewItemId(claimId + "Odysee" + "16", typeof(Video)).
-            Id = claimId,
+            // Id stable mais non calculable sans la clé d'identité (constat M3) ; le claim_id, public, est dans ProviderIds.
+            Id = externalId,
             Name = string.IsNullOrWhiteSpace(value.Title) ? name : value.Title.Trim(),
             Type = ChannelItemType.Media,
             MediaType = ChannelMediaType.Video,
@@ -66,6 +70,7 @@ public static class ClaimMapper
             DateCreated = released,
             DateModified = modified,
             HomePageUrl = webUrl,
+            OfficialRating = string.IsNullOrWhiteSpace(officialRating) ? ContentPolicy.DefaultOfficialRating : officialRating.Trim(),
             Tags = (value.Tags ?? new List<string>())
                 .Where(t => !string.IsNullOrWhiteSpace(t) && !t.StartsWith("c:", StringComparison.OrdinalIgnoreCase))
                 .Select(t => t.Trim())

@@ -1,6 +1,8 @@
 // PROTOTYPE phase 0
 using System;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
+using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests;
@@ -11,23 +13,34 @@ public class OdyseeUrlsTests
     public void RssUrl_MatchesObservedFormat()
     {
         // Format testé le 2026-11-19 : https://odysee.com/$/rss/media/channel-roundup-may-2026/ee58…/786fca.mp4
-        var url = OdyseeUrls.BuildRssMediaUrl("channel-roundup-may-2026", Claims.FreeId, Claims.SdHash);
+        var url = OdyseeUrls.BuildRssMediaUrl(Verify(Claims.Free()));
         Assert.Equal("https://odysee.com/$/rss/media/channel-roundup-may-2026/" + Claims.FreeId + "/786fca.mp4", url.AbsoluteUri);
     }
 
     [Fact]
     public void RssUrl_EscapesName()
     {
-        var url = OdyseeUrls.BuildRssMediaUrl("a b/c?d", Claims.FreeId, Claims.SdHash);
-        Assert.Contains("/a%20b%2Fc%3Fd/", url.AbsoluteUri, StringComparison.Ordinal);
+        var claim = Claims.Free();
+        claim.Name = "a b:c";
+        var url = OdyseeUrls.BuildRssMediaUrl(Verify(claim));
+        Assert.Contains("/a%20b%3Ac/", url.AbsoluteUri, StringComparison.Ordinal);
         Assert.Equal("odysee.com", url.Host);
     }
 
-    [Theory]
-    [InlineData("not-an-id", Claims.SdHash)]
-    [InlineData(Claims.FreeId, "12")]
-    public void RssUrl_RejectsBadInput(string claimId, string sd)
-        => Assert.Throws<ArgumentException>(() => OdyseeUrls.BuildRssMediaUrl("name", claimId, sd));
+    [Fact]
+    public void RssUrl_LowercasesSdHashPrefix()
+    {
+        var claim = Claims.Free();
+        claim.Value!.Source!.SdHash = Claims.SdHash.ToUpperInvariant();
+        Assert.EndsWith("/786fca.mp4", OdyseeUrls.BuildRssMediaUrl(Verify(claim)).AbsoluteUri, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RssUrl_RejectsNull()
+        => Assert.Throws<ArgumentNullException>(() => OdyseeUrls.BuildRssMediaUrl(null!));
+
+    private static VerifiedFreeClaim Verify(OdyseeClaim claim)
+        => ClaimAccessGuard.Evaluate(claim, Claims.Now).Verified ?? throw new InvalidOperationException("claim refusé");
 
     [Theory]
     [InlineData("https://player.odycdn.com/v6/streams/x/786fca.mp4?download=true&rss_exp=1&rss_sig=abc")]

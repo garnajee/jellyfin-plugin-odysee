@@ -1,0 +1,128 @@
+using System;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using Jellyfin.Plugin.Odysee.Catalog;
+using Jellyfin.Plugin.Odysee.Configuration;
+using Jellyfin.Plugin.Odysee.Domain;
+using MediaBrowser.Controller.Channels;
+using Xunit;
+
+namespace Jellyfin.Plugin.Odysee.Tests.Configuration;
+
+public class PluginConfigurationTests
+{
+    private static readonly Regex _secretName = new(
+        "secret|password|passwd|token|key|credential|cookie|signature|hmac|salt|bearer|auth|private",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    [Fact]
+    public void Configuration_HasNoSecretProperty()
+    {
+        // Audit F6, ADR-006 §2 : la configuration est renvoyée à tout administrateur par /Plugins/{id}/Configuration.
+        var properties = typeof(PluginConfiguration).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
+        Assert.NotEmpty(properties);
+        foreach (var property in properties)
+        {
+            Assert.False(_secretName.IsMatch(property.Name), "Propriété suspecte : " + property.Name);
+            Assert.NotEqual(typeof(byte[]), property.PropertyType);
+        }
+
+        var fields = typeof(PluginConfiguration).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        Assert.All(fields, f => Assert.False(_secretName.IsMatch(f.Name), "Champ suspect : " + f.Name));
+    }
+
+    [Fact]
+    public void PrototypeSecretSettings_AreGone()
+    {
+        Assert.Null(typeof(PluginConfiguration).GetProperty("PlayTokenSecret"));
+        Assert.Null(typeof(PluginConfiguration).GetProperty("PlayTokenLifetimeHours"));
+    }
+
+    [Fact]
+    public void Defaults_FollowArbitrations()
+    {
+        var configuration = new PluginConfiguration();
+        Assert.Equal("PG-13", configuration.OfficialRating); // A4
+        Assert.True(configuration.ShowRestrictedAsUnavailable); // A5
+        Assert.Equal(ContentPolicy.DefaultOfficialRating, PluginConfiguration.DefaultOfficialRating);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("PG\n13")]
+    [InlineData("0123456789012345678901234567890123456789")]
+    public void Validator_ResetsInvalidRating(string? rating)
+    {
+        var configuration = new PluginConfiguration { OfficialRating = rating! };
+        var corrected = ConfigurationValidator.Normalize(configuration);
+        Assert.Equal("PG-13", configuration.OfficialRating);
+        Assert.Contains(nameof(PluginConfiguration.OfficialRating), corrected);
+    }
+
+    [Fact]
+    public void Validator_TrimsValues_AndSetsVersion()
+    {
+        var configuration = new PluginConfiguration { OfficialRating = "  R  ", MediaSourceRevision = -3, AssumedVideoCodec = " h264 " };
+        ConfigurationValidator.Normalize(configuration);
+        Assert.Equal("R", configuration.OfficialRating);
+        Assert.Equal(0, configuration.MediaSourceRevision);
+        Assert.Equal("h264", configuration.AssumedVideoCodec);
+        Assert.Equal(PluginConfiguration.CurrentConfigVersion, configuration.ConfigVersion);
+    }
+
+    [Fact]
+    public void LegacyXml_WithSecret_IsReadWithoutIt_AndNotWrittenBack()
+    {
+        // L'ancien champ est ignoré à la lecture, donc absent à la première sauvegarde (migration ConfigVersion).
+        const string legacy = "<?xml version=\"1.0\"?><PluginConfiguration xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><AssumedVideoCodec>h264</AssumedVideoCodec><PlayTokenSecret>SECRETVALUE</PlayTokenSecret><PlayTokenLifetimeHours>8</PlayTokenLifetimeHours></PluginConfiguration>";
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var text = new System.IO.StringReader(legacy);
+        using var reader = System.Xml.XmlReader.Create(text, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+        var configuration = (PluginConfiguration)serializer.Deserialize(reader)!;
+        Assert.Equal(0, configuration.ConfigVersion);
+        Assert.Equal("h264", configuration.AssumedVideoCodec);
+        ConfigurationValidator.Normalize(configuration);
+
+        using var writer = new System.IO.StringWriter();
+        serializer.Serialize(writer, configuration);
+        Assert.DoesNotContain("SECRETVALUE", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("PlayToken", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("<ConfigVersion>1</ConfigVersion>", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("PG-13", ChannelParentalRating.UsPG13)]
+    [InlineData("pg-13", ChannelParentalRating.UsPG13)]
+    [InlineData("G", ChannelParentalRating.GeneralAudience)]
+    [InlineData("PG", ChannelParentalRating.UsPG)]
+    [InlineData("R", ChannelParentalRating.UsR)]
+    [InlineData("NC-17", ChannelParentalRating.Adult)]
+    [InlineData("FSK-12", ChannelParentalRating.UsPG13)]
+    [InlineData(null, ChannelParentalRating.UsPG13)]
+    public void ChannelRating_FollowsItemRating(string? rating, ChannelParentalRating expected)
+        => Assert.Equal(expected, OdyseeChannel.MapParentalRating(rating));
+
+    [Fact]
+    public void Settings_ReadFromAccessor()
+    {
+        var accessor = new StubAccessor(new PluginConfiguration { OfficialRating = "R", AssumedVideoCodec = " H264 ", ShowRestrictedAsUnavailable = false });
+        var settings = new PluginOdyseeSettings(accessor);
+        Assert.Equal("R", settings.OfficialRating);
+        Assert.Equal("h264", settings.AssumedVideoCodec);
+        Assert.Null(settings.AssumedAudioCodec);
+        Assert.False(settings.ShowRestrictedAsUnavailable);
+    }
+
+    [Fact]
+    public void Accessor_OutsideServer_ReturnsDefaults()
+        => Assert.Equal("PG-13", new PluginConfigurationAccessor().Current.OfficialRating);
+
+    private sealed class StubAccessor : IPluginConfigurationAccessor
+    {
+        public StubAccessor(PluginConfiguration current) => Current = current;
+
+        public PluginConfiguration Current { get; }
+    }
+}

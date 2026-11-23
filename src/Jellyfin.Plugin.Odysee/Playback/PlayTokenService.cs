@@ -1,4 +1,4 @@
-// PROTOTYPE phase 0
+// PROTOTYPE phase 0 : supprimé au lot L7 (ADR-001 §7, ADR-003 §3).
 // Jetons HMAC-SHA256 pour le point de redirection anonyme /Odysee/Stream/{claimId}.
 // - Jeton client : lié à (claim, utilisateur, expiration). Inséré dans Path UNIQUEMENT dans la réponse PlaybackInfo
 //   (jamais stocké en base), pour la balise <video> du web qui n'envoie aucun en-tête d'authentification.
@@ -8,7 +8,7 @@ using System;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using Jellyfin.Plugin.Odysee.Configuration;
+using Jellyfin.Plugin.Odysee.Security;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
@@ -16,17 +16,23 @@ namespace Jellyfin.Plugin.Odysee.Playback;
 /// <summary>Émission et vérification des jetons de lecture.</summary>
 public sealed class PlayTokenService
 {
-    private readonly IOdyseeSettings _settings;
+    /// <summary>Nom de la clé HMAC dans le magasin (hors configuration, audit F6).</summary>
+    public const string KeyName = "playtoken";
+
+    /// <summary>Durée de validité d'un jeton client (constante : ce n'est plus un réglage).</summary>
+    public static readonly TimeSpan UserTokenLifetime = TimeSpan.FromHours(8);
+
+    private readonly IPluginKeyStore _keyStore;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PlayTokenService"/> class.
     /// </summary>
-    /// <param name="settings">Réglages (clé).</param>
+    /// <param name="keyStore">Magasin de clés (clé « playtoken », régénérée si illisible : les jetons sont éphémères).</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
-    public PlayTokenService(IOdyseeSettings settings, TimeProvider? timeProvider = null)
+    public PlayTokenService(IPluginKeyStore keyStore, TimeProvider? timeProvider = null)
     {
-        _settings = settings;
+        _keyStore = keyStore ?? throw new ArgumentNullException(nameof(keyStore));
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -36,7 +42,7 @@ public sealed class PlayTokenService
     /// <returns>(expiration Unix, signature).</returns>
     public (long Expires, string Signature) CreateUserToken(string claimId, Guid userId)
     {
-        var exp = (_timeProvider.GetUtcNow() + _settings.PlayTokenLifetime).ToUnixTimeSeconds();
+        var exp = (_timeProvider.GetUtcNow() + UserTokenLifetime).ToUnixTimeSeconds();
         return (exp, Sign(UserPayload(claimId, userId, exp)));
     }
 
@@ -75,5 +81,10 @@ public sealed class PlayTokenService
         => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(actual));
 
     private string Sign(string payload)
-        => WebEncoders.Base64UrlEncode(HMACSHA256.HashData(_settings.TokenKey, Encoding.UTF8.GetBytes(payload)));
+    {
+        // Pas de repli sur une clé éphémère (audit F6) : sans clé, aucun jeton.
+        var key = _keyStore.GetOrCreateKey(KeyName, CorruptKeyPolicy.Regenerate).Key
+            ?? throw new InvalidOperationException("Clé des jetons de lecture indisponible.");
+        return WebEncoders.Base64UrlEncode(HMACSHA256.HashData(key.Span, Encoding.UTF8.GetBytes(payload)));
+    }
 }

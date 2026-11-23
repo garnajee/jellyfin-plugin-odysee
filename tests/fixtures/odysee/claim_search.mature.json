@@ -1,0 +1,134 @@
+{
+  "_fixture": {
+    "captured_at": "2026-11-22T20:12:30Z",
+    "endpoint": "POST https://api.na-backend.odysee.com/api/v1/proxy?m=claim_search (anonymous)",
+    "method": "claim_search",
+    "params": {
+      "claim_type": [
+        "stream"
+      ],
+      "stream_types": [
+        "video"
+      ],
+      "any_tags": [
+        "mature"
+      ],
+      "has_source": true,
+      "order_by": [
+        "release_time"
+      ],
+      "page": 1,
+      "page_size": 1,
+      "no_totals": true
+    },
+    "user_agent": "Jellyfin-Plugin-Odysee/0.0.1 fixture-capture (+https://github.com/garnajee/jellyfin-plugin-odysee)",
+    "anonymization": [
+      "claim names replaced by redacted-<fixture> in name, normalized_name and URLs",
+      "fields removed recursively: access_token, address, auth_token, email, public_key, public_key_id, refresh_token",
+      "third-party content: titles, descriptions, thumbnails and channel description/cover/thumbnail/website neutralized (also inside reposted_claim); tags, fee, source, release_time kept as captured"
+    ]
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "blocked": {
+      "channels": [],
+      "total": 0
+    },
+    "items": [
+      {
+        "amount": "0.001",
+        "canonical_url": "lbry://@UncensoredChannel#4/redacted-mature#2",
+        "claim_id": "2729eaefbc021029559ae2d2247c01324be00dd1",
+        "claim_op": "create",
+        "confirmations": 49,
+        "height": 2233953,
+        "is_channel_signature_valid": true,
+        "meta": {
+          "activation_height": 2233953,
+          "creation_height": 2233953,
+          "creation_timestamp": 1795371544,
+          "effective_amount": "0.001",
+          "expiration_height": 4336353,
+          "is_controlling": true,
+          "reposted": 0,
+          "support_amount": "0.0",
+          "take_over_height": 2233953
+        },
+        "name": "redacted-mature",
+        "normalized_name": "redacted-mature",
+        "nout": 0,
+        "permanent_url": "lbry://redacted-mature#2729eaefbc021029559ae2d2247c01324be00dd1",
+        "short_url": "lbry://redacted-mature#2",
+        "signing_channel": {
+          "amount": "0.001",
+          "canonical_url": "lbry://@UncensoredChannel#4",
+          "claim_id": "4e9a99c49b0bbcfe0e5436438026eafdacec2ebe",
+          "claim_op": "update",
+          "confirmations": 304505,
+          "has_signing_key": false,
+          "height": 1929497,
+          "meta": {
+            "activation_height": 1929497,
+            "claims_in_channel": 2104,
+            "creation_height": 988070,
+            "creation_timestamp": 1625164591,
+            "effective_amount": "0.001",
+            "expiration_height": 4031897,
+            "is_controlling": true,
+            "reposted": 0,
+            "support_amount": "0.0",
+            "take_over_height": 988070
+          },
+          "name": "@UncensoredChannel",
+          "normalized_name": "@uncensoredchannel",
+          "nout": 0,
+          "permanent_url": "lbry://@UncensoredChannel#4e9a99c49b0bbcfe0e5436438026eafdacec2ebe",
+          "short_url": "lbry://@UncensoredChannel#4",
+          "timestamp": 1767386309,
+          "txid": "096d2cc90caf9dfcd441accb6e914e2a9b9cf738fddf66e41c931785c580bd79",
+          "type": "claim",
+          "value": {
+            "title": "Rain Rain Lori’s Green Haru Pin"
+          },
+          "value_type": "channel"
+        },
+        "timestamp": 1795371544,
+        "txid": "80e66a7b65e130652ef8572248a7def0731e56848f0431de6d0b4489e1f7de96",
+        "type": "claim",
+        "value": {
+          "languages": [
+            "en"
+          ],
+          "license": "None",
+          "release_time": "1795371159",
+          "source": {
+            "hash": "e265d2994475922417cfd20e281025076ab8c1a3cbe22173e6a7b154c0ac4eaf6ce1d03dfa9f16abf9290f339cd158ac",
+            "media_type": "video/mp4",
+            "name": "redacted.mp4",
+            "sd_hash": "93ccf474233cf674eb859f9613327ba85e20166e13e6c6f6f72f81361854b0b8038aabd5caae97312946e8b37ec3052d",
+            "size": "11352192"
+          },
+          "stream_type": "video",
+          "tags": [
+            "mature",
+            "fight",
+            "shooting"
+          ],
+          "thumbnail": {
+            "url": "https://thumbnails.example.invalid/redacted.webp"
+          },
+          "title": "[redacted mature fixture]",
+          "video": {
+            "duration": 98,
+            "height": 580,
+            "width": 360
+          }
+        },
+        "value_type": "stream"
+      }
+    ],
+    "page": 1,
+    "page_size": 1
+  },
+  "id": 1
+}

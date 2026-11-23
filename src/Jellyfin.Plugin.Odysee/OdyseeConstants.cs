@@ -1,4 +1,3 @@
-// PROTOTYPE phase 0
 namespace Jellyfin.Plugin.Odysee;
 
 /// <summary>
@@ -15,22 +14,25 @@ public static class OdyseeConstants
     /// Nom du canal. NE JAMAIS LE CHANGER : il entre dans le calcul de l'Id de tous les éléments
     /// (<c>ChannelManager.GetIdToHash</c>, jellyfin v12.4).
     /// </summary>
-    public const string ChannelName = "Odysee";
+    public const string ChannelName = Domain.ItemIdentity.ChannelName;
 
     /// <summary>
     /// User-Agent identifiable envoyé à Odysee.
     /// </summary>
-    public const string UserAgent = "Jellyfin-Plugin-Odysee/0.0.1 (+https://github.com/garnajee/jellyfin-plugin-odysee)";
+    /// <remarks>Version tirée de l'assembly ; n'usurpe jamais Origin, Referer, LBRY/ ni Roku/ (api-inventory §4.4).</remarks>
+    public static readonly string UserAgent = "Jellyfin-Plugin-Odysee/"
+        + (typeof(OdyseeConstants).Assembly.GetName().Version?.ToString(3) ?? "0.0.0")
+        + " (+https://github.com/garnajee/jellyfin-plugin-odysee)";
 
     /// <summary>
-    /// Client HTTP nommé (suit les redirections).
+    /// Client HTTP nommé des API Odysee (proxy SDK, lighthouse) : ne suit AUCUNE redirection (ADR-001 §4).
     /// </summary>
-    public const string HttpClientName = "Odysee";
+    public const string HttpClientName = "odysee-api";
 
     /// <summary>
     /// Client HTTP nommé qui ne suit PAS les redirections (lecture du <c>Location</c> de la pièce jointe RSS).
     /// </summary>
-    public const string HttpClientNoRedirectName = "OdyseeNoRedirect";
+    public const string HttpClientNoRedirectName = "odysee-rss";
 
     /// <summary>
     /// Nombre maximal de requêtes Odysee simultanées.

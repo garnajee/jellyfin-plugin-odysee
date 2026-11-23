@@ -1,51 +1,58 @@
-// PROTOTYPE phase 0
+using System;
 using System.Net;
 using System.Net.Http;
 using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
-using Jellyfin.Plugin.Odysee.Filters;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Diagnostics;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
+using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Jellyfin.Plugin.Odysee.Playback;
+using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Jellyfin.Plugin.Odysee;
 
 /// <summary>
-/// Enregistre les services du plugin (appelé par PluginManager.RegisterServices, constructeur sans paramètre requis).
+/// Enregistre les services du plugin (ADR-001 §3). Appelé par <c>PluginManager.RegisterServices</c> ; constructeur
+/// sans paramètre requis (<c>IPluginServiceRegistrator.cs</c> L11-18, v12.4).
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        System.ArgumentNullException.ThrowIfNull(serviceCollection);
+        ArgumentNullException.ThrowIfNull(serviceCollection);
 
-        serviceCollection.AddMemoryCache();
+        // Horloge : TryAdd pour ne jamais remplacer un enregistrement de l'hôte.
+        serviceCollection.TryAddSingleton(TimeProvider.System);
+
+        // Pas de services.AddMemoryCache() : l'hôte enregistre déjà IMemoryCache (ApplicationHost.cs L503, v12.4) ;
+        // le cache propre et borné du plugin (audit F11, ADR-005 §4) arrive au lot L6.
+
+        // Configuration, secrets, identité, diagnostics.
+        serviceCollection.AddSingleton<IPluginConfigurationAccessor, PluginConfigurationAccessor>();
+        serviceCollection.AddSingleton<IOdyseeSettings, PluginOdyseeSettings>();
+        serviceCollection.AddSingleton<IPluginKeyStore, PluginKeyStore>();
+        serviceCollection.AddSingleton<IItemIdentityProvider, ItemIdentityProvider>();
+        serviceCollection.AddSingleton<PluginMetrics>();
+        serviceCollection.AddSingleton<RecentErrors>();
+
+        // Clients HTTP sortants : aucune redirection suivie (ADR-001 §4), User-Agent identifiable.
         serviceCollection.AddSingleton<OdyseeRequestThrottle>();
         serviceCollection.AddTransient<OdyseeThrottleHandler>();
-
         serviceCollection.AddHttpClient(OdyseeConstants.HttpClientName, ConfigureClient)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 3,
-                AutomaticDecompression = DecompressionMethods.All,
-            })
+            .ConfigurePrimaryHttpMessageHandler(CreateNoRedirectHandler)
             .AddHttpMessageHandler<OdyseeThrottleHandler>();
-
         serviceCollection.AddHttpClient(OdyseeConstants.HttpClientNoRedirectName, ConfigureClient)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                AutomaticDecompression = DecompressionMethods.All,
-            })
+            .ConfigurePrimaryHttpMessageHandler(CreateNoRedirectHandler)
             .AddHttpMessageHandler<OdyseeThrottleHandler>();
 
-        serviceCollection.AddSingleton<IOdyseeSettings, PluginOdyseeSettings>();
+        // Composants du prototype, conservés jusqu'aux lots L3 à L7.
         serviceCollection.AddSingleton<IOdyseeClient, OdyseeClient>();
         serviceCollection.AddSingleton<IOdyseeStreamResolver, OdyseeStreamResolver>();
         serviceCollection.AddSingleton<PlayTokenService>();
@@ -55,13 +62,19 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
         serviceCollection.AddSingleton<IChannel, OdyseeChannel>();
 
-        // Garde-fous transcodage + réécriture PlaybackInfo (voir OdyseeTranscodeGuardFilter pour le choix MVC).
+        // Filtres MVC globaux (prototype, scénarios 3 et 4).
         serviceCollection.Configure<MvcOptions>(options =>
         {
             options.Filters.Add<OdyseeTranscodeGuardFilter>();
             options.Filters.Add<OdyseePlaybackInfoFilter>();
         });
     }
+
+    private static SocketsHttpHandler CreateNoRedirectHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        AutomaticDecompression = DecompressionMethods.All,
+    };
 
     private static void ConfigureClient(HttpClient client)
     {

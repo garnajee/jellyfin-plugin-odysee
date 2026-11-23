@@ -1,0 +1,196 @@
+{
+  "_fixture": {
+    "captured_at": "2026-11-22T20:12:30Z",
+    "endpoint": "POST https://api.na-backend.odysee.com/api/v1/proxy?m=claim_search (anonymous)",
+    "method": "claim_search",
+    "params": {
+      "claim_type": [
+        "repost"
+      ],
+      "order_by": [
+        "release_time"
+      ],
+      "page": 1,
+      "page_size": 1,
+      "no_totals": true
+    },
+    "user_agent": "Jellyfin-Plugin-Odysee/0.0.1 fixture-capture (+https://github.com/garnajee/jellyfin-plugin-odysee)",
+    "anonymization": [
+      "claim names replaced by redacted-<fixture> in name, normalized_name and URLs",
+      "fields removed recursively: access_token, address, auth_token, email, public_key, public_key_id, refresh_token",
+      "third-party content: titles, descriptions, thumbnails and channel description/cover/thumbnail/website neutralized (also inside reposted_claim); tags, fee, source, release_time kept as captured"
+    ]
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "blocked": {
+      "channels": [],
+      "total": 0
+    },
+    "items": [
+      {
+        "amount": "0.01",
+        "canonical_url": "lbry://@TheVoluntariast#3/redacted-repost#4",
+        "claim_id": "444557d8b838f1cda34515e1e90e3f7955f3a841",
+        "claim_op": "create",
+        "confirmations": 1,
+        "height": 2234001,
+        "is_channel_signature_valid": true,
+        "meta": {
+          "activation_height": 2234858,
+          "creation_height": 2234001,
+          "creation_timestamp": 1795378309,
+          "effective_amount": "0.0",
+          "expiration_height": 4336401,
+          "is_controlling": false,
+          "reposted": 0,
+          "support_amount": "0.0",
+          "take_over_height": 2206573
+        },
+        "name": "redacted-repost",
+        "normalized_name": "redacted-repost",
+        "nout": 0,
+        "permanent_url": "lbry://redacted-repost#444557d8b838f1cda34515e1e90e3f7955f3a841",
+        "reposted_claim": {
+          "amount": "0.001",
+          "canonical_url": "lbry://@ddswaterloo100#0/redacted-repost#e",
+          "claim_id": "ebb578d0aa82e0b1915ae35509e250c58f959e39",
+          "claim_op": "create",
+          "confirmations": 27429,
+          "height": 2206573,
+          "is_channel_signature_valid": true,
+          "meta": {
+            "activation_height": 2206573,
+            "creation_height": 2206573,
+            "creation_timestamp": 1792805321,
+            "effective_amount": "0.001",
+            "expiration_height": 4308973,
+            "is_controlling": true,
+            "reposted": 1,
+            "support_amount": "0.0",
+            "take_over_height": 2206573
+          },
+          "name": "redacted-repost",
+          "normalized_name": "redacted-repost",
+          "nout": 0,
+          "permanent_url": "lbry://redacted-repost#ebb578d0aa82e0b1915ae35509e250c58f959e39",
+          "short_url": "lbry://redacted-repost#e",
+          "signing_channel": {
+            "amount": "0.01",
+            "canonical_url": "lbry://@ddswaterloo100#0",
+            "claim_id": "0e0f7f1e82606c113017c436fefbeea53035a27b",
+            "claim_op": "update",
+            "confirmations": 931482,
+            "has_signing_key": false,
+            "height": 1302520,
+            "meta": {
+              "activation_height": 1302520,
+              "claims_in_channel": 2531,
+              "creation_height": 916103,
+              "creation_timestamp": 1613768767,
+              "effective_amount": "0.01",
+              "expiration_height": 3404920,
+              "is_controlling": true,
+              "reposted": 0,
+              "support_amount": "0.0",
+              "take_over_height": 916103
+            },
+            "name": "@ddswaterloo100",
+            "normalized_name": "@ddswaterloo100",
+            "nout": 0,
+            "permanent_url": "lbry://@ddswaterloo100#0e0f7f1e82606c113017c436fefbeea53035a27b",
+            "short_url": "lbry://@ddswaterloo100#0",
+            "timestamp": 1675122511,
+            "txid": "8ed1e1054bdd65f8684d36a5b8898e74251007173be3172f4001cb8b4d2967bd",
+            "type": "claim",
+            "value": {
+              "languages": [
+                "en"
+              ],
+              "title": "DDSWaterloo100"
+            },
+            "value_type": "channel"
+          },
+          "timestamp": 1792805321,
+          "txid": "3b9baf789ba6220b6fcf9b669793a6c8bb1ffb3216aa8a7f10cc6f3d71501b07",
+          "type": "claim",
+          "value": {
+            "description": "[redacted]",
+            "languages": [
+              "en"
+            ],
+            "license": "None",
+            "release_time": "1795219200",
+            "source": {
+              "hash": "b15095cfeae53c84a83911c7e9e6b18cc465e8a06b02cda99f515bf1fcb39b7351602be2662be09c3cf889569eb775d8",
+              "media_type": "video/mp4",
+              "name": "redacted.mp4",
+              "sd_hash": "5f826713365c89283d76919bd3e245e4edc816d4325e1e574443422b82d573f358a35e43fd22ffa23edc00260cabd20e",
+              "size": "35558607"
+            },
+            "stream_type": "video",
+            "tags": [
+              "c:scheduled:hide"
+            ],
+            "thumbnail": {
+              "url": "https://thumbnails.example.invalid/redacted.webp"
+            },
+            "title": "[redacted repost fixture]",
+            "video": {
+              "duration": 926,
+              "height": 480,
+              "width": 640
+            }
+          },
+          "value_type": "stream"
+        },
+        "short_url": "lbry://redacted-repost#4",
+        "signing_channel": {
+          "amount": "0.001",
+          "canonical_url": "lbry://@TheVoluntariast#3",
+          "claim_id": "3d9788b2c71744230f07195fd7717b0aeaaccb88",
+          "claim_op": "update",
+          "confirmations": 440144,
+          "has_signing_key": false,
+          "height": 1793858,
+          "meta": {
+            "activation_height": 1793858,
+            "claims_in_channel": 354,
+            "creation_height": 1525868,
+            "creation_timestamp": 1710660467,
+            "effective_amount": "0.001",
+            "expiration_height": 3896258,
+            "is_controlling": true,
+            "reposted": 0,
+            "support_amount": "0.0",
+            "take_over_height": 1525868
+          },
+          "name": "@TheVoluntariast",
+          "normalized_name": "@thevoluntariast",
+          "nout": 0,
+          "permanent_url": "lbry://@TheVoluntariast#3d9788b2c71744230f07195fd7717b0aeaaccb88",
+          "short_url": "lbry://@TheVoluntariast#3",
+          "timestamp": 1748191777,
+          "txid": "9314ea706b0b2f1bf0520e51a1ab771caeeb2aff5654c244a8befa02ca44b906",
+          "type": "claim",
+          "value": {
+            "languages": [
+              "en"
+            ]
+          },
+          "value_type": "channel"
+        },
+        "timestamp": 1795378309,
+        "txid": "f271814839e361104a8ca6aedb5ca904dddd33ec9e2a4871591a162afee97999",
+        "type": "claim",
+        "value": {
+          "claim_hash": "OZ6Vj8VQ4glV41qRseCCqtB4tes="
+        },
+        "value_type": "repost"
+      }
+    ],
+    "page": 1,
+    "page_size": 1
+  },
+  "id": 1
+}

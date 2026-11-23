@@ -1,6 +1,4 @@
-// PROTOTYPE phase 0
 using System;
-using System.Security.Cryptography;
 using Jellyfin.Plugin.Odysee.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
@@ -12,6 +10,10 @@ namespace Jellyfin.Plugin.Odysee;
 /// <summary>
 /// Point d'entrée du plugin Odysee.
 /// </summary>
+/// <remarks>
+/// Constructeur inchangé depuis le prototype (seule signature prouvée en conteneur 12.4). Aucun secret n'est créé ni
+/// stocké ici : voir <see cref="Security.IPluginKeyStore"/>.
+/// </remarks>
 public class Plugin : BasePlugin<PluginConfiguration>
 {
     /// <summary>
@@ -23,11 +25,12 @@ public class Plugin : BasePlugin<PluginConfiguration>
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
-        EnsureSecret();
+        MigrateConfiguration();
     }
 
     /// <summary>
-    /// Gets l'instance courante (null hors serveur, par exemple dans les tests).
+    /// Gets l'instance courante (null hors serveur, par exemple dans les tests). Lue uniquement par
+    /// <see cref="PluginConfigurationAccessor"/>.
     /// </summary>
     public static Plugin? Instance { get; private set; }
 
@@ -38,7 +41,7 @@ public class Plugin : BasePlugin<PluginConfiguration>
     public override Guid Id => Guid.Parse(OdyseeConstants.PluginGuid);
 
     /// <inheritdoc />
-    public override string Description => "Prototype phase 0 : vidéos gratuites d'Odysee, lecture directe MP4 sans transcodage.";
+    public override string Description => "Vidéos gratuites d'Odysee dans Jellyfin, lecture directe sans transcodage.";
 
     /// <inheritdoc />
     public override void UpdateConfiguration(BasePluginConfiguration configuration)
@@ -55,20 +58,21 @@ public class Plugin : BasePlugin<PluginConfiguration>
                 incoming.MediaSourceRevision++;
             }
 
-            if (string.IsNullOrEmpty(incoming.PlayTokenSecret))
-            {
-                incoming.PlayTokenSecret = current.PlayTokenSecret;
-            }
+            ConfigurationValidator.Normalize(incoming);
         }
 
         base.UpdateConfiguration(configuration);
     }
 
-    private void EnsureSecret()
+    /// <summary>
+    /// Migration du schéma : une configuration du prototype (version 0) est normalisée puis sauvegardée une fois,
+    /// ce qui efface du fichier XML l'ancien secret HMAC <c>PlayTokenSecret</c> (audit F6), ignoré à la lecture.
+    /// </summary>
+    private void MigrateConfiguration()
     {
-        if (string.IsNullOrEmpty(Configuration.PlayTokenSecret))
+        if (Configuration.ConfigVersion < PluginConfiguration.CurrentConfigVersion)
         {
-            Configuration.PlayTokenSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+            ConfigurationValidator.Normalize(Configuration);
             SaveConfiguration();
         }
     }

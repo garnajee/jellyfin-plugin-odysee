@@ -6,7 +6,9 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
+using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -108,17 +110,33 @@ public class OdyseeClientTests
     }
 
     [Fact]
-    public async Task LenientNumbers_DoNotBreakTheList()
+    public async Task MalformedClaim_IsDropped_WithoutBreakingTheList()
     {
-        const string json = """
+        // Avant F1, ce claim (release_time "", sd_hash de 8 caractères) passait la garde. Il doit maintenant être
+        // écarté, sans faire échouer la page : le claim valide de la même réponse est conservé.
+        var valid = JsonSerializer.Serialize(Claims.Free("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+        var json = """
         {"jsonrpc":"2.0","result":{"items":[{"claim_id":"ee58d95e7e42ec9479e13b28d57556f9ffb373dc","name":"n","value_type":"stream","timestamp":1779000000,
          "value":{"title":"t","release_time":"","stream_type":"video","video":{"duration":"12","width":"abc"},
-         "source":{"media_type":"video/mp4","sd_hash":"786fca00","size":"361921226"}}}]},"id":1}
-        """;
+         "source":{"media_type":"video/mp4","sd_hash":"786fca00","size":"361921226"}}},
+        """ + valid + "]},\"id\":1}";
         var handler = new FakeHttpMessageHandler((_, _) => Claims.Json(json));
         var client = Create(handler, out _);
         var claim = Assert.Single(await client.GetTrendingAsync(20, CancellationToken.None));
+        Assert.Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", claim.ClaimId);
+    }
+
+    [Fact]
+    public void LenientNumbers_AreParsed_AndUnreadableReleaseTimeIsFlagged()
+    {
+        const string json = """
+        {"claim_id":"ee58d95e7e42ec9479e13b28d57556f9ffb373dc","name":"n","value_type":"stream","timestamp":1779000000,
+         "value":{"title":"t","release_time":"","stream_type":"video","video":{"duration":"12","width":"abc"},
+         "source":{"media_type":"video/mp4","sd_hash":"786fca00","size":"361921226"}}}
+        """;
+        var claim = JsonSerializer.Deserialize<OdyseeClaim>(json)!;
         Assert.Null(claim.Value!.ReleaseTime);
+        Assert.Equal(TimestampState.Unreadable, claim.Value.ReleaseTimeState);
         Assert.Equal(12, claim.Value.Video!.Duration);
         Assert.Null(claim.Value.Video.Width);
         Assert.Equal(361921226, claim.Value.Source!.Size);

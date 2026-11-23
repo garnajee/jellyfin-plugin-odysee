@@ -1,14 +1,16 @@
-# PROTOTYPE phase 0
+# Métadonnées du paquet (ADR-008 §4 et §5), lues par scripts/package.sh.
+# version : X.Y.Z.0 (4 parties) ; surchargée en CI par l'étiquette vX.Y.Z.
 name: "Odysee"
 guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
 version: "0.0.1.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 owner: "garnajee"
-overview: "Parcourir et lire les vidéos gratuites d'Odysee (prototype)"
-description: "Prototype de faisabilité phase 0. Contenus gratuits uniquement, lecture directe MP4, aucun transcodage."
+overview: "Parcourir et lire les vidéos gratuites d'Odysee dans Jellyfin"
+description: "Canal Odysee pour Jellyfin 12 : vidéos gratuites, lecture directe MP4 par le relais du serveur, aucun transcodage. Les contenus payants ou réservés aux membres ne sont jamais lus ni achetés."
 category: "Channel"
+imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
-  - Prototype phase 0
+  - Phase 3 : socle, garde financière durcie, identité des éléments à clé secrète, configuration sans secret.

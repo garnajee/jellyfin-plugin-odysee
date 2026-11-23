@@ -1,0 +1,25 @@
+<!-- Gestion centralisée des versions (ADR-008 §1). Les paquets Jellyfin sont épinglés sur l'ABI ciblée (12.4.0). -->
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Fournis par le serveur à l'exécution (ExcludeAssets=runtime dans le projet du plugin). -->
+    <PackageVersion Include="Jellyfin.Controller" Version="12.4.0" />
+    <PackageVersion Include="Jellyfin.Model" Version="12.4.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Tests uniquement (licences permissives ; pas de FluentAssertions 8, licence commerciale). -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageVersion Include="coverlet.collector" Version="10.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Analyseur de style pour tous les projets, jamais embarqué. -->
+    <GlobalPackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556" />
+  </ItemGroup>
+</Project>

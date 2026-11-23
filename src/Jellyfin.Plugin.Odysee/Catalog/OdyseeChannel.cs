@@ -6,7 +6,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
-using Jellyfin.Plugin.Odysee.Odysee;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
+using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 using Jellyfin.Plugin.Odysee.Playback;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
@@ -23,18 +25,19 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 public sealed class OdyseeChannel : IChannel
 {
     /// <summary>Identifiant du dossier Tendances.</summary>
-    public const string TrendingFolderId = "trending";
+    public const string TrendingFolderId = ItemIdentity.TrendingFolderId;
 
     /// <summary>Identifiant du dossier Récents.</summary>
-    public const string RecentFolderId = "recent";
+    public const string RecentFolderId = ItemIdentity.RecentFolderId;
 
     /// <summary>Préfixe des dossiers de recherche (jamais listés à la racine).</summary>
-    public const string SearchFolderPrefix = "search:";
+    public const string SearchFolderPrefix = ItemIdentity.SearchFolderPrefix;
 
     private readonly IOdyseeClient _client;
     private readonly IServerApplicationHost _appHost;
     private readonly PlayPathBuilder _pathBuilder;
     private readonly IOdyseeSettings _settings;
+    private readonly IItemIdentityProvider _identity;
     private readonly ILogger<OdyseeChannel> _logger;
 
     /// <summary>
@@ -44,9 +47,11 @@ public sealed class OdyseeChannel : IChannel
     /// <param name="appHost">Hôte serveur (adresse locale).</param>
     /// <param name="pathBuilder">Constructeur d'URL.</param>
     /// <param name="settings">Réglages.</param>
+    /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
     /// <param name="logger">Journal.</param>
-    public OdyseeChannel(IOdyseeClient client, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, ILogger<OdyseeChannel> logger)
+    public OdyseeChannel(IOdyseeClient client, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger)
     {
+        _identity = identity;
         _client = client;
         _appHost = appHost;
         _pathBuilder = pathBuilder;
@@ -61,14 +66,17 @@ public sealed class OdyseeChannel : IChannel
     public string Description => "Vidéos gratuites d'Odysee (prototype phase 0).";
 
     /// <inheritdoc />
-    /// <remarks>Change le chemin du cache fichier de 3 h de ChannelManager quand les codecs déclarés changent.</remarks>
-    public string DataVersion => "1-r" + _settings.MediaSourceRevision.ToString(CultureInfo.InvariantCulture);
+    /// <remarks>
+    /// Change le chemin du cache fichier de 3 h de ChannelManager quand les codecs déclarés changent. Préfixe « 2- » :
+    /// passage aux Id externes à clé secrète (constat M3), pour ne pas servir un listage en cache de l'ancien format.
+    /// </remarks>
+    public string DataVersion => "2-r" + _settings.MediaSourceRevision.ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
 
     /// <inheritdoc />
-    public ChannelParentalRating ParentalRating => ChannelParentalRating.GeneralAudience;
+    public ChannelParentalRating ParentalRating => MapParentalRating(_settings.OfficialRating);
 
     /// <inheritdoc />
     public InternalChannelFeatures GetChannelFeatures() => new()
@@ -82,13 +90,20 @@ public sealed class OdyseeChannel : IChannel
     };
 
     /// <inheritdoc />
-    public bool IsEnabledFor(string userId) => true;
+    /// <remarks>Faux tant que la clé d'identité est indisponible (jamais régénérée silencieusement).</remarks>
+    public bool IsEnabledFor(string userId) => _identity.IsAvailable;
 
     /// <inheritdoc />
     public async Task<ChannelItemResult> GetChannelItems(InternalChannelItemQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var folderId = query.FolderId;
+
+        if (!_identity.IsAvailable)
+        {
+            // Exception plutôt que liste vide : une liste vide ferait purger les éléments existants (deadIds).
+            throw new InvalidOperationException("Clé d'identité Odysee indisponible : canal désactivé.");
+        }
 
         if (string.IsNullOrEmpty(folderId))
         {
@@ -132,13 +147,35 @@ public sealed class OdyseeChannel : IChannel
         var localBase = _appHost.GetLocalApiUrl("127.0.0.1", Uri.UriSchemeHttp, _appHost.HttpPort);
         var codecs = new DeclaredCodecs(_settings.AssumedVideoCodec, _settings.AssumedAudioCodec);
         var revision = _settings.MediaSourceRevision;
+        var rating = _settings.OfficialRating;
         var now = DateTimeOffset.UtcNow;
 
         return claims
             .Where(c => ClaimAccessGuard.Evaluate(c, now).IsAllowed) // défense en profondeur
-            .Select(c => ClaimMapper.ToChannelItem(c, _pathBuilder.BuildRelayPath(localBase, c.ClaimId!), codecs, revision))
+            .Select(c => ClaimMapper.ToChannelItem(
+                c,
+                _identity.GetItemExternalId(c.ClaimId!),
+                _pathBuilder.BuildRelayPath(localBase, c.ClaimId!),
+                codecs,
+                revision,
+                rating))
             .ToList();
     }
+
+    /// <summary>
+    /// Classification du canal correspondant à la classification des éléments (ADR-002 §5).
+    /// </summary>
+    /// <param name="officialRating">Classification configurée.</param>
+    /// <returns>La classification du canal ; PG-13 si la valeur n'est pas reconnue.</returns>
+    internal static ChannelParentalRating MapParentalRating(string? officialRating)
+        => officialRating?.Trim().ToUpperInvariant() switch
+        {
+            "G" or "TV-G" or "TV-Y" => ChannelParentalRating.GeneralAudience,
+            "PG" or "TV-PG" or "TV-Y7" => ChannelParentalRating.UsPG,
+            "R" or "TV-MA" => ChannelParentalRating.UsR,
+            "NC-17" or "X" or "XXX" => ChannelParentalRating.Adult,
+            _ => ChannelParentalRating.UsPG13,
+        };
 
     private static ChannelItemResult RootFolders() => new()
     {
