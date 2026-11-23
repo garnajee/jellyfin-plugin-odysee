@@ -83,6 +83,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SearchFolderStore>();
         serviceCollection.AddSingleton<ISearchClaimSource>(provider => provider.GetRequiredService<SearchFolderStore>());
         serviceCollection.AddSingleton<ISearchHost, SearchHost>();
+        serviceCollection.AddHttpContextAccessor(); // idempotent (TryAdd) : l'hôte l'enregistre déjà (Startup.cs L67)
         serviceCollection.AddSingleton<ISearchPrincipalAccessor, SearchPrincipalAccessor>();
         serviceCollection.AddSingleton<SearchMaterializer>();
         serviceCollection.AddHostedService<SearchPurgeService>();

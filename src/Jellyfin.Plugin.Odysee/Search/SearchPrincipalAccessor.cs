@@ -12,6 +12,11 @@ public interface ISearchPrincipalAccessor
     /// </summary>
     /// <returns>L'Id, ou null (aucun contexte HTTP, clé API, claim absent ou illisible).</returns>
     Guid? GetPrincipalUserId();
+
+    /// <summary>Comme <see cref="GetPrincipalUserId"/>, avec la raison de l'absence (journal de diagnostic, sans donnée personnelle).</summary>
+    /// <param name="reason">Raison : session, pas d'accessor, pas de contexte, claim absent, ou claim illisible.</param>
+    /// <returns>L'Id, ou null.</returns>
+    Guid? Resolve(out string reason);
 }
 
 /// <summary>Implémentation sur <see cref="IHttpContextAccessor"/> (L0.11 : visibilité depuis le fournisseur à vérifier en conteneur).</summary>
@@ -26,9 +31,38 @@ public sealed class SearchPrincipalAccessor : ISearchPrincipalAccessor
     public SearchPrincipalAccessor(IHttpContextAccessor? accessor = null) => _accessor = accessor;
 
     /// <inheritdoc />
-    public Guid? GetPrincipalUserId()
+    public Guid? GetPrincipalUserId() => Resolve(out _);
+
+    /// <inheritdoc />
+    public Guid? Resolve(out string reason)
     {
-        var value = _accessor?.HttpContext?.User?.FindFirst(OdyseeConstants.UserIdClaimType)?.Value;
-        return Guid.TryParse(value, CultureInfo.InvariantCulture, out var id) && id != Guid.Empty ? id : null;
+        if (_accessor is null)
+        {
+            reason = "pas d'accessor";
+            return null;
+        }
+
+        if (_accessor.HttpContext is not { } context)
+        {
+            reason = "pas de contexte";
+            return null;
+        }
+
+        var value = context.User?.FindFirst(OdyseeConstants.UserIdClaimType)?.Value;
+        if (value is null)
+        {
+            reason = "claim absent";
+            return null;
+        }
+
+        if (Guid.TryParse(value, CultureInfo.InvariantCulture, out var id) && id != Guid.Empty)
+        {
+            reason = "session";
+            return id;
+        }
+
+        // Clé API : Jellyfin pose un Jellyfin-UserId vide (constaté en conteneur, L5) : anonyme.
+        reason = Guid.TryParse(value, CultureInfo.InvariantCulture, out _) ? "clé API" : "claim illisible";
+        return null;
     }
 }

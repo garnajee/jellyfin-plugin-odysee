@@ -200,8 +200,14 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             }
 
             // RS-M5 : identité lue dans le principal seul. userId de requête différent, clé API ou aucun contexte : anonyme.
-            var principal = _principal.GetPrincipalUserId();
+            var principal = _principal.Resolve(out var reason);
             var effective = principal is Guid p && p == requested ? p : Guid.Empty;
+            if (principal is not null && effective == Guid.Empty)
+            {
+                reason = "userId différent";
+            }
+
+            _logger.LogDebug("Recherche Odysee : identité de recherche : {Identity} (raison : {Reason})", effective == Guid.Empty ? "anonyme" : "session", reason);
 
             // Contrôle d'accès (SearchManager ne filtre pas les fournisseurs internes) : toutes les identités en jeu.
             if (!_host.IsVisibleTo(requested) || (principal is Guid other && other != requested && !_host.IsVisibleTo(other)))

@@ -124,6 +124,12 @@ public class SearchLifecycleTests
         public Guid? User { get; set; }
 
         public Guid? GetPrincipalUserId() => User;
+
+        public Guid? Resolve(out string reason)
+        {
+            reason = User is null ? "fake" : "session";
+            return User;
+        }
     }
 
     private sealed class Rig
