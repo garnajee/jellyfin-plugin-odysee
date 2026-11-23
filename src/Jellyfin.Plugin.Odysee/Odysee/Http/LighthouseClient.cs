@@ -77,7 +77,13 @@ public sealed class LighthouseClient : IOdyseeTextSearchApi
                 throw OdyseeHttpErrors.FromResponse("lighthouse.search", response, _timeProvider.GetUtcNow());
             }
 
-            var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            if (response.Content.Headers.ContentLength > OdyseeConstants.MaxResponseBytes)
+            {
+                throw OdyseeHttpErrors.Parse("lighthouse.search");
+            }
+
+            var inner = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            var stream = new LimitedReadStream(inner, OdyseeConstants.MaxResponseBytes, "lighthouse.search");
             await using (stream.ConfigureAwait(false))
             {
                 return await JsonSerializer.DeserializeAsync<List<LighthouseHit>>(stream, _jsonOptions, token).ConfigureAwait(false);

@@ -123,6 +123,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     private static void ConfigureClient(HttpClient client)
     {
         client.Timeout = OdyseeConstants.RequestTimeout;
+        client.MaxResponseContentBufferSize = OdyseeConstants.MaxResponseBytes;
         client.DefaultRequestHeaders.UserAgent.ParseAdd(OdyseeConstants.UserAgent);
     }
 }

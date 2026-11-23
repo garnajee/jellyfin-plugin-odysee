@@ -55,6 +55,11 @@ public static class OdyseeConstants
     public static readonly System.TimeSpan SignedUrlMaxCacheDuration = System.TimeSpan.FromMinutes(5);
 
     /// <summary>
+    /// Taille maximale d'un corps de réponse Odysee (8 Mio).
+    /// </summary>
+    public const int MaxResponseBytes = 8 * 1024 * 1024;
+
+    /// <summary>
     /// Nombre d'éléments par dossier du canal.
     /// </summary>
     public const int FolderItemCount = 20;

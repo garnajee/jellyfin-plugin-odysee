@@ -59,7 +59,9 @@ public sealed class OdyseeThrottleHandler : DelegatingHandler
         await _throttle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Le corps est lu dans la portée du sémaphore par HttpClient (ResponseContentRead par défaut).
+            // Seul l'envoi (jusqu'aux en-têtes) est protégé par le sémaphore : avec ResponseContentRead, HttpClient met le
+            // corps en mémoire tampon APRÈS le retour de ce gestionnaire, donc hors du sémaphore. Le corps est borné par
+            // MaxResponseContentBufferSize (OdyseeConstants.MaxResponseBytes), pas par le sémaphore.
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
         finally
