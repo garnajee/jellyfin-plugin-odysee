@@ -38,7 +38,7 @@ public enum GuardedActionKind
 /// Odysee uniquement (élément identifié par l'argument d'action lié, RS-F6). Dans l'ordre :
 /// <list type="number">
 /// <item>anonyme ou clé API (Guid utilisateur vide), utilisateur inconnu, élément non visible ou non authentique :
-/// <see cref="ResourceNotFoundException"/>, d'où le 404 d'un Id inconnu (RS-M3) ;</item>
+/// l'action s'exécute avec un Id aléatoire, d'où exactement la réponse de l'hôte pour un Id inconnu (RS-M3) ;</item>
 /// <item>politique d'autorisation par défaut de l'hôte (<see cref="IAuthorizationService"/>) : 403, raison recalculée
 /// pour le journal ;</item>
 /// <item>action de la liste de refus, <c>static</c> absent, élément indisponible : 403 ;</item>
@@ -191,12 +191,16 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
         var user = userId is { } uid ? _userManager.GetUserById(uid) : null;
         if (userId is null || user is null || target is null || !target.Item.IsVisibleStandalone(user))
         {
-            // Même réponse qu'un Id inconnu (ExceptionMiddleware : 404 text/plain), avant tout autre contrôle (RS-M3).
+            // Réponse d'un Id inconnu, avant tout autre contrôle (RS-M3) : l'action de l'hôte s'exécute avec un Id
+            // aléatoire, si bien que statut, type et corps sont exactement ceux de cette action pour un Id inconnu (404
+            // text/plain de l'ExceptionMiddleware, ProblemDetails de NotFound(), 400…). Aucun ticket n'est déposé.
             _metrics?.Increment(PluginCounter.AccessDenied);
             _logger.LogDebug(
-                "Flux Odysee refusé (404) : {Reason}",
+                "Flux Odysee refusé (Id inconnu) : {Reason}",
                 userId is null ? "anonymous-or-api-key" : user is null ? "unknown-user" : target is null ? "not-authentic" : "not-visible");
-            throw new ResourceNotFoundException();
+            ReplaceItemId(context.ActionArguments, id);
+            await next().ConfigureAwait(false);
+            return;
         }
 
         var userKey = _gate.UserKey(userId.Value);
@@ -261,6 +265,33 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
         _tickets.Issue(claimId, userKey);
         _logger.LogDebug("Flux Odysee autorisé : élément {ItemId}, utilisateur {User}, ticket déposé", id, userKey);
         await next().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Remplace l'Id de l'élément par un Id aléatoire dans les arguments liés (réponse « Id inconnu » de l'hôte).
+    /// </summary>
+    /// <param name="arguments">Arguments liés.</param>
+    /// <param name="itemId">Id de l'élément Odysee.</param>
+    internal static void ReplaceItemId(IDictionary<string, object?> arguments, Guid itemId)
+    {
+        var unknown = Guid.NewGuid();
+        foreach (var key in arguments.Keys.ToList())
+        {
+            if (!_itemArguments.Contains(key, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            switch (arguments[key])
+            {
+                case Guid guid when guid.Equals(itemId):
+                    arguments[key] = unknown;
+                    break;
+                case string text when Guid.TryParse(text, out var parsed) && parsed.Equals(itemId):
+                    arguments[key] = unknown.ToString("N", System.Globalization.CultureInfo.InvariantCulture);
+                    break;
+            }
+        }
     }
 
     private static bool IsStatic(ActionExecutingContext context)

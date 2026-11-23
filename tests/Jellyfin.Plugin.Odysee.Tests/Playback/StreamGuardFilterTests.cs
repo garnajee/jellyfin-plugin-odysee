@@ -7,7 +7,6 @@ using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Playback;
 using Jellyfin.Plugin.Odysee.Security;
-using MediaBrowser.Common.Extensions;
 using MediaBrowser.Common.Net;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -76,26 +75,49 @@ public class StreamGuardFilterTests
     [InlineData(null)]
     [InlineData("00000000000000000000000000000000")] // clé API (VÉRIFIÉ L0.3)
     [InlineData("11111111222233334444555555555555")] // utilisateur inconnu
-    public async Task AnonymousApiKeyOrUnknownUser_GetsTheUnknownIdException_OnStreamAndDeniedActions(string? userId)
+    public async Task AnonymousApiKeyOrUnknownUser_RunTheHostActionWithAnUnknownId_OnStreamAndDeniedActions(string? userId)
     {
         foreach (var (controller, action) in new[] { ("Videos", "GetVideoStream"), ("DynamicHls", "GetMasterHlsVideoPlaylist"), ("Subtitle", "GetSubtitle") })
         {
             var (filter, tickets) = Create(authentic: true);
             var context = Context(controller, action, userId, staticValue: true);
             var called = false;
-            await Assert.ThrowsAsync<ResourceNotFoundException>(() => filter.OnActionExecutionAsync(context, () => Next(context, ref called)));
-            Assert.False(called);
+            await filter.OnActionExecutionAsync(context, () => Next(context, ref called));
+
+            // L'hôte répond comme pour un Id inconnu (même statut, type et corps) : l'Id lié n'est plus celui de l'élément.
+            Assert.True(called);
+            Assert.Null(context.Result);
+            var replaced = Assert.IsType<Guid>(context.ActionArguments["itemId"]);
+            Assert.NotEqual(_itemId, replaced);
             Assert.Equal(0, tickets.PendingCount);
         }
+    }
+
+    [Fact]
+    public void ReplaceItemId_ChangesOnlyTheItemArguments()
+    {
+        var arguments = new Dictionary<string, object?>
+        {
+            ["routeItemId"] = _itemId,
+            ["itemId"] = _itemId.ToString("N"),
+            ["routeMediaSourceId"] = _itemId.ToString("N"),
+            ["userId"] = _itemId,
+        };
+        StreamGuardFilter.ReplaceItemId(arguments, _itemId);
+        Assert.NotEqual(_itemId, arguments["routeItemId"]);
+        Assert.NotEqual(_itemId.ToString("N"), arguments["itemId"]);
+        Assert.Equal(_itemId.ToString("N"), arguments["routeMediaSourceId"]);
+        Assert.Equal(_itemId, arguments["userId"]);
     }
 
     [Fact]
     public async Task ForgedOdyseeItem_IsRefusedLikeAnUnknownId()
     {
         var (filter, tickets) = Create(authentic: false);
-        var context = Context("Videos", "GetVideoStream", null, staticValue: true);
+        var context = Context("Videos", "GetVideoStream", "11111111222233334444555555555555", staticValue: true);
         var called = false;
-        await Assert.ThrowsAsync<ResourceNotFoundException>(() => filter.OnActionExecutionAsync(context, () => Next(context, ref called)));
+        await filter.OnActionExecutionAsync(context, () => Next(context, ref called));
+        Assert.NotEqual(_itemId, context.ActionArguments["itemId"]);
         Assert.Equal(0, tickets.PendingCount);
     }
 
