@@ -108,6 +108,7 @@ public sealed class RelayController : ControllerBase
         }
 
         _metrics?.Increment(PluginCounter.RelayRedirects);
+        _logger.LogDebug("Point loopback Odysee : 302 pour {ClaimId} (cache {FromCache})", claimId, result.FromCache);
         return new RedirectResult(result.Url.AbsoluteUri, permanent: false, preserveMethod: false);
     }
 

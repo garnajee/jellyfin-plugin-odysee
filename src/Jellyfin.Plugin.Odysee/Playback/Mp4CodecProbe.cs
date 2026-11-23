@@ -19,6 +19,7 @@ namespace Jellyfin.Plugin.Odysee.Playback;
 /// <param name="AudioProfile">Profil AAC (<c>LC</c>, <c>HE-AAC</c>…).</param>
 /// <param name="Channels">Nombre de canaux.</param>
 /// <param name="SampleRate">Fréquence d'échantillonnage.</param>
+/// <param name="AudioAssumed">Vrai si la piste audio n'a pas pu être lue (moov tronqué au plafond) : AAC supposé.</param>
 public sealed record CodecInfo(
     string VideoCodec,
     string? VideoProfile,
@@ -29,7 +30,8 @@ public sealed record CodecInfo(
     string? AudioCodec,
     string? AudioProfile,
     int? Channels,
-    int? SampleRate);
+    int? SampleRate,
+    bool AudioAssumed = false);
 
 /// <summary>Réponse d'une lecture Range bornée.</summary>
 /// <param name="StatusCode">Statut HTTP.</param>
@@ -134,26 +136,32 @@ public static class Mp4CodecProbe
                 var (size, type, _) = ReadBoxHeader(header, 0, total - pos);
                 if (type == "moov")
                 {
-                    if (size > MaxBytes)
-                    {
-                        return state.Result(ProbeOutcome.TooLarge);
-                    }
-
+                    // Un moov peut dépasser 4 Mio (vidéo de plusieurs heures) : on lit ce que le plafond permet et l'analyse
+                    // incrémentale s'arrête aux stsd atteints (ADR-003 §5).
                     var covered = state.CoveredEnd(pos);
-                    if (covered < pos + size
-                        && !await state.LoadAsync(covered, (int)(pos + size - covered), cancellationToken).ConfigureAwait(false))
+                    if (covered < pos + size && covered - pos >= 16
+                        && TryParsePrefix(state.Slice(pos, (int)(covered - pos))!, size) is { AudioAssumed: false } early)
                     {
-                        return state.Result(state.BadStatus ? ProbeOutcome.NotPartialContent : ProbeOutcome.TooLarge);
+                        return state.Result(ProbeOutcome.Ok, early); // les deux stsd sont déjà lus : aucune lecture de plus
                     }
 
-                    var moov = state.Slice(pos, (int)size);
+                    if (covered < pos + size
+                        && !await state.LoadAsync(covered, (int)Math.Min(pos + size - covered, MaxBytes), cancellationToken).ConfigureAwait(false)
+                        && state.BadStatus)
+                    {
+                        return state.Result(ProbeOutcome.NotPartialContent);
+                    }
+
+                    var available = Math.Min(state.CoveredEnd(pos), pos + size) - pos;
+                    var moov = available >= 16 ? state.Slice(pos, (int)available) : null;
                     if (moov is null)
                     {
                         return state.Result(ProbeOutcome.TooLarge);
                     }
 
-                    var codecs = ParseMoov(moov);
-                    return codecs is null ? state.Result(ProbeOutcome.Unsupported) : state.Result(ProbeOutcome.Ok, codecs);
+                    var codecs = ParseMoov(moov, size);
+                    return codecs is not null ? state.Result(ProbeOutcome.Ok, codecs)
+                        : state.Result(available < size ? ProbeOutcome.TooLarge : ProbeOutcome.Unsupported);
                 }
 
                 pos += size;
@@ -172,53 +180,85 @@ public static class Mp4CodecProbe
     }
 
     /// <summary>
-    /// Analyse un atome <c>moov</c> complet.
+    /// Analyse un atome <c>moov</c>, éventuellement tronqué au plafond de lecture.
     /// </summary>
-    /// <param name="moov">Octets de la boîte <c>moov</c>, en-tête compris.</param>
-    /// <returns>Les codecs, ou null si aucune piste vidéo prise en charge.</returns>
-    internal static CodecInfo? ParseMoov(byte[] moov)
+    /// <param name="moov">Premiers octets de la boîte <c>moov</c>, en-tête compris.</param>
+    /// <param name="declaredSize">Taille annoncée de la boîte.</param>
+    /// <returns>Les codecs, ou null si aucune piste vidéo n'a été lue.</returns>
+    internal static CodecInfo? ParseMoov(byte[] moov, long declaredSize)
     {
-        var (size, type, headerLength) = ReadBoxHeader(moov, 0, moov.Length);
-        if (type != "moov" || size != moov.Length)
+        var truncated = moov.Length < declaredSize;
+        var (_, type, headerLength) = ReadBoxHeader(moov, 0, declaredSize);
+        if (type != "moov")
         {
             throw new FormatException("moov");
         }
 
         VideoTrack? video = null;
         AudioTrack? audio = null;
-        foreach (var trak in Children(moov, headerLength, moov.Length).Where(b => b.Type == "trak"))
+        foreach (var trak in Prefix(moov, headerLength, moov.Length).Where(b => b.Type == "trak"))
         {
-            var mdia = Find(moov, trak, "mdia");
-            if (mdia is null)
+            try
             {
-                continue;
-            }
+                var mdia = FindPrefix(moov, trak, "mdia");
+                var hdlr = mdia is null ? null : FindPrefix(moov, mdia.Value, "hdlr");
+                var minf = mdia is null ? null : FindPrefix(moov, mdia.Value, "minf");
+                var stbl = minf is null ? null : FindPrefix(moov, minf.Value, "stbl");
+                var stsd = stbl is null ? null : FindPrefix(moov, stbl.Value, "stsd");
+                if (hdlr is null || stsd is null)
+                {
+                    continue;
+                }
 
-            var hdlr = Find(moov, mdia.Value, "hdlr");
-            var minf = Find(moov, mdia.Value, "minf");
-            var stbl = minf is null ? null : Find(moov, minf.Value, "stbl");
-            var stsd = stbl is null ? null : Find(moov, stbl.Value, "stsd");
-            if (hdlr is null || stsd is null)
-            {
-                continue;
+                // hdlr : version/flags (4), pre_defined (4), handler_type (4).
+                Require(moov, hdlr.Value.PayloadStart, 12);
+                var handler = Encoding.ASCII.GetString(moov, hdlr.Value.PayloadStart + 8, 4);
+                if (handler == "vide" && video is null)
+                {
+                    video = ParseVideoEntry(moov, FirstEntry(moov, stsd.Value)) ?? throw new NotSupportedException();
+                }
+                else if (handler == "soun" && audio is null)
+                {
+                    audio = ParseAudioEntry(moov, FirstEntry(moov, stsd.Value)) ?? throw new NotSupportedException();
+                }
             }
-
-            // hdlr : version/flags (4), pre_defined (4), handler_type (4).
-            Require(moov, hdlr.Value.PayloadStart, 12);
-            var handler = Encoding.ASCII.GetString(moov, hdlr.Value.PayloadStart + 8, 4);
-            if (handler == "vide" && video is null)
+            catch (FormatException) when (truncated)
             {
-                video = ParseVideoEntry(moov, FirstEntry(moov, stsd.Value)) ?? throw new NotSupportedException();
-            }
-            else if (handler == "soun" && audio is null)
-            {
-                audio = ParseAudioEntry(moov, FirstEntry(moov, stsd.Value)) ?? throw new NotSupportedException();
+                break; // pistes au-delà des octets lus
             }
         }
 
-        return video is null
-            ? null
-            : new CodecInfo(video.Codec, video.Profile, video.Level, video.Width, video.Height, video.BitDepth, audio?.Codec, audio?.Profile, audio?.Channels, audio?.SampleRate);
+        if (video is null)
+        {
+            return null;
+        }
+
+        // moov tronqué sans piste audio lue : audio inconnu, supposé AAC (repli de l'ADR-003 §5), signalé.
+        var audioAssumed = audio is null && truncated;
+        return new CodecInfo(
+            video.Codec,
+            video.Profile,
+            video.Level,
+            video.Width,
+            video.Height,
+            video.BitDepth,
+            audio?.Codec ?? (audioAssumed ? "aac" : null),
+            audio?.Profile,
+            audio?.Channels,
+            audio?.SampleRate,
+            audioAssumed);
+    }
+
+    private static CodecInfo? TryParsePrefix(byte[] prefix, long declaredSize)
+    {
+        try
+        {
+            return ParseMoov(prefix, declaredSize);
+        }
+        catch (Exception ex) when (ex is FormatException or NotSupportedException or ArgumentException or InvalidOperationException)
+        {
+            return null; // l'analyse complète, après lecture, tranchera
+        }
     }
 
     private static Box FirstEntry(byte[] buffer, Box stsd)
@@ -465,9 +505,9 @@ public static class Mp4CodecProbe
         _ => null,
     };
 
-    private static Box? Find(byte[] b, Box parent, string type)
+    private static Box? FindPrefix(byte[] b, Box parent, string type)
     {
-        foreach (var child in Children(b, parent.PayloadStart, parent.End))
+        foreach (var child in Prefix(b, parent.PayloadStart, parent.End))
         {
             if (child.Type == type)
             {
@@ -476,6 +516,57 @@ public static class Mp4CodecProbe
         }
 
         return null;
+    }
+
+    /// <summary>Enfants d'une boîte dont seuls les premiers octets sont lus : le dernier enfant peut être tronqué.</summary>
+    private static IEnumerable<Box> Prefix(byte[] b, int start, int end)
+    {
+        if (start < 0 || end > b.Length || start > end)
+        {
+            throw new FormatException("bornes");
+        }
+
+        var p = start;
+        var guard = 0;
+        while (p + 8 <= end)
+        {
+            if (++guard > 4096)
+            {
+                throw new FormatException("trop de boîtes");
+            }
+
+            long size = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(p, 4));
+            var type = Encoding.ASCII.GetString(b, p + 4, 4);
+            var headerLength = 8;
+            if (size == 1)
+            {
+                if (p + 16 > end)
+                {
+                    yield break;
+                }
+
+                size = (long)Math.Min(BinaryPrimitives.ReadUInt64BigEndian(b.AsSpan(p + 8, 8)), long.MaxValue);
+                headerLength = 16;
+            }
+            else if (size == 0)
+            {
+                size = end - p;
+            }
+
+            if (size < headerLength)
+            {
+                throw new FormatException("taille de boîte");
+            }
+
+            var boxEnd = p + size;
+            yield return new Box(type, p, p + headerLength, (int)Math.Min(boxEnd, end));
+            if (boxEnd >= end)
+            {
+                yield break;
+            }
+
+            p = (int)boxEnd;
+        }
     }
 
     private static IEnumerable<Box> Children(byte[] b, int start, int end)

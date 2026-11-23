@@ -105,7 +105,13 @@ public sealed class DynamicSourceFactory
         }
 
         var record = await _codecs.GetAsync(claimId, null, cancellationToken).ConfigureAwait(false);
-        if (record is null && _limiter.CanResolve(claimId))
+        var reserved = _limiter.CanResolve(claimId);
+        _logger.LogDebug(
+            "Rappel dynamique {ClaimId} : codecs {Codecs}, réservation {Reserved}",
+            claimId,
+            record is null ? "inconnus" : "connus",
+            reserved);
+        if (record is null && reserved)
         {
             var probed = await ProbeAsync(claimId, cancellationToken).ConfigureAwait(false);
             if (probed.Refused)
@@ -265,13 +271,14 @@ public sealed class DynamicSourceFactory
         await _codecs.SetAsync(claimId, record, cancellationToken).ConfigureAwait(false);
         _metrics?.Increment(PluginCounter.CodecProbes);
         _logger.LogInformation(
-            "Sonde MP4 de {ClaimId} : {Video} {Profile} {Width}x{Height}, audio {Audio} ({Requests} requêtes, {Bytes} octets)",
+            "Sonde MP4 de {ClaimId} : {Video} {Profile} {Width}x{Height}, audio {Audio}{Assumed} ({Requests} requêtes, {Bytes} octets)",
             claimId,
             probe.Codecs.VideoCodec,
             probe.Codecs.VideoProfile,
             probe.Codecs.Width,
             probe.Codecs.Height,
             probe.Codecs.AudioCodec ?? "aucun",
+            probe.Codecs.AudioAssumed ? " (supposé, moov tronqué)" : string.Empty,
             probe.Requests,
             probe.BytesRead);
         return record;

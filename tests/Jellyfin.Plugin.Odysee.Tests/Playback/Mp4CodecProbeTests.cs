@@ -92,6 +92,34 @@ public class Mp4CodecProbeTests
     }
 
     [Fact]
+    public async Task MoovOver4MiB_VideoTrackFirst_AudioBeyondTheCap_VideoReadAndAudioAssumed()
+    {
+        // Vidéo de plusieurs heures : tables d'échantillons de la piste vidéo de plusieurs Mio avant la piste audio.
+        var videoWithBigTables = H264TrackWithTables(100, 41, 1920, 1080, 6 * 1024 * 1024);
+        var file = VirtualFile.MoovAtEnd(Moov(videoWithBigTables, AacTrack(2, 48000)), mdatSize: 4_000_000_000L);
+        var result = await Mp4CodecProbe.ProbeAsync(file.Reader, CancellationToken.None);
+
+        Assert.Equal(ProbeOutcome.Ok, result.Outcome);
+        Assert.Equal(3, result.Requests);
+        Assert.True(file.BytesServed <= Mp4CodecProbe.MaxBytes);
+        Assert.Equal("h264", result.Codecs!.VideoCodec);
+        Assert.Equal("High", result.Codecs.VideoProfile);
+        Assert.True(result.Codecs.AudioAssumed);
+        Assert.Equal("aac", result.Codecs.AudioCodec);
+    }
+
+    [Fact]
+    public async Task MoovOver4MiB_BothTracksWithinTheCap_BothRead()
+    {
+        var file = VirtualFile.Faststart(Moov(H264Track(100, 41, 1920, 1080), AacTrack(2, 48000), Padding(6 * 1024 * 1024)), mdatSize: 1000);
+        var result = await Mp4CodecProbe.ProbeAsync(file.Reader, CancellationToken.None);
+        Assert.Equal(ProbeOutcome.Ok, result.Outcome);
+        Assert.False(result.Codecs!.AudioAssumed);
+        Assert.Equal("LC", result.Codecs.AudioProfile);
+        Assert.Equal(1, result.Requests); // les deux stsd tiennent dans la première lecture de 64 Kio
+    }
+
+    [Fact]
     public async Task MoovNeedingAFourthRequest_IsRefused()
     {
         // ftyp, mdat, free (100 Kio), mdat, moov : il faudrait 4 lectures.
@@ -234,6 +262,14 @@ public class Mp4CodecProbeTests
 
     private static byte[] H264Track(byte profile, byte level, int width, int height, bool constrained = false)
         => Track("vide", VisualEntry("avc1", width, height, Box("avcC", new byte[] { 1, profile, (byte)(constrained ? 0x40 : 0), level, 0xFF, 0xE1 })));
+
+    private static byte[] H264TrackWithTables(byte profile, byte level, int width, int height, int tableBytes)
+    {
+        var entry = VisualEntry("avc1", width, height, Box("avcC", new byte[] { 1, profile, 0, level, 0xFF, 0xE1 }));
+        var hdlr = FullBox("hdlr", new byte[4], Encoding.ASCII.GetBytes("vide"), new byte[12], new byte[] { 0 });
+        var stbl = Box("stbl", FullBox("stsd", BigEndian32(1), entry), FullBox("stsz", new byte[tableBytes]));
+        return Box("trak", Box("tkhd", new byte[84]), Box("mdia", Box("mdhd", new byte[24]), hdlr, Box("minf", stbl)));
+    }
 
     private static byte[] HevcTrack(byte profileIdc, byte level, int depth)
     {

@@ -170,6 +170,7 @@ public sealed class SignedUrlResolver
         }
 
         SignedStreamUrl? located;
+        _logger.LogDebug("Résolution RSS de {ClaimId}", claimId);
         try
         {
             located = await _locator.LocateAsync(verified, cancellationToken).ConfigureAwait(false);
