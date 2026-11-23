@@ -2,11 +2,14 @@
 
 Amendé le 2026-11-20 (revue sécurité)
 
+Amendé le 2026-11-22 (résultats L0)
+
 - Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (constats RS-H1, RS-M3,
-  RS-M4, RS-M5, RS-M6, RS-F1, RS-F7, RS-F9)
+  RS-M4, RS-M5, RS-M6, RS-F1, RS-F7, RS-F9), puis par les résultats du lot L0 (`docs/phase3/l0-results.md`, L0.6 et
+  L0.9) et la décision humaine du 2026-11-22 sur « Reprendre » (`docs/decisions.md`)
 - Auteur : architecte Jellyfin
 - Références : audit phase 0 (M4, M5, M6), `prototype-results.md` (lignes 2, 8, 9b-9d), `jellyfin12-study.md` §2, §3, §6,
-  revue sécurité de phase 2.
+  revue sécurité de phase 2, `docs/phase3/l0-results.md` (lot L0, 2026-11-20 et 2026-11-22).
 
 Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`). Les constats de la revue sécurité de phase 2 sont
 préfixés `RS-` (RS-H1, RS-M1 à RS-M9, RS-F1 à RS-F10) pour ne pas les confondre avec ceux de l'audit de phase 0
@@ -51,11 +54,25 @@ préfixés `RS-` (RS-H1, RS-M1 à RS-M9, RS-F1 à RS-F10) pour ne pas les confon
   - À la suppression d'un élément, ses UserData sont **détachées** (`ItemId = PlaceholderId`,
     `ItemPersistenceService.cs` L94-132), puis **rattachées** quand un élément de même clé est recréé et rafraîchi
     (`ItemPersistenceService.cs` L221-305, appelé par `MetadataService.cs` L317). Le rafraîchissement est mis en file
-    à la création d'un élément de canal (`ChannelManager.cs` L1188-1191).
+    à la création d'un élément de canal (`ChannelManager.cs` L1188-1191). **VÉRIFIÉ (L0.6, 2026-11-22)** : élément
+    purgé puis recréé sous le dossier sans parent, `PlaybackPositionTicks=30198111270` rattaché après le
+    rafraîchissement, reprise effective dans Firefox à 3 019,8 s (Q10 répondue).
   - `CleanupUserDataTask` (90 jours) n'a pas de déclencheur par défaut (`jellyfin12-study.md` §6).
 - **Nettoyage de la base** : `CleanDatabaseScheduledTask` ne supprime que les éléments dont le `ParentId` est
   renseigné **et** pointe vers un élément absent (`BaseItemRepository.TranslateQuery.cs` L970-973,
-  `CleanDatabaseScheduledTask.cs` L47-101). **Un dossier sans parent et ses enfants survivent** (déduit du code).
+  `CleanDatabaseScheduledTask.cs` L47-101). **Un dossier sans parent et ses enfants survivent.** **VÉRIFIÉ (L0.6,
+  2026-11-22)** : dossier et enfant intacts après l'analyse de la médiathèque (post-tâche
+  `CleanDatabaseScheduledTask`), « Actualiser les chaînes » et un redémarrage complet.
+- **Parent de premier niveau et requêtes utilisateur** (lu dans le code, confirmé par L0.6) :
+  - `GetTopParent()` cherche le premier ancêtre `IsTopParent` (`Channel`, `BasePluginFolder`…) (`BaseItem.cs`
+    L770-794, L2948-2956). Un élément dont la chaîne de parents ne contient pas le canal a donc `TopParentId = NULL` ;
+  - toute requête utilisateur récursive sans `ParentId` ni `ItemIds` (« Reprendre », rangées d'accueil, filtres
+    globaux) reçoit `TopParentIds = vues de l'utilisateur` (`LibraryManager.AddUserToQuery` L2097-2120) ;
+  - **un élément sous un dossier sans parent est donc exclu de ces requêtes**. VÉRIFIÉ (L0.6, 2026-11-22) : élément
+    conservé et élément de dossier de recherche absents de `/UserItems/Resume`, de
+    `/Items?Recursive=true&Filters=IsResumable` et de `/Items?Recursive=true&IncludeItemTypes=Video` ; visibles
+    seulement par leur Id (`/Items?ids=`, `/Users/{id}/Items/{id}`). Témoin : un élément de « Tendances » écrit par le
+    même chemin apparaît dans `/UserItems/Resume`.
 - **Événements disponibles** :
   - `IUserDataManager.UserDataSaved` (`IUserDataManager.cs` L20) ;
   - `ILibraryManager.ItemRemoved` (`ILibraryManager.cs` L46) ;
@@ -84,6 +101,18 @@ préfixés `RS-` (RS-H1, RS-M1 à RS-M9, RS-F1 à RS-F10) pour ne pas les confon
 - Pas de filtre de contenu mature dans la recherche, pas d'`OfficialRating` (M4).
 - Les contenus payants et réservés aux membres sont exclus, sans erreur explicite (M6, §5.2/§7.4 non satisfaits).
 
+### Constats du lot L0 (`docs/phase3/l0-results.md`, prototype jetable, Jellyfin 12.4.0 en conteneur)
+
+- **L0.6, conservation** : même Id après recréation, reprise rattachée, seconde recréation en moins de 3 h grâce au
+  suffixe de génération (`retention:2`, `gen=2`), survie au nettoyage, à l'actualisation des chaînes et au redémarrage.
+  **Infirmé sur un seul critère** : l'élément recréé n'apparaît pas dans « Reprendre » (`TopParentId = NULL`, fait
+  ci-dessus). Même constat pour tout élément d'un dossier de recherche.
+- **Décision humaine du 2026-11-22** (`docs/decisions.md`, dernière ligne) : cette limite est **acceptée et
+  documentée**, plutôt qu'un dossier « En cours » partagé qui exposerait à chaque utilisateur ce que regardent les
+  autres (option A de L0.6 écartée). Les options C (playlist par utilisateur) et D (dossier enfant du canal, qui
+  revient à A) ne sont pas retenues ; C n'a pas été prototypée.
+- **L0.9, premier appel de recherche presque vide** : deux causes mesurées (voir §8).
+
 ## Décision
 
 ### 1. Identité
@@ -107,6 +136,8 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 
 #### 1 a. Clé d'identité (`DataPath/odysee/keys/identity.key`)
 
+- `DataPath` désigne toujours `IApplicationPaths.DataPath`, résolu à l'exécution : il vaut `/config/data/data` dans
+  l'image LinuxServer, et non `/config/data` (VÉRIFIÉ, L0.8, 2026-11-22 ; voir ADR-004, Contexte).
 - 32 octets aléatoires (`RandomNumberGenerator`), créés au premier démarrage seulement.
 - Dossiers `DataPath/odysee` et `keys/` créés en **0700** avant tout fichier, fichier en **0600** dès la création
   (`UnixCreateMode`, fichier temporaire compris), écriture atomique (temporaire dans le même dossier, vidage, puis
@@ -177,7 +208,8 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 2. **Dossier `retention`** : `Folder` **sans parent**, `ChannelId` = canal Odysee, `ExternalId = "retention:<n>"`
    (génération, voir §3 bis), nom neutre. Il est créé par `ILibraryManager.CreateItem(folder, null)`, comme le dossier de recherche du prototype, qui
    s'est montré visible et lisible en conteneur (ligne 8). Il est invisible dans la navigation, et protégé de
-   `CleanDatabaseScheduledTask` (pas de parent, donc jamais « parent mort »).
+   `CleanDatabaseScheduledTask` (pas de parent, donc jamais « parent mort »). VÉRIFIÉ (L0.6, 2026-11-22) : enfant
+   recréé avec `ParentId` = dossier `retention`, dossier et enfant intacts après nettoyage et redémarrage.
 3. **Contenu du dossier** (`GetChannelItems(FolderId = "retention")`) : les claims du registre **qui ne sont pas en
    base, ou qui sont déjà enfants de `retention`**. Ils sont hydratés par `claim_search` avec `claim_ids`, par lots de
    50, sans appel de flux. Cette règle ne « vole » jamais un élément encore présent dans « Tendances » ou dans une
@@ -190,7 +222,9 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
      registre ne contient que des `claim_id`, l'`ExternalId` est recalculé) ; ses UserData sont rattachées au
      rafraîchissement (fait cité plus haut). Si la clé d'identité est absente ou incohérente (§1 a), la conservation
      est suspendue avec le canal.
-   - Pendant quelques secondes, l'élément est absent de « Reprendre ».
+   - **L'élément recréé n'apparaît plus dans « Reprendre »** (ni dans les autres requêtes utilisateur récursives),
+     de façon durable et non plus « pendant quelques secondes » : son `TopParentId` est nul (Contexte, L0.6). Limite
+     acceptée par l'humain le 2026-11-22 (point 6).
    - **Jamais d'appel réentrant** depuis `GetChannelItems` (verrou global, L54/L833).
    - Une tâche quotidienne repasse aussi le dossier, pour rattraper un événement manqué, par exemple au redémarrage.
 5. **Élagage du registre** (tâche quotidienne). Un claim est conservé si au moins un utilisateur
@@ -201,21 +235,29 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 
    Plafond : 2 000 claims, les plus anciens étant retirés en premier. Un claim retiré du registre est purgé du dossier
    au listage suivant. Ses UserData restent détachées, puis rattachées si l'élément réapparaît un jour.
-6. **Point d'accès pour l'utilisateur** : la rangée native **« Reprendre »** (par utilisateur, sur tous les clients,
-   `prototype-results.md` ligne 9b), plus les filtres natifs « Favoris » et « Vus » des clients qui les proposent.
-   **Il n'y a pas de dossier « En cours » navigable dans le canal.** Ce dossier serait commun à tous les utilisateurs :
-   - Bob y verrait ce qu'Alice regarde (fuite) ;
-   - une version par utilisateur serait purgée par les autres (§2).
-
-   La visibilité, dans « Reprendre », d'un élément dont le parent est le dossier sans parent est **NON VÉRIFIÉE**
-   (lot L0, test V2).
+6. **Point d'accès pour l'utilisateur : limitation acceptée (L0.6, décision humaine du 2026-11-22).**
+   - **Ce que la conservation garantit** : le même Id, la progression (`PlaybackPositionTicks`) et la reprise. Quand
+     l'utilisateur rouvre la vidéo, par la recherche globale ou par tout chemin qui la désigne par son Id, la lecture
+     repart de la position enregistrée par Jellyfin. VÉRIFIÉ (L0.6, 2026-11-22).
+   - **Ce qu'elle ne garantit pas** : un élément conservé (sorti de « Tendances » ou de « Récents ») ou trouvé par la
+     recherche **n'apparaît pas dans la rangée « Reprendre »**. VÉRIFIÉ (L0.6, 2026-11-22), cause dans le Contexte.
+     Un élément encore présent dans « Tendances » ou « Récents » y apparaît normalement (`prototype-results.md`
+     ligne 9b, témoin de L0.6).
+   - Les filtres globaux « Favoris » et « Vus » reposent sur le même type de requête récursive : ces éléments en sont
+     **très probablement exclus aussi** (déduit du même filtre `TopParentIds` ; absence observée dans
+     `Filters=IsResumable` et `IncludeItemTypes=Video`, filtres « Favoris » et « Vus » eux-mêmes **NON VÉRIFIÉS**).
+     Ils ne sont donc pas présentés comme points d'accès.
+   - **Il n'y a pas de dossier « En cours » navigable dans le canal.** Ce dossier serait commun à tous les
+     utilisateurs : Bob y verrait ce qu'Alice regarde (fuite, raison du choix humain) ; une version par utilisateur
+     serait purgée par les autres (§2).
+   - La limite figure dans la documentation utilisateur et dans la matrice des exigences (README §4).
 
 ### 3 bis. Dossiers rafraîchis à la demande : suffixe de génération (contre le cache de 3 h)
 
 - **Problème** : un rafraîchissement à la demande (conservation, recherche relancée, listes par utilisateur) arrivé
   moins de 3 h après le précédent tombe sur un fichier de cache frais. Il ne recrée rien (fait cité dans le Contexte).
   Sans correction :
-  - un élément supprimé une seconde fois ne réapparaîtrait pas dans « Reprendre » ;
+  - un élément conservé supprimé une seconde fois ne serait pas recréé (sa reprise resterait détachée) ;
   - une recherche purgée puis relancée dans les 3 h serait vide.
 - **Décision** : l'`ExternalId` de ces dossiers porte un **suffixe de génération**, et le canal analyse les préfixes
   (`retention:`, `search:`, `u:`) en ignorant le suffixe.
@@ -229,6 +271,9 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
   « Tendances », d'où des purges et des recréations en série.
 - Les anciens fichiers de cache, petits, sont supprimés par `DeleteCacheFileTask` au bout de 30 jours
   (`DeleteCacheFileTask.cs` L83-87).
+- **VÉRIFIÉ (L0.6, 2026-11-22)** pour la conservation : seconde suppression 4 min après la première, recréation par
+  `retention:2` (`gen=2`), même Id. Le contrôle inverse (sans suffixe, recréation bloquée par le cache de 3 h) n'a pas
+  été rejoué : il reste **déduit du code** (Contexte).
 
 > Le §5.4 interdit de créer un système de favoris indépendant. Le favori Jellyfin est un mécanisme natif du serveur :
 > il n'est pas créé par le plugin, qui s'en sert seulement pour empêcher l'élément de disparaître. Il n'est jamais
@@ -354,6 +399,7 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 | Quota | Au plus 20 éléments par dossier ; **10 dossiers par utilisateur, 50 au total** ; éviction du moins récemment utilisé. Ces valeurs sont provisoires et **à mesurer** (RS-F9, lot L12) : nombre de dossiers réellement créés par une session de recherche Web et Android TV, coût en base |
 | Quota de nouveaux termes (RS-H1) | Au plus **6 nouveaux termes par utilisateur et par 10 min** (un terme déjà en cache 5 min ne compte pas) et 20 pour l'anonyme pris globalement ; au-delà, le fournisseur ne renvoie que les résultats déjà en base, sans appel Odysee, et compte un refus par empreinte d'utilisateur (ADR-006 §3). Empêche un compte d'épuiser le budget API du foyer par des recherches en rafale |
 | Purge | Tâche de fond toutes les 15 min : suppression (`ILibraryManager.DeleteItem`, API officielle) des dossiers non utilisés depuis plus de 1 h, ce qui purge aussi leurs enfants restés sous ce parent. Les claims du registre de conservation sont recréés sous `retention` par le mécanisme du §3 |
+| « Reprendre » (L0.6) | **Limitation acceptée** (décision humaine du 2026-11-22) : un élément matérialisé par la recherche a `TopParentId = NULL` et n'apparaît pas dans « Reprendre », même après une lecture partielle. Sa progression et sa reprise sont conservées (rouvrir la vidéo depuis la recherche reprend à la bonne position). VÉRIFIÉ (L0.6, 2026-11-22, élément `cf1b…` d'un dossier de recherche, reprise posée par `POST /UserItems/{id}/UserData`) |
 | Miniatures | Supprimées avec l'élément (dossier de métadonnées, `LibraryManager.cs` L557-579) |
 | Concurrence | Une seule matérialisation en cours par (utilisateur, terme), partagée par les ~7 requêtes du Web et les ~15 d'Android TV (`jellyfin12-study.md` §3.4). Les réponses Odysee (lighthouse + `claim_search`) sont en cache 5 min **par terme**, communes à tous les utilisateurs, pour ne pas multiplier les appels |
 | `CanSearch` | Repris du prototype : terme de 3 caractères ou plus, `Video` demandé ou aucun type, `MediaTypes` vide ou `Video`, `ParentId` vide ou égal au canal |
@@ -361,22 +407,40 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 | Score | ≤ 40, pour ne pas écraser les correspondances locales (SQL : 100/80/75/50) |
 | Recherche par URL ou par Id | Si le terme est une URL `odysee.com/...`, une URL `lbry://...` ou un `claim_id` de 40 caractères hexadécimaux, `resolve` ou `claim_search claim_ids` remplace lighthouse (§5.3 : « identifiants, URL ») |
 
-### 8. Premier appel de recherche presque vide : attente bornée
+### 8. Premier appel de recherche presque vide : attente bornée couvrant le rafraîchissement de création
 
-- **Cause probable** (déduite du code, à confirmer au lot L0 avec des horodatages en Debug) :
-  - le fournisseur attend la matérialisation avec le jeton d'annulation de la requête HTTP (`ItemsController.cs` L370) ;
-  - si le client abandonne (frappe suivante, délai), l'attente est annulée et le fournisseur renvoie une liste vide,
-    car `SearchManager` intercepte l'exception (`SearchManager.cs` L319-323, `catch (Exception)` qui inclut
-    `OperationCanceledException`, avec un Warning contenant le terme, L321) ;
-  - la matérialisation continue en arrière-plan et profite à l'appel suivant.
+- **Causes : VÉRIFIÉ (L0.9, 2026-11-22)**, deux causes mesurées avec des horodatages (`l0-results.md` L0.9) :
+  1. **Abandon du client.** Le fournisseur attend la matérialisation avec le jeton d'annulation de la requête HTTP
+     (`ItemsController.cs` L370). Avec `curl --max-time 0.5`, l'attente est interrompue après 492 ms par une
+     `OperationCanceledException`, que `SearchManager` avale (`SearchManager.cs` L319-323) : Warning
+     `Search provider "Odysee" failed for term "…"` et liste vide. La matérialisation continue (fin à 1 434 ms) et
+     profite à l'appel suivant (20 Id en 3 ms).
+  2. **Éléments créés mais pas encore rafraîchis.** Sans abandon, le fournisseur renvoie **20 Id** dès le premier appel
+     (1,4 à 2,1 s), mais la requête utilisateur `/Items?ids=…` de la recherche n'en montre que **1 à 3**. Les autres
+     apparaissent au rythme du rafraîchissement de création (5, 7, 9, 18 puis 20 éléments en 6 à 20 s). Ils sont
+     pourtant en base et visibles par `ParentId` ou par `/Users/{id}/Items/{id}`. Le prédicat exact qui les masque
+     n'a pas été identifié : **NON VÉRIFIÉ**.
 - **Décision** :
   1. Le fournisseur attend la matérialisation partagée **au plus 6 s** (réglage technique de 2 à 10 s). Il ignore
      l'annulation de la requête pour ne pas perdre le travail, mais pas pour rendre la main : à l'annulation, il
      **rend la liste partielle sans lever** (RS-M4), pour que le terme n'apparaisse pas dans le Warning de l'hôte.
-  2. À l'échéance, il renvoie les Id **déjà disponibles** : résultats déjà en base, et éléments créés au fil de l'eau,
-     grâce à une matérialisation incrémentale qui publie les Id au fur et à mesure.
-  3. La matérialisation se termine en arrière-plan et met son résultat en cache 5 min.
-  4. Compteurs « recherche servie partiellement » et « durée de matérialisation » (ADR-006).
+     Le Warning `Search provider "Odysee" failed` observé en L0.9 vient de ce que le prototype laissait remonter
+     l'exception d'annulation : c'est **exactement le comportement interdit par RS-M4** (V13), et non un comportement
+     normal à tolérer.
+  2. **L'attente bornée couvre aussi le rafraîchissement de création des éléments renvoyés** (L0.9, seconde cause) :
+     un élément n'est rendu « disponible » qu'une fois rafraîchi (images comprises), sinon la requête de recherche ne
+     le montre pas. Mécanisme à valider au lot L5 : rafraîchir soi-même les éléments créés avant de rendre la main
+     (par l'API officielle du gestionnaire de fournisseurs), ou au minimum les mettre en file en priorité haute.
+     Sans cela, le premier appel restera presque vide même dans les 6 s.
+  3. À l'échéance, il renvoie les Id **déjà disponibles** : résultats déjà en base, et éléments créés **et
+     rafraîchis** au fil de l'eau, grâce à une matérialisation incrémentale qui publie les Id au fur et à mesure.
+  4. **L'entrée « en vol » (matérialisation partagée par utilisateur et terme) n'est jamais retirée tant que la
+     matérialisation continue**, en particulier pas dans un `finally` du fournisseur qui rend la main ou qui est
+     annulé. Défaut du prototype observé en L0.9 : l'entrée était retirée à l'abandon du client alors que la
+     matérialisation se poursuivait, si bien qu'un appel suivant pouvait relancer une seconde matérialisation. Elle
+     est retirée par la matérialisation elle-même, à sa fin (succès, échec ou délai Odysee).
+  5. La matérialisation se termine en arrière-plan et met son résultat en cache 5 min.
+  6. Compteurs « recherche servie partiellement » et « durée de matérialisation » (ADR-006).
 - Le délai de 6 s reste sous l'attente observée sur le Web (résultats en 2 à 3 s au troisième appel, ligne 8). La
   matérialisation de 20 éléments est bornée par les délais Odysee (15 s) et par le disjoncteur (ADR-001 §5).
 
@@ -385,7 +449,9 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 | Alternative | Raison du rejet |
 |---|---|
 | Dossier « En cours » navigable par utilisateur dans le canal | Purgé par les listages des autres (§2) |
-| Dossier « En cours » navigable commun | Fuite entre utilisateurs (ce que regarde chacun) |
+| Dossier « En cours » navigable commun (option A de L0.6) | Fuite entre utilisateurs (ce que regarde chacun). Seule option qui aurait rendu les éléments conservés visibles dans « Reprendre » ; **écartée par l'humain le 2026-11-22** au profit de la limitation documentée (§3 point 6) |
+| Playlist Jellyfin « Odysee — En cours » par utilisateur (option C de L0.6) | Contournement du filtre `TopParentIds` déduit, **NON VÉRIFIÉ**, non prototypé ; non retenue par la décision du 2026-11-22. Pourrait être réexaminée avec le prototype L5-0 (playlists par utilisateur, §4) |
+| Matérialiser conservation et recherche sous un dossier enfant du canal (option D de L0.6) | Ce dossier doit être renvoyé par la racine, sinon `deadIds` le purge avec ses enfants : revient à l'option A (fuite) |
 | Remettre les éléments vus dans « Tendances » pour éviter leur purge | Pollue une liste publique ; reste purgé quand ils n'y figurent plus |
 | Réparer depuis `GetChannelItems` (appel réentrant) | Blocage sur le verrou global `ChannelManager` L54/L833 |
 | Écrire dans les UserData ou dans la base | Interdit (§8 MASTERPROMPT) et inutile : le rattachement natif suffit |
@@ -395,8 +461,10 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 
 ## Conséquences
 
-- La reprise survit aux sorties de « Tendances » et à la purge des recherches, avec une absence de quelques secondes
-  dans « Reprendre » pendant la recréation. Le registre est une donnée du plugin, sans Id utilisateur.
+- La reprise (position et Id) survit aux sorties de « Tendances » et à la purge des recherches (VÉRIFIÉ, L0.6).
+  **Limitation acceptée** (décision humaine du 2026-11-22) : les éléments conservés et les résultats de recherche
+  n'apparaissent pas dans la rangée « Reprendre » ; l'utilisateur les retrouve par la recherche, et la lecture reprend
+  à la bonne position. Le registre est une donnée du plugin, sans Id utilisateur.
 - Le registre, la clé de recherche et la **clé d'identité** sont des fichiers sous `DataPath/odysee/`, à documenter
   pour la sauvegarde et la désinstallation. La sauvegarde native de Jellyfin ne les copie pas (`BackupService.cs`
   L407-456) : **perdre la clé d'identité orpheline toutes les reprises Odysee**. Le plugin le détecte et désactive le
@@ -416,12 +484,12 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 | V1 bis | Clé d'identité : créée en 0600 sous des dossiers 0700 ; absente avec des éléments Odysee en base, tronquée, ou incohérente avec l'échantillon → canal désactivé, alerte, **aucune** nouvelle clé écrite ; premier démarrage → clé + valeur de contrôle ; base du prototype (éléments à `ExternalId` de 40 hexadécimaux seulement, aucune clé) → premier démarrage normal, anciens éléments purgés au listage suivant | Unitaire + conteneur | expert sécurité |
 | V1 ter | Rappel dynamique avec un `ExternalId` forgé (claim valide mais HMAC faux) → liste vide, zéro appel réseau | Unitaire | expert sécurité |
 | V1 quater | Anonyme : `/Videos/{id}/stream` sur un élément Odysee existant et sur un Id inconnu → réponses identiques (statut, `Content-Type`, corps) ; même chose pour chaque action refusée par le plugin | Conteneur | expert sécurité |
-| V2 | Élément regardé à 30 %, sorti de « Tendances » (listage forcé sans lui) : supprimé, puis recréé sous `retention` en moins de 60 s, même Id, `PlaybackPositionTicks` conservé, présent dans `/UserItems/Resume`. **Recommencer moins de 3 h après** (seconde recréation, suffixe de génération) | Conteneur (script) | orchestrateur |
-| V2 bis | Recherche purgée puis relancée moins de 3 h après : résultats non vides | Conteneur | orchestrateur |
-| V3 | Dossier sans parent et enfants intacts après `CleanDatabaseScheduledTask`, « Actualiser les chaînes » et un redémarrage | Conteneur | expert Docker |
+| V2 | Élément regardé à 30 %, sorti de « Tendances » (listage forcé sans lui) : supprimé, puis recréé sous `retention` en moins de 60 s, même Id, `PlaybackPositionTicks` conservé, lecture rouverte à la bonne position ; **absent** de `/UserItems/Resume` (limitation acceptée, §3 point 6 : le test échoue si ce comportement change sans que la documentation soit revue). **Recommencer moins de 3 h après** (seconde recréation, suffixe de génération). VÉRIFIÉ (L0.6, 2026-11-22) sur prototype : même Id, `PlaybackPositionTicks=30198111270` rattaché, reprise Firefox à 3 019,8 s, absence de `/UserItems/Resume`, `retention:2` 4 min après la première recréation ; à rejouer sur le code du lot L4 | Conteneur (script) | orchestrateur |
+| V2 bis | Recherche purgée puis relancée moins de 3 h après : résultats non vides. Non joué en L0 | Conteneur | orchestrateur |
+| V3 | Dossier sans parent et enfants intacts après `CleanDatabaseScheduledTask`, « Actualiser les chaînes » et un redémarrage. VÉRIFIÉ (L0.6, 2026-11-22) sur prototype : intacts, registre rechargé au redémarrage ; à rejouer sur le code du lot L4 | Conteneur | expert Docker |
 | V4 | Recherche : aucun terme dans la base (`grep` de la base SQLite et de `CachePath/channels`) ; l'Id de dossier ne se calcule pas sans la clé | Conteneur + unitaire | expert sécurité |
 | V5 | Quota et purge : 11ᵉ recherche d'un utilisateur, éviction ; dossier inactif depuis 1 h supprimé ; élément en cours de reprise recréé sous `retention` | Unitaire + conteneur | backend |
-| V6 | Premier appel : résultats Odysee au premier `/Items?searchTerm=` si la matérialisation tient en 6 s ; mesure de la cause (journal Debug horodaté) | Conteneur | orchestrateur |
+| V6 | Premier appel : résultats Odysee **visibles** (rafraîchis) au premier `/Items?searchTerm=` si la matérialisation et le rafraîchissement tiennent en 6 s ; client qui abandonne à 0,5 s → aucun Warning de l'hôte, l'appel suivant réutilise la matérialisation en vol (une seule série d'appels Odysee). Cause mesurée : VÉRIFIÉ (L0.9, 2026-11-22), deux causes (abandon du client, éléments non rafraîchis) | Conteneur | orchestrateur |
 | V7 | Pas de bascule de parent : un claim présent dans « Tendances » et dans une recherche reste dans « Tendances » | Conteneur | orchestrateur |
 | V8 | Contenu mature : fixture de claim taggé `NSFW` avec U+200B, refusé ; `OfficialRating` présent ; un utilisateur limité à `PG` ne voit ni le canal ni les éléments de recherche | Unitaire + conteneur | expert sécurité |
 | V9 | Claim payant (fixture réelle anonymisée) dans une recherche : titre `[Payant]`, `PlaybackInfo` → `NotAllowed`, **zéro** requête RSS ni `get` (gestionnaire HTTP espion) | Intégration | expert sécurité |
@@ -432,3 +500,4 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 | V14 | RS-M5 : recherche par un administrateur avec `userId=<Bob>`, par une clé API, en anonyme → traitée en anonyme, aucun dossier ni quota de Bob touché | Intégration + conteneur | expert sécurité |
 | V15 | RS-H1 : 7ᵉ nouveau terme d'un utilisateur en 10 min → pas d'appel Odysee, refus compté ; les autres utilisateurs ne sont pas affectés | Unitaire (`FakeTimeProvider`) | backend |
 | V16 | RS-M6 : déconnexion d'un utilisateur → playlists, dossiers `u:`, dossiers de recherche et entrées de cache de cet utilisateur supprimés, ceux des autres intacts | Conteneur | expert tests |
+| V17 | §8 (L0.9) : jeton annulé pendant la matérialisation → l'entrée « en vol » reste présente jusqu'à la fin de la matérialisation ; un second appel concurrent attend la même matérialisation (un seul `claim_search`) ; un élément créé n'est publié qu'après son rafraîchissement | Unitaire (`FakeTimeProvider`) + conteneur | backend |

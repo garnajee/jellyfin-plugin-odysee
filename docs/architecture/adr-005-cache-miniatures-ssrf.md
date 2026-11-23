@@ -2,8 +2,11 @@
 
 Amendé le 2026-11-20 (revue sécurité)
 
+Amendé le 2026-11-22 (résultats L0)
+
 - Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (RS-M3, RS-M8, RS-F1, RS-F2,
-  RS-F3 ; préfixe `RS-` pour la distinguer de l'audit de phase 0)
+  RS-F3 ; préfixe `RS-` pour la distinguer de l'audit de phase 0), puis par le résultat L0.5 du lot L0
+  (`docs/phase3/l0-results.md`)
 - Auteur : architecte Jellyfin
 - Références : audit phase 0 **E1** (bloquant hors environnement de test), F11 ; MASTERPROMPT §9, §11 ;
   `api-inventory.md` §1 n° 24.
@@ -42,8 +45,13 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
    - `EnableMediaSourceDisplay` est faux seulement si le canal implémente `IDisableMediaSourceDisplay`
      (`ChannelManager.cs` L100, `BaseItem.cs` L491-497).
    - Le fournisseur dynamique doit donc s'accompagner de `IDisableMediaSourceDisplay` sur le canal.
+   - **VÉRIFIÉ (L0.5, 2026-11-20)** sur prototype : avec `IDisableMediaSourceDisplay`, le fournisseur dynamique est
+     appelé pour chacun des 20 éléments neufs pendant le rafraîchissement de création ; après 25 s, 20 éléments sur 20
+     ont `ImageTags.Primary` ; `EnableMediaSourceDisplay=false` dans les DTO.
 6. **Chemins** : `IApplicationPaths.CachePath` (L74) et `DataPath` (L32) sont résolus à l'exécution. Ils ne doivent
-   jamais être supposés (§9.2 : l'image LinuxServer place les chemins selon sa configuration).
+   jamais être supposés (§9.2 : l'image LinuxServer place les chemins selon sa configuration). Exemple VÉRIFIÉ
+   (L0.8, 2026-11-22) : `DataPath` vaut `/config/data/data` dans l'image LinuxServer, et non `/config/data`
+   (ADR-004, Contexte).
 
 ### Conséquence pour l'exigence « miniatures 15 min »
 
@@ -60,7 +68,8 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
   par un éditeur Odysee. **E1 est corrigé à la source.**
 - La règle vaut pour **tous** les champs produits, pas seulement `ImageUrl` : `People[].ImageUrl` passerait aussi par
   `ConvertImageToLocal` (ADR-002 §6 bis, RS-F1).
-- **Voie principale** : `OdyseeImageProvider : IDynamicImageProvider`.
+- **Voie principale** : `OdyseeImageProvider : IDynamicImageProvider`. **Confirmée : VÉRIFIÉ (L0.5, 2026-11-20)** sur
+  prototype (fournisseur appelé, image affichée, aucun fournisseur tiers, aucun ffprobe).
   - `Supports(item)` : élément du canal Odysee (`ChannelId`) dont `ProviderIds["Odysee"]` est un `claim_id` valide et
     dont l'`ExternalId` vaut le HMAC de ce claim sous la clé d'identité (ADR-002 §1 b, RS-M3).
   - `GetSupportedImages` : `Primary`.
@@ -70,11 +79,17 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
   - Le canal implémente `IDisableMediaSourceDisplay`, pour activer les fournisseurs (fait 5). Effet de bord :
     `EnableMediaSourceDisplay=false` dans les DTO, si bien que le Web masque le bloc d'informations techniques de la
     source. C'est acceptable.
-  - Effet de bord possible, **NON VÉRIFIÉ** : les fournisseurs de *métadonnées* distants (L37) deviennent eux aussi
-    actifs pour ces éléments `Video`. À vérifier au lot L0 (aucun appel TMDb ou autre attendu pour un `Video`
-    générique).
-- **Voie de repli**, si le lot L0 montre que le rafraîchissement n'appelle pas le fournisseur : `ImageUrl` pointe vers
-  un point du plugin, `http://<adresse loopback>/Odysee/Image/{claimId}` (adresse calculée comme dans ADR-003 §4).
+  - Effet de bord possible : les fournisseurs de *métadonnées* distants (L37) deviennent eux aussi actifs pour ces
+    éléments `Video`. **Sans effet observé : VÉRIFIÉ (L0.5, 2026-11-20)**. Fournisseurs exécutés pour 20 éléments
+    neufs : `TrickplayProvider`, `ProbeProvider` et le fournisseur du plugin seulement ; aucune ligne de journal de
+    TMDb, OMDb, MusicBrainz ni AudioDB, alors que ces plugins sont actifs ; aucun fichier `FFmpeg.*.log` ni processus
+    `ffprobe` (ADR-003 §2).
+  - Jellyfin garde sa copie permanente sous `…/metadata/channels/<canal>/<élément>/poster.jpg` et la sert en
+    `image/jpeg` (`GET /Items/{id}/Images/Primary` → 200, L0.5).
+- **Voie de repli (abandonnée, L0.5)** : elle n'était prévue que si le rafraîchissement n'appelait pas le
+  fournisseur, ce que L0.5 a infirmé. Le point d'image loopback **n'est pas implémenté**. Description conservée pour
+  mémoire : `ImageUrl` pointait vers un point du plugin, `http://<adresse loopback>/Odysee/Image/{claimId}` (adresse
+  calculée comme dans ADR-003 §4).
   - Jellyfin y fait son GET, et le point applique le récupérateur sûr.
   - Protections du point :
     - connexion locale et absence d'en-têtes de transfert (mêmes règles que ADR-003 §3b, sans marqueur, car
@@ -86,7 +101,11 @@ donc s'appliquer qu'au **cache du plugin**. La copie de Jellyfin est **bornée p
     récupérateur sûr.
 - **Taille** : la miniature est demandée **redimensionnée** au redimensionneur d'Odysee,
   `https://thumbnails.odycdn.com/optimize/s:<L>:<H>/quality:85/plain/<url>` (`api-inventory.md` n° 24 : observé dans le
-  frontend, **NON VÉRIFIÉ en réel**, à tester au lot L4).
+  frontend). **VÉRIFIÉ en réel (L0.5, 2026-11-20)** : `s:390:220/quality:85` → 200 `image/webp`, 6 à 54 Kio, pour des
+  miniatures hébergées sur `thumbs.odycdn.com` et `thumbnails.lbry.com` ; le fournisseur du prototype ne passait que
+  par lui (aucune URL d'éditeur appelée par le serveur). Réponse partielle à Q6 : l'hôte de redirection éventuel et
+  le comportement sur une URL hostile (adresse privée, hôte inexistant) ne sont **pas testés** ; le récupérateur sûr
+  (§2) s'applique donc aussi aux réponses du redimensionneur.
   - Effets : moins d'octets dans les copies permanentes de Jellyfin ; le NAS ne parle qu'à un hôte Odysee connu ; c'est
     Odysee qui va chercher l'URL arbitraire.
   - **Pas de repli direct par défaut (RS-F2)** : en cas d'échec du redimensionneur, pas d'image (l'élément reste sans
@@ -155,8 +174,9 @@ Le prototype ne vérifiait que `https` (`ClaimMapper.IsHttpsUrl`). Il est rempla
   - 2 dossiers × 20 éléments ;
   - au plus 2 000 éléments conservés ;
   - au plus 50 dossiers de recherche × 20 éléments.
-- Avec des miniatures redimensionnées à 390 × 220 (environ 30 Kio, estimation **NON VÉRIFIÉE**), le pire cas est
-  d'environ 90 Mo **hors** du budget du plugin. Ce chiffre est exposé dans les statistiques (nombre d'éléments Odysee
+- Avec des miniatures redimensionnées à 390 × 220 (6 à 54 Kio en WebP à la sortie du redimensionneur, L0.5 ; taille de
+  la copie JPEG de Jellyfin non mesurée, estimation d'environ 30 Kio **NON VÉRIFIÉE**), le pire cas est d'environ
+  90 Mo **hors** du budget du plugin. Ce chiffre est exposé dans les statistiques (nombre d'éléments Odysee
   en base) et dans la documentation.
 
 ## Alternatives écartées
@@ -191,8 +211,8 @@ Le prototype ne vérifiait que `https` (`ClaimMapper.IsHttpsUrl`). Il est rempla
 | V2 quater | RS-F2 : redimensionneur en échec → pas d'image et **aucune** requête vers l'hôte d'origine (option désactivée) | Unitaire | backend |
 | V3 | **E1 de bout en bout** : claim fictif dont la miniature pointe vers un serveur piège du réseau Docker → **aucune** requête reçue par le piège | Conteneur | expert sécurité, orchestrateur |
 | V4 | `ImageUrl` toujours vide dans les `ChannelItemInfo` produits | Unitaire | backend |
-| V5 | Fournisseur dynamique appelé pour un élément de canal avec `IDisableMediaSourceDisplay` ; image affichée ; aucun fournisseur de métadonnées tiers sollicité | Conteneur (L0) | orchestrateur |
+| V5 | Fournisseur dynamique appelé pour un élément de canal avec `IDisableMediaSourceDisplay` ; image affichée ; aucun fournisseur de métadonnées tiers sollicité. VÉRIFIÉ (L0.5, 2026-11-20) sur prototype : 20/20 images, aucun fournisseur tiers, aucun ffprobe ; à rejouer sur le code du lot L6 | Conteneur (L0) | orchestrateur |
 | V6 | Cache disque : écriture atomique (arrêt brutal au milieu de l'écriture → aucun fichier final corrompu), `*.tmp` nettoyés, plafond jamais dépassé sous 8 écritures parallèles, LRU correct, expiration à 15 min (`FakeTimeProvider`) | Unitaire + intégration (système de fichiers temporaire) | expert cache |
 | V7 | Configuration à 600 Mo → refusée ou ramenée à 500 | Unitaire | backend |
 | V8 | Aucun fichier du cache ne contient `rss_sig`, `hash77` ou un jeton (grep) | Conteneur | expert sécurité |
-| V9 | Redimensionneur Odysee : réponse réelle, type, taille | Test réel ponctuel | expert Odysee |
+| V9 | Redimensionneur Odysee : réponse réelle, type, taille ; hôte de redirection ; URL hostile. **Partiel (L0.5, 2026-11-20)** : 200 `image/webp`, 6 à 54 Kio ; redirection et URL hostile non testées | Test réel ponctuel | expert Odysee |

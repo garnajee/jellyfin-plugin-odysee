@@ -5,12 +5,16 @@
 - Amendé le 2026-11-20 (revue sécurité) : constats de la revue sécurité de phase 2 intégrés dans les ADR-001 à
   ADR-006 et ADR-008 (§4 bis ci-dessous). Ils portent le préfixe `RS-` pour ne pas être confondus avec les réserves de
   l'audit de phase 0 (E1, M1 à M6, F1 à F11).
+- Amendé le 2026-11-22 (résultats L0) : résultats du lot L0 (`docs/phase3/l0-results.md`) et décision humaine du
+  2026-11-22 sur « Reprendre » (`docs/decisions.md`) intégrés dans les ADR-001 à ADR-005 et ADR-008 (§4 ter
+  ci-dessous).
 - Cible : **Jellyfin 12.4** (`jellyfin/jellyfin@83d0d0e`), `net10.0`, `targetAbi 12.4.0.0`, plugin serveur seul.
 - Entrées :
   - [`MASTERPROMPT.md`](../../MASTERPROMPT.md) ;
   - [`docs/phase0/`](../phase0/) (faisabilité, prototype, audit) ;
   - [`docs/odysee/api-inventory.md`](../odysee/api-inventory.md) ;
-  - le test Chromium de l'orchestrateur du 2026-11-20 (redirection et saut).
+  - le test Chromium de l'orchestrateur du 2026-11-20 (redirection et saut) ;
+  - [`docs/phase3/l0-results.md`](../phase3/l0-results.md) (prototypes de levée de risques du lot L0).
 - Format des ADR : Contexte / Décision / Alternatives écartées / Conséquences / Vérification.
 - Toute affirmation sur Jellyfin cite un fichier et une ligne (v12.4), sinon elle porte la mention « NON VÉRIFIÉ ».
 
@@ -151,7 +155,7 @@ Légende :
 |---|---|---|---|---|
 | Jellyfin 12 exclusivement, .NET 10 | §1.1, §2 | 001, 008 | **Livrable** | `targetAbi 12.4.0.0`, paquets 12.4.0 épinglés |
 | Odysee comme bibliothèque native | §1.2, §5.1 | 002 | **Partiel** | Canal Jellyfin (vue « Chaînes »), pas une médiathèque. Bibliothèque `.strm` écartée en phase 0 |
-| Métadonnées (titre, description, chaîne, Id, miniature, date, durée, tags, URL) | §5.1 | 002, 005 | **Livrable** | Miniatures par fournisseur dynamique (L0) |
+| Métadonnées (titre, description, chaîne, Id, miniature, date, durée, tags, URL) | §5.1 | 002, 005 | **Livrable** | Miniatures par fournisseur dynamique et redimensionneur Odysee (vérifiés, L0.5) |
 | Informations de qualité et d'accès | §5.1 | 002, 003 | **Partiel** | Résolution + codec sondé à la première lecture ; accès indiqué par le titre `[Payant]`/`[Membres]` |
 | Identifiants stables, sans doublon | §5.1, §8 | 002 | **Livrable** | Prouvé (prototype 9d) ; formule figée par un test. Depuis RS-M3, stabilité conditionnée à la conservation de `keys/identity.key` (hors sauvegarde native : à sauvegarder à part ; perte détectée, canal désactivé) |
 | Populaires, récents | §5.2 | 002 | **Livrable** | Prouvé (prototype 2) |
@@ -162,7 +166,7 @@ Légende :
 | Recherche globale (titres, tags, chaînes, Id, URL) | §1.3, §5.3 | 002 | **Livrable** dans les limites | Rangée « Vidéos » ; masquée si un autre plugin installe un `IExternalSearchProvider` qui répond ; première recherche bornée à 6 s ; quota de nouveaux termes par utilisateur (RS-H1) ; quotas de dossiers à mesurer (RS-F9) |
 | Lecture directe sans téléchargement complet | §1.4, §7.1 | 003 | **Livrable** | Relais d'octets ; sonde ≤ 4 Mio par fichier |
 | **Aucun transcodage, jamais** | §1.5, §7.1 | 003 | **Livrable** | Filtre de routes (prouvé, prototype 4) + politique utilisateur documentée + surveillance |
-| Erreur explicite si non lisible | §7.1 | 003 | **Partiel** | Codes `NoCompatibleStream`/`NotAllowed`/`RateLimitExceeded` ; texte générique côté client ; affichage sur Android/ATV à vérifier (L0) |
+| Erreur explicite si non lisible | §7.1 | 003 | **Partiel** | Codes `NoCompatibleStream`/`NotAllowed`/`RateLimitExceeded` ; textes génériques du client vérifiés sur le Web, suivis d'un second dialogue générique (L0.2) ; affichage sur Android/ATV **NON VÉRIFIÉ** (humain) |
 | Éviter le transit par le serveur si une lecture directe sécurisée est possible | §7.3 | 003 | **Impossible** (Web) | Redirection directe cassée après 10 min sur Chromium (test du 2026-11-20). Relais systématique : bande passante du NAS |
 | Range, URL signées, renouvellement | §7.3 | 003 | **Livrable** | Re-résolution à chaque requête (prototype 9) |
 | Qualité originale | §7.2 | 003 | **Livrable** | MP4 original seulement |
@@ -171,7 +175,8 @@ Légende :
 | Mode anonyme | §1.7, §6 | 004 | **Livrable** | Mode par défaut |
 | Isolation des comptes et des secrets | §6, §11 | 002, 004 | **Livrable** (conception) | Secrets par utilisateur 0600 dès la création + chiffrement lié à l'utilisateur ; identité lue dans le seul principal, clé API et `userId` d'un tiers traités en anonyme (RS-M5) ; pierre tombale et purge explicite à la déconnexion (RS-M6) |
 | Restrictions respectées, paiements protégés | §1.8, §7.4 | 003 | **Livrable** | Garde de type + tests d'espionnage HTTP + mutation |
-| Reprise et historique gérés par Jellyfin | §1.9, §8 | 002, 003 | **Livrable** | Prouvé (9b-9d) ; conservation contre la purge (L0) |
+| Reprise et historique gérés par Jellyfin | §1.9, §8 | 002, 003 | **Livrable** | Prouvé (9b-9d) ; conservation contre la purge vérifiée : même Id, position et reprise conservées (L0.6) |
+| Rangée « Reprendre » pour les éléments conservés et les résultats de recherche | §1.9, §8 | 002 §3, §7 | **Partiel** (limitation acceptée) | Ces éléments, sous un dossier sans parent (`TopParentId` nul), n'apparaissent pas dans « Reprendre » (L0.6). Limite **acceptée et documentée** par l'humain le 2026-11-22 plutôt qu'un dossier « En cours » partagé (fuite entre utilisateurs). La reprise fonctionne en rouvrant la vidéo |
 | Cache minimal ; miniatures 15 min | §1.10, §9.1 | 005 | **Partiel** | 15 min pour le cache du plugin ; Jellyfin garde sa copie tant que l'élément existe ; pas de repli direct vers l'hôte de l'éditeur par défaut (RS-F2) |
 | Cache disque ≤ 500 Mo, LRU, atomique, nettoyage | §9.2, §9.3 | 005 | **Livrable** | Plafond strict |
 | Statistiques et erreurs API pour l'administrateur | §9.4 | 006 | **Livrable** | En mémoire |
@@ -180,7 +185,7 @@ Légende :
 | Interactions (likes, commentaires, abonnements, playlists) | §5.5 | 007 | **Impossible / Partiel** | Aucune action native extensible ; écritures soumises à l'arbitrage A6 |
 | Sécurité : SSRF, redirections, requêtes forgées, débit, secrets, journaux | §11 | 001, 002, 003, 004, 005, 006 | **Livrable** (conception) | E1, M1 à M6, F1 à F11 (phase 0) et RS-H1, RS-M1 à RS-M9, RS-F1 à RS-F10 (revue de phase 2) traités ; risques résiduels documentés (confiance dans le CDN, journaux Debug de l'hôte, oracle d'images si un Id fuit) ; audit à refaire |
 | NAS DS923+ : mémoire, CPU, réseau | §12 | 001, 003, 005 | **Partiel** | Caches bornés, disjoncteur ; **bande passante** du relais ; verrou global de navigation de Jellyfin |
-| Clients prioritaires (Android, Android TV, Web) | §2 | 003 | **Partiel** (L0) | Orientation vers le relais à vérifier sur chaque client |
+| Clients prioritaires (Android, Android TV, Web) | §2 | 003 | **Partiel** | Orientation vers le relais vérifiée sur le Web, Chromium et Firefox, saut tardif compris (L0.2) ; Android et Android TV **NON VÉRIFIÉS** (humain) ; tableau de bord affichant « DirectStream » (relais d'octets, sans remux) |
 | Docker de test, builds séquentiels | §13 | 008 | **Livrable** | Verrou existant |
 | CI GitHub | §13 | 008 | **Livrable** ; CodeQL **Bloqué (humain)** | Service payant sur dépôt privé |
 | ZIP prêt à installer | §16 | 008 | **Livrable** | |
@@ -215,7 +220,7 @@ ticket à usage unique (RS-M1).
 
 | Constat | ADR | Traitement |
 |---|---|---|
-| **RS-H1** un utilisateur épuise le budget du foyer | 003 §2, §8 ; 002 §7 ; 006 §3 | Seau par utilisateur ≤ max(1, global − 1) ; réservation rendue après 30 s sans flux (sauf RSS déjà appelé) ; déplacement à la première requête de flux **conditionnel à L0.2** ; 2 relais par utilisateur + plafond global ; limite par (utilisateur, claim) ; quota de nouveaux termes ; refus par empreinte ; test à 2 utilisateurs |
+| **RS-H1** un utilisateur épuise le budget du foyer | 003 §2, §8 ; 002 §7 ; 006 §3 | Seau par utilisateur ≤ max(1, global − 1) ; réservation rendue après 30 s sans flux (sauf RSS déjà appelé) ; déplacement à la première requête de flux **conditionnel à Android et Android TV** (le Web n'appelle pas `PlaybackInfo` sur la page de détail, L0.2) ; 2 relais par utilisateur + plafond global ; limite par (utilisateur, claim) ; quota de nouveaux termes ; refus par empreinte ; test à 2 utilisateurs |
 | **RS-M1** permis ambiant, ffmpeg reçoit le marqueur | 003 §3a-3b | Ticket côté serveur à usage unique (10 s) déposé par `StreamGuardFilter`, consommé par le point loopback ; refus par défaut |
 | **RS-M2** fuite de `Path`/marqueur, `ApiKey` dans le cache partagé | 003 §1 | Effacement de `Path`, `RequiredHttpHeaders`, `TranscodingUrl` sur toute source Odysee de toute réponse (GET, POST, erreurs), sur une copie ; `ApiKey` seulement sur la copie |
 | **RS-M3** Id calculable, oracle anonyme | 002 §1, §1 a-c ; 003 §3a ; 005 §1 ; 006 | `ExternalId` = HMAC du claim (clé de 32 octets, jamais régénérée silencieusement) ; claim retrouvé par `ProviderIds` + vérification HMAC ; refus anonymes = 404 d'un Id inconnu |
@@ -228,8 +233,8 @@ ticket à usage unique (RS-M1).
 | **RS-F1** URL d'éditeur dans `People`, sonde de l'hôte | 002 §6 bis ; 005 §1 | Aucune URL d'éditeur dans aucun champ (test par réflexion) ; jamais `ISupportsMediaProbe` ; `ContentType = Clip` |
 | **RS-F2** vie privée du repli direct des miniatures | 005 §1 ; 006 §1 | Désactivé par défaut, option administrateur |
 | **RS-F3** plages IP | 005 §2 | IPv6 en liste blanche `2000::/3` moins les plages spéciales ; plages IPv4 ajoutées ; IP publique du foyer documentée |
-| **RS-F4** marqueur renvoyé au CDN, `Path` en Debug | 003 §3b ; 001 §6 | Marqueur `Jellyfin-Plugin-Odysee/x (+url) relay/<HMAC(clé de démarrage, claim, heure)>`, heure courante et précédente ; vérification L0.4 bis |
-| **RS-F5** proxy inverse local | 003 §3b | Seuls marqueur et ticket protègent ; nginx par défaut et absence de `KnownProxies` vérifiés (V5 bis) |
+| **RS-F4** marqueur renvoyé au CDN, `Path` en Debug | 003 §3b ; 001 §6 | Marqueur `Jellyfin-Plugin-Odysee/x (+url) relay/<HMAC(clé de démarrage, claim, heure)>`, heure courante et précédente ; marqueur transmis jusqu'au CDN après la 302 (L0.4 : 206 observé, transmission déduite de .NET), documenté |
+| **RS-F5** proxy inverse local | 003 §3b | Seuls marqueur et ticket protègent, y compris en mode réseau hôte où le contrôle « connexion du serveur à lui-même » ne distingue pas un proxy du même hôte (L0.10) ; nginx par défaut et absence de `KnownProxies` à vérifier (V5 bis, L0.13 non exécuté) |
 | **RS-F6** détection d'un élément Odysee | 003 §1, §3a, §6 | Argument d'action `Guid` lié + `item.ChannelId` |
 | **RS-F7** `Overview` interprété par le client | 002 §6 bis | Texte brut, `![` et `<` neutralisés ; jellyfin-web 12.4 **NON VÉRIFIÉ** |
 | **RS-F8** journaux | 001 §6 | Liste d'expressions interdites étendue ; journaux Debug de l'hôte (« Slow HTTP » avec `ApiKey`, `StreamBuilder`) et entités Studio documentés |
@@ -240,6 +245,23 @@ Points fermés par la revue (rappel) : E1 pour `ImageUrl` ; route `/Odysee/Play`
 `StreamGuardFilter` ; trickplay non atteignable ; `LiveStreams/Open` non implémenté par les sources dynamiques ;
 pièces jointes et sous-titres anonymes, mais sans appel réseau grâce à la règle de réservation ; `/Sessions` sans
 fuite ; pas de DLNA en 12.4 (constats de la revue, non re-vérifiés dans ce document).
+
+### 4 ter. Résultats du lot L0 → ADR (`docs/phase3/l0-results.md`)
+
+| Résultat | ADR | Traitement |
+|---|---|---|
+| L0.1 source dynamique **confirmée** | 003 §2 | `IsRemote=false` dans la source ; `Fields=MediaSources` = `Placeholder` ; rappel aussi appelé par la route de flux (réservation dans l'ordre voulu) ; migration statique → dynamique = effacer les sources enregistrées (déduit) |
+| L0.2 orientation vers le relais **confirmée sur le Web** | 003 §1, §7 ; 004 §2b | Éligibilité d'après le `SupportsDirectPlay` du serveur avant réécriture ; « DirectStream » au tableau de bord ; textes d'erreur Web vérifiés ; page de détail sans `PlaybackInfo` (Q11, Web) ; Chrome for Testing 1254 décode le H.264. Android et Android TV : humain |
+| L0.3 `IAuthorizationService` **confirmé** | 003 §3a | Guid utilisateur non vide exigé ; raison du refus recalculée pour le journal ; repli « réimplémentation » abandonné |
+| L0.4 marqueur **confirmé** | 003 §3b | Marqueur transmis jusqu'au CDN, documenté ; ticket encore à valider (L7) |
+| L0.5 fournisseur d'images **confirmé** | 005 §1 | Voie principale retenue, redimensionneur en WebP, repli loopback abandonné |
+| L0.6 conservation **confirmée sauf « Reprendre »** | 002 §3, §3 bis, §7 | Limitation acceptée (décision humaine du 2026-11-22) |
+| L0.7 `AddHostedService` **confirmé** | 001 §3 | Repli `IScheduledTask` inutile |
+| L0.8 Data Protection **confirmé** | 004 §3 | Clé maîtresse en clair : portée réelle documentée, `keys/` en 0700 imposé ; `DataPath=/config/data/data` |
+| L0.9 premier appel de recherche **expliqué** | 002 §8 | Attente bornée couvrant le rafraîchissement de création ; entrée « en vol » conservée jusqu'à la fin de la matérialisation |
+| L0.10 adresse loopback **confirmée** | 003 §3b, §4 | Interface précise vérifiée ; HTTPS seul non testé ; proxy du même hôte en réseau hôte non distingué |
+
+Non couverts par L0 : L0.11 à L0.13 (non exécutés), Android et Android TV (humain), WebKit, HTTPS seul.
 
 ## 5. Décisions nécessitant un arbitrage humain
 

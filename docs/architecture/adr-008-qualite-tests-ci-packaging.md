@@ -2,6 +2,8 @@
 
 Amendé le 2026-11-20 (revue sécurité)
 
+Amendé le 2026-11-22 (résultats L0)
+
 - Statut : **proposé** (phase 2, 2026-11-20)
 - Auteur : architecte Jellyfin (structure de la solution, `Directory.Build.props`, `build.yaml`)
 - Références : MASTERPROMPT §13, §15, §16, §18 ; `prototype-notes.md` §1, §4, §6.1 ; `docs/docker-build-lock.md`.
@@ -73,7 +75,7 @@ scripts/build-plugin.sh, scripts/package.sh, scripts/container-tests/*.sh
 | **Intégration MVC** | `WebApplicationFactory` / `TestServer` hébergeant les contrôleurs et filtres **du plugin**, plus de **faux contrôleurs** portant les noms de contrôleur et d'action de Jellyfin 12.4 (`Videos.GetVideoStream`, `DynamicHls.GetMasterHlsVideoPlaylist`…), puisque `Jellyfin.Api` n'est pas sur NuGet. Couvre : refus des routes, `static=true`, authentification exigée, point loopback (IP, `Host`, en-têtes, marqueur par claim et par heure, ticket à usage unique), réécriture de `PlaybackInfo` sur toutes les sources et sur une copie (RS-M2), 404 anonyme identique à un Id inconnu (RS-M3), API d'administration (`RequiresElevation` simulé) | `Microsoft.AspNetCore.Mvc.Testing` | CI |
 | **Garde-fou de dérive** | Un fichier de données liste les noms réels de contrôleurs et d'actions de 12.4, avec leur ligne source. Un script de vérification, lancé à chaque montée de version de Jellyfin, compare cette liste au code de la nouvelle version | Script + test | À chaque montée de version |
 | **Conteneur scripté** | Scénarios de bout en bout (ADR-002 à ADR-006, colonne « Vérification ») sur `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` : chargement, navigation, conservation, recherche, refus des routes, piège SSRF, relais et sauts après 11 min, budget de débit, administration. Scripts `curl` + `jq` en Bash, avec journal de résultats | `scripts/container-tests/` | Local, **orchestrateur uniquement**, via `scripts/docker-build-lock.sh` |
-| **Clients réels** | Web, Android, Android TV (ancien et nouveau lecteur) : orientation vers le relais, sauts, messages d'erreur, conservation dans « Reprendre » | Humain (`docs/decisions.md`, 2026-11-20) | Humain |
+| **Clients réels** | Web, Android, Android TV (ancien et nouveau lecteur) : orientation vers le relais, sauts, messages d'erreur, reprise à la bonne position des éléments conservés (leur absence de « Reprendre » est une limitation acceptée, ADR-002 §3). Web vérifié par navigateur sans interface au lot L0 (Chromium, qui décode le H.264, et Firefox) ; Android et Android TV par l'humain (liste de `docs/phase3/l0-results.md`) | Humain (`docs/decisions.md`, 2026-11-20) | Humain |
 | **Mutation** | Garde financière et politique d'IP (Stryker.NET), au moins avant chaque version | Manuel | Expert tests |
 
 - Les fixtures sont capturées par l'expert Odysee avec un script dédié (délai ≥ 1,5 s, User-Agent identifiable), puis

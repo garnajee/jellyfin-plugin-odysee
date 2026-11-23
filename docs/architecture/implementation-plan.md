@@ -2,8 +2,12 @@
 
 Amendé le 2026-11-20 (revue sécurité)
 
+Amendé le 2026-11-22 (résultats L0)
+
 - Amendements : tests d'acceptation des lots L0, L2, L4 à L9 et L12, nouvelles vérifications L0.4 bis et L0.11 à
   L0.13, questions Q12 à Q16 (constats `RS-` de la revue sécurité de phase 2, README §4 bis).
+- Amendements du 2026-11-22 : lot L0 terminé pour L0.1 à L0.10 (`docs/phase3/l0-results.md`), tests d'acceptation de
+  L4, L5, L7 et L9 ajustés, questions Q2, Q6, Q10, Q11 et Q13 mises à jour (README §4 ter).
 - Statut : **proposé** (phase 2, 2026-11-20). L'orchestrateur attribue les lots et valide chaque rapport.
 - Règles communes :
   - aucun build Docker hors de `scripts/docker-build-lock.sh`, ni sans demande de l'orchestrateur ;
@@ -43,7 +47,9 @@ flowchart TD
 ```
 
 L0 et L1 peuvent démarrer en parallèle. **L0 conditionne** les choix « source dynamique », « orientation vers le
-relais » et « fournisseur d'images ». Chaque décision a un repli déjà écrit dans son ADR.
+relais » et « fournisseur d'images ». Chaque décision a un repli déjà écrit dans son ADR. Au 2026-11-22, ces trois
+choix sont confirmés (sur le Web pour l'orientation) ; seuls les essais Android et Android TV peuvent encore activer
+un repli (ADR-003 §1, §2).
 
 ## Lots
 
@@ -52,6 +58,10 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
 - **Agents** : `backend-developer` (code jetable sur une branche de prototype), `playback-expert` (scénarios),
   orchestrateur (conteneur), humain (clients réels).
 - **Fichiers** : branche de prototype seulement ; résultats dans `docs/phase3/l0-results.md`.
+- **Statut : terminé pour L0.1 à L0.10 (2026-11-20 et 2026-11-22)**, voir
+  [`docs/phase3/l0-results.md`](../phase3/l0-results.md) et le tableau des résultats sous la liste. Le code du
+  prototype est jetable (branche `exp/phase3-l0-risk-prototypes`) et ne doit pas être fusionné ; les vérifications
+  sont à rejouer sur le code des lots concernés.
 
 | # | Question | Critère d'acceptation | Repli si échec |
 |---|---|---|---|
@@ -69,6 +79,25 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
 | L0.11 | RS-M5 : `IHttpContextAccessor` résolu dans le fournisseur de recherche découvert par `GetExports`, `HttpContext.User` disponible pendant `SearchAsync` | Le principal est lu ; un `userId` d'un autre utilisateur est détecté | Recherche toujours traitée en anonyme (aucun dossier par utilisateur) |
 | L0.12 | RS-F8 : noms placés dans `Studios` : entités Studio créées, survivent-elles à la purge des éléments ? sont-elles journalisées ? | Constat consigné | Ne plus remplir `Studios` (chaîne seulement dans l'`Overview`) |
 | L0.13 | RS-F5 : nginx par défaut sur le même hôte, avec et sans `KnownProxies` | Requête externe vers `/Odysee/Relay/{claim}` refusée dans tous les cas (ADR-003 V5 bis) | — (bloquant pour L7) |
+
+**Résultats du lot L0** (détail et journaux dans `docs/phase3/l0-results.md`) :
+
+| # | Résultat | Suite |
+|---|---|---|
+| L0.1 | **Confirmé** | ADR-003 §2 retenu ; repli statique non nécessaire sur le Web |
+| L0.2 | **Confirmé sur le Web** (Chromium, Firefox ; saut tardif → 206 ; page de détail sans `PlaybackInfo`) | Android, Android TV : **en attente de l'humain** (liste H1 à H10). Repli `PathApiKey` prêt, non activé |
+| L0.3 | **Confirmé** | Repli « réimplémentation » abandonné ; Guid utilisateur non vide exigé |
+| L0.4 | **Confirmé** pour le marqueur ; le ticket à usage unique n'a **pas** été testé (le prototype utilisait le permis de 60 s) | Ticket à valider au lot L7 |
+| L0.4 bis | **Partiel** : CDN en 206 avec le marqueur comme User-Agent ; en-tête non capturé côté CDN | Documenté (ADR-003 §3b) |
+| L0.5 | **Confirmé** | Point d'image loopback abandonné |
+| L0.6 | **Confirmé sauf « présent dans `/UserItems/Resume` »** | Décision humaine du 2026-11-22 : limitation acceptée et documentée (ADR-002 §3) |
+| L0.7 | **Confirmé** | `IScheduledTask` inutile pour ce besoin |
+| L0.8 | **Confirmé** pour Data Protection ; clé de chiffrement de clés non testée | Portée réelle du chiffrement documentée, `keys/` en 0700 (ADR-004 §3) ; clé de chiffrement de clés à tester au lot L9 |
+| L0.9 | **Expliqué** (deux causes mesurées) | ADR-002 §8 corrigé ; mécanisme à valider au lot L5 |
+| L0.10 | **Confirmé** ; HTTPS seul non testé | HTTPS seul à vérifier au lot L7 |
+| L0.11 | **Non exécuté** | À vérifier au début du lot L5 (repli : recherche toujours anonyme) |
+| L0.12 | **Non exécuté** | À vérifier au lot L4 (repli : ne plus remplir `Studios`) |
+| L0.13 | **Non exécuté** | Reste **bloquant pour L7** |
 
 ### L1 — Socle, structure, CI (phase 3)
 
@@ -130,7 +159,12 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
   - test par réflexion « aucune URL d'éditeur » ; pas d'`ISupportsMediaProbe` ; `ContentType = Clip` (RS-F1) ;
   - `Overview` en texte brut (RS-F7) ;
   - « Tendances » et « Récents » sans appel de flux ;
-  - un élément regardé, sorti de son dossier, est recréé sous `retention` avec sa reprise ;
+  - un élément regardé, sorti de son dossier, est recréé sous `retention` avec le même Id et sa reprise ; la lecture
+    rouverte repart de la bonne position ; l'élément est **absent** de `/UserItems/Resume` (limitation acceptée,
+    ADR-002 §3 point 6 : le test signale tout changement de ce comportement) ; seconde recréation moins de 3 h après
+    la première (suffixe de génération) ;
+  - L0.12 (entités Studio) vérifié en conteneur, ou `Studios` laissé vide ;
+  - chemins lus dans `IApplicationPaths` (`DataPath` = `/config/data/data` dans l'image de test, jamais supposé) ;
   - aucune bascule de parent ;
   - claim payant affiché `[Payant]` avec `NotAllowed`.
 
@@ -145,7 +179,14 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
   - identité lue dans le principal seul ; administrateur avec `userId=<Bob>`, clé API → anonyme (RS-M5) ;
   - quota de nouveaux termes par utilisateur (RS-H1) ;
   - quota de 10/50 et purge à 1 h ;
-  - attente bornée à 6 s ;
+  - L0.11 vérifié en conteneur avant le reste du lot (sinon recherche toujours traitée en anonyme) ;
+  - attente bornée à 6 s **couvrant le rafraîchissement de création** : au premier appel, les éléments renvoyés sont
+    visibles dans la réponse de recherche (et non 1 à 3 sur 20, L0.9) ;
+  - client qui abandonne à 0,5 s : aucun Warning `Search provider "Odysee" failed` de l'hôte, matérialisation
+    poursuivie, entrée « en vol » conservée jusqu'à sa fin, appel suivant servi sans nouvelle série d'appels Odysee
+    (ADR-002 V6, V17) ;
+  - élément de recherche lu partiellement : reprise conservée en le rouvrant, absent de « Reprendre » (limitation
+    acceptée, documentée) ;
   - recherche par URL `odysee.com`, `lbry://` et `claim_id` ;
   - un utilisateur sans accès au canal n'obtient aucun résultat.
 
@@ -185,7 +226,21 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
   - `Location` invalide → pas de 302 ; sonde sans 206 → pas de mise en cache (RS-M9) ;
   - test à deux utilisateurs (`FakeTimeProvider`) : seau ≤ max(1, global − 1), réservation rendue après 30 s,
     3 spectateurs d'un même claim sans 429, 2 relais par utilisateur et plafond global (RS-H1) ;
-  - nginx par défaut sur le même hôte : refus (L0.13, RS-F5) ;
+  - nginx par défaut sur le même hôte : refus (L0.13, RS-F5), y compris conteneur en mode réseau hôte ;
+  - éligibilité : décision d'après le `SupportsDirectPlay` calculé par le serveur avant réécriture (profil compatible →
+    `SupportsDirectStream=true` ; incompatible → `NoCompatibleStream`, ADR-003 V12) ;
+  - source dynamique avec `IsRemote=false` ; `Fields=MediaSources` = `Placeholder` sans appel du rappel ;
+  - rappel déclenché par la route de flux après expiration du cache de 5 min : réservation de `StreamGuardFilter`
+    avant le rappel (ADR-003 V13) ;
+  - clé API (Guid utilisateur vide) et requête anonyme → 404 identique à un Id inconnu (le prototype répondait 401) ;
+    raison d'un refus de la politique (accès distant, planning) recalculée et journalisée ;
+  - ticket à usage unique consommé par le GET loopback de la même requête (non couvert par L0) ;
+  - adresse loopback avec interface précise (vérifiée en L0.10) et HTTPS seul (non testé) ;
+  - environnement de test remis à zéro avant le premier essai du modèle dynamique (sources statiques enregistrées,
+    `docker/test/README.md`) ; essais Web sans falsification de `canPlayType` (Chromium décode le H.264) ;
+  - documentation : « DirectStream » au tableau de bord, marqueur visible du CDN, textes d'erreur Web et second
+    dialogue générique ;
+  - essais humains Android et Android TV (liste H1 à H10 de `l0-results.md`) avant la clôture du lot ;
   - routes de transcodage, sous-titres, pièces jointes et trickplay → 403, sans ffmpeg ;
   - sonde : au plus 3 requêtes et 4 Mio, codecs corrects sur les fixtures ;
   - 3ᵉ claim distinct en moins de 120 s → `RateLimitExceeded` ;
@@ -207,7 +262,9 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
 - **Fichiers** : `Odysee/Abstractions/IOdyseeAuthApi.cs`, `Auth/DeviceFlowService.cs`, `UserSecretStore.cs`,
   `OdyseeIdentityResolver.cs`, section « Comptes » de la page d'administration.
 - **Tests d'acceptation** (ADR-004 V1 à V5, V3 ter, V5 bis, V5 ter, V8) : Device Flow complet contre un faux serveur ;
-  chiffrement lié à l'utilisateur ; droits 0700/0600 dès la création, temporaires compris ; Data Protection absent →
+  chiffrement lié à l'utilisateur ; droits 0700/0600 dès la création, temporaires compris, `keys/` en 0700 en
+  conteneur (le framework seul le crée en 0755, L0.8) ; clé de chiffrement de clés facultative testée (non couverte
+  par L0.8) ; Data Protection absent →
   authentification désactivée sauf acceptation explicite (RS-M7) ; aucun jeton exposé ; identité impossible à forcer,
   même par un administrateur ou une clé API (RS-M5) ; déconnexion pendant un Device Flow ou un renouvellement en vol →
   aucun fichier réécrit, purge explicite (RS-M6) ; nom Odysee lié affiché (RS-F10).
@@ -254,18 +311,18 @@ relais » et « fournisseur d'images ». Chaque décision a un repli déjà écr
 | # | Question | Qui peut répondre | Bloque |
 |---|---|---|---|
 | Q1 | `client_id` OIDC (Device Flow, audience `odysee-apis`) et confirmation que la voie RSS est acceptable pour un serveur tiers | **Humain → Odysee** (message à envoyer, A8) | L9, mise en service ; pérennité de la lecture |
-| Q2 | Comportement de chaque client avec les drapeaux de `PlaybackInfo` ; affichage de `NotAllowed`/`RateLimitExceeded` ; ExoPlayer et la 302 | Orchestrateur (Web sans interface), **humain** (Android, Android TV) | L7 |
+| Q2 | Comportement de chaque client avec les drapeaux de `PlaybackInfo` ; affichage de `NotAllowed`/`RateLimitExceeded` ; ExoPlayer et la 302 | **Web répondu** (L0.2 : relais natif, saut tardif 206, textes d'erreur relevés) ; **humain** pour Android et Android TV | L7 |
 | Q3 | En-têtes ajoutés par le proxy inverse DSM ; mode réseau du conteneur sur le DS923+ | **Humain** sur le NAS | Validation du point loopback en production |
 | Q4 | Valeurs réelles de limite de débit d'Odysee (claims distincts, fenêtre) | `odysee-expert` (mesure prudente, sans dépasser) ou Odysee | Réglage par défaut du budget |
 | Q5 | Liste complète des tags matures ; exhaustivité du filtre | `odysee-expert` | L2, L3 |
-| Q6 | Redimensionneur `thumbnails.odycdn.com` : comportement réel | `odysee-expert` | L6 |
+| Q6 | Redimensionneur `thumbnails.odycdn.com` : comportement réel | **Partiellement répondu** (L0.5 : 200 `image/webp`, 6 à 54 Kio) ; hôte de redirection et URL hostile : `odysee-expert` | L6 |
 | Q7 | La chaîne d'envoi web d'Odysee rend-elle les MP4 faststart ? | `odysee-expert` | Optimisation de la sonde seulement |
 | Q8 | Exigences de soumission au catalogue officiel Jellyfin | `documentation-expert` (phase 10) | Phase 10 |
 | Q9 | Arbitrages A1 à A7 (README §5) | **Humain** | Valeurs par défaut, CI |
-| Q11 | Quels clients appellent `PlaybackInfo` sans lire (page de détail) ? Conditionne la règle de réservation (ADR-003 §2) et la voie de connexion ADR-004 §2b | Orchestrateur (journaux du conteneur), humain | L7, L10 |
-| Q10 | Comportement de `MetadataService` (rattachement des UserData) pour un élément de canal recréé | Orchestrateur (L0.6) | L4 |
+| Q11 | Quels clients appellent `PlaybackInfo` sans lire (page de détail) ? Conditionne la règle de réservation (ADR-003 §2) et la voie de connexion ADR-004 §2b | **Web répondu** (L0.2) : la page de détail n'appelle pas `PlaybackInfo` (0 requête en 3 essais). Android et Android TV : **en attente de l'humain** (essai H2) | L7, L10 |
+| Q10 | Comportement de `MetadataService` (rattachement des UserData) pour un élément de canal recréé | **Répondu** (L0.6) : UserData rattachées après le rafraîchissement, même Id, reprise effective | — |
 | Q12 | RS-F7 : jellyfin-web 12.4 interprète-t-il l'`Overview` (Markdown, HTML, DOMPurify) comme la 10.11 ? | Orchestrateur (lecture du code jellyfin-web 12.4, navigateur sans interface) | Confort seulement (le texte brut s'applique dans tous les cas) |
-| Q13 | RS-F4 : `SocketsHttpHandler` recopie-t-il `User-Agent` vers la cible d'une redirection ? | Orchestrateur (L0.4 bis) | Documentation |
+| Q13 | RS-F4 : `SocketsHttpHandler` recopie-t-il `User-Agent` vers la cible d'une redirection ? | **Partiellement répondu** (L0.4) : CDN en 206 avec le marqueur, recopie déduite du comportement de .NET ; capture côté CDN non faite | Documentation (faite, ADR-003 §3b) |
 | Q14 | RS-F9 : valeurs réelles des quotas de recherche | `performance-expert` (L12) | Réglage par défaut |
 | Q15 | RS-M7 : ACL Synology sur le dossier monté `DataPath` | **Humain** sur le NAS | Documentation d'installation |
 | Q16 | RS-M3 : procédure de sauvegarde de `DataPath/odysee` (clé d'identité) à intégrer au guide d'installation | `documentation-expert` | Phase 9 |

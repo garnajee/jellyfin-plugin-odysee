@@ -2,7 +2,11 @@
 
 Amendé le 2026-11-20 (revue sécurité)
 
+Amendé le 2026-11-22 (résultats L0)
+
 - Amendements de la revue sécurité de phase 2 (préfixe `RS-`) : RS-M5 (§5), RS-M6 (§4), RS-M7 (§3), RS-F10 (§2).
+- Amendements du lot L0 (`docs/phase3/l0-results.md`) : L0.8 (Data Protection, portée réelle du chiffrement,
+  `DataPath`), L0.2 (Q11 pour le Web, §2b).
 - Statut : **proposé** (phase 2, 2026-11-20). Mise en œuvre **bloquée par un tiers** : `client_id` OIDC à obtenir
   auprès d'Odysee. Le message n'est pas encore envoyé (`docs/decisions.md`, 2026-11-20).
 - Auteur : architecte Jellyfin
@@ -41,13 +45,22 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
   - `BasePlugin.DataFolderPath` est le dossier d'installation du plugin, probablement remplacé à la mise à jour
     (`jellyfin12-study.md` §8).
   - `IApplicationPaths.DataPath` (L32) est persistant.
+  - **Valeur réelle de `DataPath` : `/config/data/data` dans l'image LinuxServer** (`lscr.io/linuxserver/jellyfin:
+    12.4ubu2604-ls60`), et non `/config/data`, qui est `ProgramDataPath`. VÉRIFIÉ (L0.8, 2026-11-22) : trousseau de
+    la sonde créé sous `/config/data/data/odysee-l0/keys`. Dans tous les ADR, `DataPath/odysee/...` désigne donc
+    `IApplicationPaths.DataPath` résolu à l'exécution ; **aucun chemin n'est jamais supposé** (ADR-005, fait 6).
 - **Data Protection d'ASP.NET.** Aucun appel `AddDataProtection` dans les sources de Jellyfin v12.4 (grep vide).
   - `AddAuthentication` (`Jellyfin.Server/Extensions/ApiServiceCollectionExtensions.cs` L100) enregistre
     probablement des services Data Protection par défaut. Leur trousseau de clés irait alors dans le profil de
     l'utilisateur du processus, éphémère dans un conteneur si ce profil n'est pas monté : **NON VÉRIFIÉ**.
   - Les assemblies `Microsoft.AspNetCore.DataProtection` et `.Extensions` font partie du framework partagé
-    `Microsoft.AspNetCore.App` (constaté en local, 10.0.11). Leur présence dans l'image LinuxServer 12.4 est
-    **NON VÉRIFIÉE**.
+    `Microsoft.AspNetCore.App` (constaté en local, 10.0.11). **Présentes et fonctionnelles dans l'image LinuxServer
+    12.4 : VÉRIFIÉ (L0.8, 2026-11-22)** : `DataProtectionProvider.Create` réussit (runtime 10.0), aller-retour
+    chiffrement/déchiffrement correct, déchiffrement sous un autre *purpose* refusé.
+  - **Le fichier de clé maîtresse est écrit en clair** : `key-<guid>.xml` avec `encrypted=False`, aucun chiffreur
+    XML n'étant configuré. Le framework l'a créé en **0600**, mais le dossier `keys/` qu'il a créé lui-même était en
+    **0755** (umask). VÉRIFIÉ (L0.8, 2026-11-22). Quiconque peut lire le dossier du trousseau peut donc déchiffrer
+    tous les secrets.
 - **Suppression d'un utilisateur Jellyfin** : `UserDeletedEventArgs` (`Jellyfin.Data/Events/Users/UserDeletedEventArgs.cs`
   L8), consommable par `IEventConsumer<T>` (`MediaBrowser.Controller/Events/IEventConsumer.cs`). L'enregistrement
   depuis un plugin est déduit du code, **NON VÉRIFIÉ**.
@@ -95,8 +108,9 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
      odysee.com/$/activate (valable N min) » ;
   2. une playlist de U, visible de lui seul, renommée avec le code et l'état de la connexion.
 - La réponse `PlaybackInfo` est `NotAllowed` : rien n'est lu.
-- **Réserve** : si un client appelle `PlaybackInfo` depuis une simple page de détail (**NON VÉRIFIÉ**, ADR-003 §2),
-  ouvrir la fiche lancerait un Device Flow. Le prototype doit le vérifier. En cas de problème, le flux n'est lancé que
+- **Réserve** : si un client appelle `PlaybackInfo` depuis une simple page de détail, ouvrir la fiche lancerait un
+  Device Flow. **Web : non**, VÉRIFIÉ (L0.2, 2026-11-22, 0 requête `PlaybackInfo` sur la page de détail en 3 essais).
+  Android et Android TV : **NON VÉRIFIÉS** (Q11, humain). En cas de problème sur ces clients, le flux n'est lancé que
   sur `/Videos/{id}/stream` (vraie lecture), ou pas plus d'une fois toutes les 10 min par utilisateur.
 - Même mécanisme pour un élément « Se déconnecter d'Odysee ».
 - Si ni le message ni la playlist ne s'affichent sur un client prioritaire, cette voie est abandonnée pour ce client,
@@ -120,13 +134,13 @@ expirent (`expires_in`) et ne sont jamais journalisés.
 | Aspect | Décision |
 |---|---|
 | Emplacement | `Path.Combine(IApplicationPaths.DataPath, "odysee", "users", "<userId N>.bin")`. **Un fichier par utilisateur Jellyfin.** Jamais dans `PluginConfiguration` (F6), jamais dans `DataFolderPath`, jamais dans `CachePath` |
-| Droits (RS-M7) | **Dossiers d'abord** : `DataPath/odysee`, `keys/` et `users/` créés en **0700** (`Directory.CreateDirectory(path, UnixFileMode)`) **avant** toute initialisation de Data Protection et avant tout fichier. **Fichiers créés directement en 0600** par `FileStreamOptions.UnixCreateMode`, **fichiers temporaires compris** (le renommage conserve le mode du temporaire). Pas de `SetUnixFileMode` après création, qui laisserait une fenêtre. Au démarrage : contrôle des modes, correction avec un Warning ; un mode non corrigeable désactive l'authentification (et le canal pour la clé d'identité, ADR-002 §1 a). Les fichiers du trousseau Data Protection écrits par le framework sont protégés par le mode 0700 de `keys/` puis ramenés à 0600 au démarrage. **ACL** : sur Synology DSM, des ACL peuvent élargir l'accès au-delà des bits Unix (**NON VÉRIFIÉ**) ; documenté (vérifier les droits du dossier monté, V3 bis). Sous Windows : ACL héritées du dossier de données, limitation documentée |
-| Chiffrement | **Trousseau Data Protection propre au plugin** : `DataProtectionProvider.Create(new DirectoryInfo(DataPath/odysee/keys), …)`, nom d'application `Jellyfin.Plugin.Odysee`. Chaque fichier est protégé avec un *purpose* lié à l'utilisateur (`odysee.user-secrets.v1.<userId>`) : un fichier copié sur un autre utilisateur ne se déchiffre pas. Le trousseau de l'hôte n'est **pas** utilisé (emplacement non maîtrisé, fait cité plus haut) |
-| Clé de chiffrement de clés (RS-M7), facultative | L'administrateur peut fournir une clé de chiffrement des clés **hors de `DataPath`** (fichier monté en lecture seule, chemin donné par une variable d'environnement, par exemple un secret Docker) : le trousseau est alors protégé par `ProtectKeysWith…` ou par un chiffrement équivalent. Sans elle, le comportement est celui de la ligne suivante. Mise en œuvre exacte : **NON VÉRIFIÉE** (API disponible dans `Microsoft.AspNetCore.DataProtection` hors Windows à confirmer, L0.8) |
-| Honnêteté du chiffrement | La clé est stockée **à côté** des données, sous `DataPath`. Le chiffrement protège contre une exposition accidentelle (copie d'un seul fichier, export de configuration, API de configuration du plugin). Il **ne protège pas** contre un accès complet au système de fichiers, documenté comme tel. La protection réelle vient des droits 0600 et de l'isolation du conteneur |
+| Droits (RS-M7) | **Dossiers d'abord** : `DataPath/odysee`, `keys/` et `users/` créés en **0700** (`Directory.CreateDirectory(path, UnixFileMode)`) **avant** toute initialisation de Data Protection et avant tout fichier. **Fichiers créés directement en 0600** par `FileStreamOptions.UnixCreateMode`, **fichiers temporaires compris** (le renommage conserve le mode du temporaire). Pas de `SetUnixFileMode` après création, qui laisserait une fenêtre. **La pré-création de `keys/` en 0700 est obligatoire** : laissé au framework, ce dossier est créé en 0755 (VÉRIFIÉ, L0.8, 2026-11-22), ce qui rend la clé maîtresse en clair lisible par tout compte du système qui atteint le dossier parent. Au démarrage : contrôle des modes, correction avec un Warning ; un mode non corrigeable désactive l'authentification (et le canal pour la clé d'identité, ADR-002 §1 a). Les fichiers du trousseau Data Protection écrits par le framework sont protégés par le mode 0700 de `keys/` ; le framework les crée déjà en 0600 (VÉRIFIÉ, L0.8), le contrôle au démarrage les y ramène si besoin. **ACL** : sur Synology DSM, des ACL peuvent élargir l'accès au-delà des bits Unix (**NON VÉRIFIÉ**) ; documenté (vérifier les droits du dossier monté, V3 bis). Sous Windows : ACL héritées du dossier de données, limitation documentée |
+| Chiffrement | **Trousseau Data Protection propre au plugin** : `DataProtectionProvider.Create(new DirectoryInfo(DataPath/odysee/keys), …)`, nom d'application `Jellyfin.Plugin.Odysee`. Chaque fichier est protégé avec un *purpose* lié à l'utilisateur (`odysee.user-secrets.v1.<userId>`) : un fichier copié sur un autre utilisateur ne se déchiffre pas (refus d'un autre *purpose* VÉRIFIÉ, L0.8, 2026-11-22). Le trousseau de l'hôte n'est **pas** utilisé (emplacement non maîtrisé, fait cité plus haut) |
+| Clé de chiffrement de clés (RS-M7), facultative | L'administrateur peut fournir une clé de chiffrement des clés **hors de `DataPath`** (fichier monté en lecture seule, chemin donné par une variable d'environnement, par exemple un secret Docker) : le trousseau est alors protégé par `ProtectKeysWith…` ou par un chiffrement équivalent. Sans elle, le comportement est celui de la ligne suivante. Mise en œuvre exacte : **NON VÉRIFIÉE** (l'essai L0.8 n'a pas testé de clé de chiffrement de clés ; API disponible hors Windows à confirmer au lot L9) |
+| Honnêteté du chiffrement (portée réelle, L0.8) | Sans clé de chiffrement de clés, **la clé maîtresse est en clair sur disque** (`encrypted=False`, VÉRIFIÉ, L0.8, 2026-11-22), à côté des données, sous `DataPath/odysee/keys`. Quiconque lit ce dossier peut tout déchiffrer. Le chiffrement ne protège donc que contre la copie ou l'exposition d'un fichier de secrets **sans** le trousseau (copie d'un seul fichier, export de configuration, API de configuration du plugin, sauvegarde partielle), et contre le transfert d'un fichier d'un utilisateur à un autre (*purpose* lié). Il **ne protège pas** contre un accès au dossier `keys/` ni contre un accès complet au système de fichiers. La protection réelle vient des droits (dossiers 0700 imposés par le plugin, fichiers 0600) et de l'isolation du conteneur. À écrire tel quel dans la documentation administrateur |
 | Contenu | `access_token`, `refresh_token`, leurs expirations, `sub` Odysee et un nom d'affichage pour l'état. **Pas d'adresse e-mail.** Pour le repli lien magique : `auth_token` |
 | Écriture | Atomique (fichier temporaire puis renommage), sous verrou par utilisateur |
-| Repli (RS-M7) | Si le framework Data Protection est absent de l'image ou échoue (à vérifier au lot L0) : **refus par défaut**, l'authentification est **désactivée** (mode anonyme seul), erreur visible sur la page d'administration. Le stockage JSON 0600 non chiffré n'est possible qu'après **acceptation explicite** de l'administrateur (case à cocher avec avertissement, enregistrée dans la configuration), jamais silencieusement |
+| Repli (RS-M7) | Data Protection est présent dans l'image LinuxServer 12.4 (VÉRIFIÉ, L0.8) ; le repli reste nécessaire pour les autres images et en cas d'échec à l'exécution. Si le framework Data Protection est absent de l'image ou échoue : **refus par défaut**, l'authentification est **désactivée** (mode anonyme seul), erreur visible sur la page d'administration. Le stockage JSON 0600 non chiffré n'est possible qu'après **acceptation explicite** de l'administrateur (case à cocher avec avertissement, enregistrée dans la configuration), jamais silencieusement |
 | Sauvegarde et restauration (RS-M7) | La sauvegarde native de Jellyfin **ne copie pas** `DataPath/odysee` (`BackupService.cs` L407-456), alors que la restauration recopie tout le dossier `Data` de l'archive (L156). Documentation : sauvegarder `DataPath/odysee` séparément (clé d'identité, ADR-002 §1 a ; trousseau ; secrets) avec les mêmes droits ; après restauration, vérifier les modes 0700/0600 ; une restauration sans `keys/` rend les secrets indéchiffrables (reconnexion nécessaire) et désactive le canal jusqu'à restauration de la clé d'identité. Une sauvegarde qui contient ces fichiers est aussi sensible que les secrets eux-mêmes |
 
 ### 4. Cycle de vie des jetons
@@ -228,14 +242,14 @@ expirent (`expires_in`) et ne sont jamais journalisés.
 |---|---|---|---|
 | V1 | Device Flow complet contre un faux serveur OIDC (succès, `authorization_pending`, `slow_down`, `expired_token`, `access_denied`), renouvellement et révocation | Intégration | expert authentification |
 | V2 | Fichier d'Alice copié sous le nom de Bob : déchiffrement refusé | Unitaire | expert sécurité |
-| V3 | Droits 0700/0600 **dès la création** (dossiers avant Data Protection, fichiers et temporaires par `UnixCreateMode`, aucune fenêtre observable avec un `umask` 000) ; correction si droits trop larges | Unitaire (Linux) + conteneur | expert sécurité |
+| V3 | Droits 0700/0600 **dès la création** (dossiers avant Data Protection, fichiers et temporaires par `UnixCreateMode`, aucune fenêtre observable avec un `umask` 000) ; correction si droits trop larges ; en conteneur, `keys/` en 0700 et non 0755 (valeur du framework seul, constatée en L0.8) | Unitaire (Linux) + conteneur | expert sécurité |
 | V3 bis | Droits et ACL réels du dossier `DataPath/odysee` sur le DS923+ (dossier monté) | Humain sur le NAS | humain |
 | V3 ter | Data Protection indisponible → authentification désactivée, aucun fichier non chiffré écrit ; après acceptation explicite → JSON 0600 | Unitaire | expert sécurité |
 | V4 | Aucun jeton dans les journaux, les réponses d'API d'administration, `PluginConfiguration` ou `CachePath` | Intégration + conteneur (grep) | expert sécurité |
 | V5 | Identité : impossible d'agir pour Bob en passant son Id en paramètre, en-tête ou corps, **y compris en tant qu'administrateur** (`userId=<Bob>`) et par clé API → anonyme (RS-M5) | Intégration | expert sécurité |
 | V5 bis | RS-M6 : déconnexion pendant un Device Flow en attente et pendant un renouvellement (faux OIDC qui répond après la déconnexion) → aucun fichier de secrets réécrit ; génération incrémentée ; interrogation annulée ; liste de purge exécutée | Intégration | expert authentification |
 | V5 ter | RS-F10 : nom Odysee lié affiché après connexion ; aucun e-mail ; texte anti-hameçonnage présent à côté du code | Conteneur | expert tests |
-| V6 | Data Protection disponible dans l'image `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` | Conteneur (L0) | orchestrateur |
+| V6 | Data Protection disponible dans l'image `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60`. VÉRIFIÉ (L0.8, 2026-11-22) : `DataProtectionProvider.Create` OK, aller-retour correct, autre *purpose* refusé, clé maîtresse en clair (0600) dans un dossier créé en 0755, `DataPath=/config/data/data`. Clé de chiffrement de clés : non testée | Conteneur (L0) | orchestrateur |
 | V7 | `SendMessageCommand` affiché par Web, Android et Android TV ; playlist par utilisateur visible de son seul propriétaire | Conteneur + humain (L5-0) | humain |
 | V8 | Suppression d'un utilisateur Jellyfin : fichier supprimé | Conteneur | expert tests |
 | V9 | Avec le compte de test : forme réelle des réponses du §6, anonymisées en fixtures | Test réel | expert Odysee |

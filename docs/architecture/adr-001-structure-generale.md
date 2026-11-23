@@ -2,8 +2,11 @@
 
 Amendé le 2026-11-20 (revue sécurité)
 
+Amendé le 2026-11-22 (résultats L0)
+
 - Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (RS-M4, RS-M5, RS-F4, RS-F8 ;
-  préfixe `RS-` pour la distinguer de l'audit de phase 0)
+  préfixe `RS-` pour la distinguer de l'audit de phase 0), puis par le résultat L0.7 du lot L0
+  (`docs/phase3/l0-results.md`)
 - Auteur : architecte Jellyfin
 - Cible : Jellyfin **v12.4** (`jellyfin/jellyfin@83d0d0e`), `net10.0`, paquets `Jellyfin.Controller`/`Jellyfin.Model` 12.4.0
 
@@ -38,7 +41,10 @@ Convention de citation : sauf mention contraire, `Fichier.cs Lx` désigne `jelly
     L1010-1021) ;
   - les filtres MVC globaux enregistrés par `Configure<MvcOptions>` sont pris en compte (prototype, scénarios 3 et 4) ;
   - `services.AddHostedService<T>()` est utilisé par l'hôte dans la même collection (`Jellyfin.Server/Startup.cs`
-    L153-155). Utilisation depuis un plugin : déduit du code, **NON VÉRIFIÉ**.
+    L153-155). **Utilisation depuis le registrateur d'un plugin : VÉRIFIÉ (L0.7, 2026-11-20 et 2026-11-22)** :
+    `StartAsync` appelé à chacun des 4 démarrages du conteneur, juste après `Kestrel is listening`, `StopAsync` appelé
+    à l'arrêt, et les abonnements aux événements (`UserDataSaved`, `ItemRemoved`) posés dans `StartAsync`
+    fonctionnent (L0.6).
 - `Jellyfin.Api` n'est pas publié sur NuGet (`jellyfin12-study.md` §1.2) : l'Id utilisateur se lit dans le claim
   `"Jellyfin-UserId"` (constante recopiée, comme dans le prototype `OdyseePlaybackInfoFilter.cs`).
 - La navigation de canal est **synchrone et sérialisée globalement** : `ChannelManager.GetChannelItems` prend un
@@ -96,8 +102,9 @@ Odysee la retire ou fournit une voie officielle) sans toucher aux autres :
   - `IChannel → OdyseeChannel` ;
   - les filtres MVC (`Configure<MvcOptions>`) ;
   - les clients HTTP nommés (§4) ;
-  - les services de fond (`AddHostedService`), sous réserve de la vérification indiquée plus haut. En repli, un
-    `IScheduledTask` découvert par `GetExports` (L424) porte les tâches périodiques.
+  - les services de fond (`AddHostedService`, VÉRIFIÉ, L0.7). Le repli `IScheduledTask` n'est pas nécessaire pour
+    ce besoin ; un `IScheduledTask` découvert par `GetExports` (L424) reste possible pour une tâche que
+    l'administrateur doit voir ou déclencher dans le tableau de bord.
 - `OdyseeSearchProvider` et `OdyseeImageProvider` sont découverts par `GetExports`. Ils n'ont pas besoin d'être
   enregistrés, mais leurs dépendances doivent l'être.
 - **Plus de `Plugin.Instance` dans le code métier.** Un `IPluginConfigurationAccessor` lit la configuration (le
@@ -140,8 +147,9 @@ Odysee la retire ou fournit une voie officielle) sans toucher aux autres :
   sans disjoncteur, une panne d'Odysee coûterait jusqu'à 15 s à chaque dossier ouvert par n'importe quel utilisateur.
 - **Comportement par point d'entrée** :
   - **canal** : en cas d'échec, l'exception **remonte** (comportement du prototype conservé). Une liste vide ferait
-    supprimer les éléments existants du dossier (`deadIds`, `ChannelManager.cs` L755-776), donc perdre leur place
-    dans « Reprendre » (ADR-002) ;
+    supprimer les éléments existants du dossier (`deadIds`, `ChannelManager.cs` L755-776), donc les faire sortir
+    de « Reprendre » : recréés sous le dossier de conservation, ils gardent leur reprise mais n'y apparaissent plus
+    (ADR-002 §3, L0.6) ;
   - **recherche** : `SearchAsync` **ne lève jamais**, annulation comprise ; en cas d'échec ou d'annulation, il renvoie la
     liste partielle disponible (parfois vide) et incrémente un compteur (RS-M4). **Correction** : la version initiale
     s'appuyait sur l'interception par `SearchManager` ; or celle-ci (`SearchManager.cs` L319-323, `catch (Exception)`,
@@ -252,8 +260,8 @@ secret HMAC dans la configuration, `AssumedVideoCodec`/`AssumedAudioCodec` comme
   par elle.
 - Le disjoncteur peut afficher une erreur de canal pendant 60 s après une panne brève d'Odysee. C'est voulu, car cela
   protège les autres utilisateurs du serveur.
-- `AddHostedService` depuis un plugin reste à vérifier (lot 0 du plan). En repli, les tâches passent par
-  `IScheduledTask`, visible et réglable dans le tableau de bord, ce qui est acceptable.
+- `AddHostedService` depuis un plugin fonctionne (VÉRIFIÉ, L0.7) : les services de fond (conservation, purge des
+  recherches, balayage du cache) s'appuient dessus.
 
 ## Vérification
 
@@ -265,5 +273,5 @@ secret HMAC dans la configuration, `AssumedVideoCodec`/`AssumedAudioCodec` comme
 | Disjoncteur, réessai unique, absence de réessai sur 429 et RSS | Unitaire (`HttpMessageHandler` factice + `FakeTimeProvider`) | backend |
 | Aucun secret ni URL signée dans les journaux capturés, avec la liste étendue du §6 (RS-F8) | Intégration | expert sécurité |
 | `SearchAsync` ne lève jamais, même avec un jeton annulé (RS-M4) | Unitaire | backend |
-| `AddHostedService` depuis le registrateur démarre bien dans Jellyfin 12.4 | Conteneur (lot 0) | orchestrateur / expert Docker |
+| `AddHostedService` depuis le registrateur démarre bien dans Jellyfin 12.4. VÉRIFIÉ (L0.7, 2026-11-22) sur prototype : `StartAsync` à chaque démarrage, `StopAsync` à l'arrêt ; à rejouer sur le code du lot L1/L4 | Conteneur (lot 0) | orchestrateur / expert Docker |
 | Chargement du plugin, `Active`, aucun `Malfunctioned` | Conteneur | expert Docker |
