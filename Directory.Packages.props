@@ -20,6 +20,6 @@
 
   <ItemGroup>
     <!-- Analyseur de style pour tous les projets, jamais embarqué. -->
-    <GlobalPackageReference Include="StyleCop.Analyzers" Version="1.2.0-beta.556" />
+    <GlobalPackageReference Include="StyleCop.Analyzers" Version="1.3.180" />
   </ItemGroup>
 </Project>
