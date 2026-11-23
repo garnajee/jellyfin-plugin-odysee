@@ -18,6 +18,7 @@ using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -102,14 +103,54 @@ public sealed class DynamicSourceFactoryTests : IDisposable
     [Theory]
     [InlineData(HttpStatusCode.OK)]
     [InlineData(HttpStatusCode.Found)]
-    public async Task ProbeWithout206_FallsBack_AndTheSignedUrlIsNotCached(HttpStatusCode status)
+    public async Task ProbeWithout206_NoReadableSource_NoCachedUrl_AndNoRelay(HttpStatusCode status)
     {
         var s = Create(cdnStatus: status);
         s.Limiter.TryReserve("u", Claims.FreeId);
-        var source = Assert.Single(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
-        Assert.Equal("h264", source.MediaStreams[0].Codec);
+        Assert.Empty(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
         Assert.Single(s.Cdn.Requests);
-        Assert.False((await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None)).FromCache);
+        Assert.True(s.Resolver.HasProbeFailed(Claims.FreeId));
+        Assert.Equal(PlaybackOutcome.GuardRefused, s.Http.HttpContext!.Items[PlaybackGate.OutcomeItemKey]);
+
+        // Revue L7, F1 : ni nouvelle source ni nouvelle sonde, ni URL pour le relais.
+        var rssBefore = s.Odysee.Requests.Count;
+        Assert.Empty(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
+        Assert.Equal(SignedUrlStatus.ProbeFailed, (await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None)).Status);
+        Assert.Equal(rssBefore, s.Odysee.Requests.Count);
+        Assert.Single(s.Cdn.Requests);
+    }
+
+    [Fact]
+    public async Task LoopbackEndpoint_Answers404_WhileTheProbeHasNotGotA206_Then302AfterTheMemory()
+    {
+        var s = Create(cdnStatus: HttpStatusCode.OK);
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        Assert.Empty(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
+
+        var tickets = new RelayTicketStore(s.Time);
+        var controller = Controller(s, tickets);
+        tickets.Issue(Claims.FreeId, "u");
+        var rssBefore = s.Odysee.Requests.Count;
+        Assert.IsType<NotFoundResult>(await controller.Relay(Claims.FreeId, CancellationToken.None));
+        Assert.Equal(rssBefore, s.Odysee.Requests.Count);
+
+        s.Time.Now += s.Limiter.Options.ProbeFailureMemory + TimeSpan.FromSeconds(1);
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        controller = Controller(s, tickets);
+        tickets.Issue(Claims.FreeId, "u");
+        Assert.IsType<RedirectResult>(await controller.Relay(Claims.FreeId, CancellationToken.None));
+    }
+
+    private static RelayController Controller(Setup s, RelayTicketStore tickets)
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = IPAddress.Loopback;
+        context.Request.Host = new HostString(s.Address.Current().Host);
+        context.Request.Headers["User-Agent"] = s.Marker.BuildUserAgent(Claims.FreeId);
+        return new RelayController(s.Address, s.Marker, tickets, s.Resolver, s.Codecs, NullLogger<RelayController>.Instance)
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = context },
+        };
     }
 
     [Fact]
@@ -132,7 +173,11 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         PlaybackGate Gate,
         FakeHttpMessageHandler Odysee,
         FakeHttpMessageHandler Cdn,
-        HttpContextAccessor Http);
+        HttpContextAccessor Http,
+        FixedTimeProvider Time,
+        RelayMarker Marker,
+        RelayAddress Address,
+        CodecStore Codecs);
 
     private Setup Create(bool unavailable = false, HttpStatusCode cdnStatus = HttpStatusCode.PartialContent, Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models.OdyseeClaim? claim = null)
     {
@@ -207,17 +252,19 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         var appHost = Proxy.Create<IServerApplicationHost>((m, _) => m.Name == "get_HttpPort" ? 8096 : null);
         var config = Proxy.Create<IServerConfigurationManager>((m, _) => m.Name == "GetConfiguration" ? new NetworkConfiguration() : null);
         var http = new HttpContextAccessor { HttpContext = new DefaultHttpContext() };
+        var codecs = new CodecStore(disk);
+        var address = new RelayAddress(network, appHost, config);
         var sources = new DynamicSourceFactory(
             gate,
             limiter,
             resolver,
-            new CodecStore(disk),
+            codecs,
             probe,
-            new RelayAddress(network, appHost, config),
+            address,
             marker,
             http,
             NullLogger<DynamicSourceFactory>.Instance);
-        return new Setup(sources, limiter, resolver, gate, odysee, cdn, http);
+        return new Setup(sources, limiter, resolver, gate, odysee, cdn, http, time, marker, address, codecs);
     }
 }
 

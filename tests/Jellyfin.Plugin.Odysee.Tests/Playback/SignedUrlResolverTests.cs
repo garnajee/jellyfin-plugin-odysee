@@ -26,7 +26,7 @@ public class SignedUrlResolverTests
         public int ClaimSearchCalls => Http.Requests.Count(r => r.Request.RequestUri!.Host == "api.na-backend.odysee.com");
     }
 
-    private static Setup Create(OdyseeClaim claim, Func<HttpRequestMessage, HttpResponseMessage>? rss = null, string resolvedAddress = "104.18.0.1")
+    private static Setup Create(OdyseeClaim claim, Func<HttpRequestMessage, HttpResponseMessage>? rss = null, string resolvedAddress = "104.18.0.1", RateLimiterOptions? options = null)
     {
         var time = new FixedTimeProvider(Claims.Now);
         var exp = Claims.Now.ToUnixTimeSeconds() + 600;
@@ -38,7 +38,7 @@ public class SignedUrlResolverTests
         };
         var handler = new FakeHttpMessageHandler((req, _) => req.RequestUri!.Host == "odysee.com" ? rss(req) : Claims.Json(Claims.ClaimSearchJson(claim)));
         var factory = new FakeHttpClientFactory(handler);
-        var limiter = new RateLimiter(time: time);
+        var limiter = new RateLimiter(options, time);
         var validator = new RedirectTargetValidator((_, _) => Task.FromResult(new[] { IPAddress.Parse(resolvedAddress) }), OdyseeUrls.AllowedRedirectHosts);
         var resolver = new SignedUrlResolver(
             new SdkProxyClient(factory, NullLogger<SdkProxyClient>.Instance, time),
@@ -179,5 +179,81 @@ public class SignedUrlResolverTests
         s.Time.Now += TimeSpan.FromSeconds(61);
         await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None);
         Assert.Equal(2, s.ClaimSearchCalls);
+    }
+
+    [Fact]
+    public async Task CachedUrl_IsRefused_WhenTheClaimBecamePaid_BeforeTheUrlExpires()
+    {
+        // Revue L7, F3 : la garde est réévaluée sur le claim relu (60 s) même quand l'URL vient du cache.
+        var claim = Claims.Free();
+        var s = Create(claim);
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        Assert.Equal(SignedUrlStatus.Ok, (await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None)).Status);
+        Assert.True((await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None)).FromCache);
+
+        claim.Value!.Tags = new() { "c:members-only" };
+        s.Time.Now += TimeSpan.FromSeconds(61); // < 5 min : l'URL est encore valide
+        var refused = await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None);
+        Assert.Equal(SignedUrlStatus.GuardRefused, refused.Status);
+        Assert.Null(refused.Url);
+
+        // L'URL a été oubliée : un retour à l'état gratuit ne la ressert pas sans nouvelle résolution.
+        claim.Value!.Tags = new();
+        s.Time.Now += TimeSpan.FromSeconds(61);
+        Assert.False((await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None)).FromCache);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task FailedResolution_IsRememberedFor60s_WithoutNetworkCall(HttpStatusCode status)
+    {
+        var s = Create(Claims.Free(), _ => new HttpResponseMessage(status));
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        var first = await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None);
+        Assert.NotEqual(SignedUrlStatus.Ok, first.Status);
+        var calls = s.RssCalls;
+        Assert.True(calls >= 1);
+
+        var again = await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None);
+        Assert.Equal(first.Status, again.Status);
+        Assert.Equal(calls, s.RssCalls);
+
+        s.Time.Now += TimeSpan.FromSeconds(61);
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None);
+        Assert.True(s.RssCalls > calls);
+    }
+
+    [Fact]
+    public async Task ActiveClaim_CannotExceedTheGlobalRssCap_PerWindow()
+    {
+        var options = new RateLimiterOptions { GlobalRssResolutionsPerWindow = 2 };
+        var s = Create(Claims.Free(), options: options);
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        s.Limiter.Confirm("u", Claims.FreeId); // claim engagé : d'ordinaire re-résolu sans limite
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Equal(SignedUrlStatus.Ok, (await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None)).Status);
+        }
+
+        var capped = await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None);
+        Assert.Equal(SignedUrlStatus.RateLimited, capped.Status);
+        Assert.Equal(2, s.RssCalls);
+
+        s.Time.Now += TimeSpan.FromSeconds(121);
+        Assert.Equal(SignedUrlStatus.Ok, (await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None)).Status);
+        Assert.Equal(3, s.RssCalls);
+    }
+
+    [Fact]
+    public void DefaultCaps_AreGroupedInTheLimiterOptions()
+    {
+        var o = new RateLimiterOptions();
+        Assert.Equal(6, o.GlobalRssResolutionsPerWindow);
+        Assert.Equal(TimeSpan.FromSeconds(120), o.Window);
+        Assert.Equal(3, o.MaxEngagedClaimsPerUser);
+        Assert.Equal(TimeSpan.FromSeconds(60), o.NegativeCacheDuration);
+        Assert.Equal(TimeSpan.FromMinutes(10), o.ProbeFailureMemory);
     }
 }
