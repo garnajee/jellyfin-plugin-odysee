@@ -46,6 +46,15 @@ public enum PluginCounter
 
     /// <summary>Miniatures refusées par la politique anti-SSRF.</summary>
     ThumbnailsRefusedBySsrfPolicy,
+
+    /// <summary>Recherches rendues avant la fin de la matérialisation (délai ou abandon du client).</summary>
+    SearchServedPartially,
+
+    /// <summary>Recherches refusées par le quota de nouveaux termes (ADR-002 §7).</summary>
+    SearchQuotaRefused,
+
+    /// <summary>Matérialisations de recherche en échec.</summary>
+    SearchMaterializationFailures,
 }
 
 /// <summary>Instantané immuable des statistiques.</summary>

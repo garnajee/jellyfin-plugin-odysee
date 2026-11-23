@@ -9,6 +9,7 @@ using Jellyfin.Plugin.Odysee.Images;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Jellyfin.Plugin.Odysee.Playback;
+using Jellyfin.Plugin.Odysee.Search;
 using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
@@ -76,6 +77,16 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IRetentionHost, RetentionHost>();
         serviceCollection.AddSingleton<RetentionCatalog>();
         serviceCollection.AddHostedService<RetentionService>();
+
+        // Recherche (ADR-002 §7, §8) : tout l'état est dans ces singletons ; le fournisseur lui-même, découvert par
+        // GetExports, n'est pas enregistré. Aucun ne dépend de IChannelManager (résolu à la demande par SearchHost).
+        serviceCollection.AddSingleton<SearchFolderStore>();
+        serviceCollection.AddSingleton<ISearchClaimSource>(provider => provider.GetRequiredService<SearchFolderStore>());
+        serviceCollection.AddSingleton<ISearchHost, SearchHost>();
+        serviceCollection.AddHttpContextAccessor(); // idempotent (TryAdd) : l'hôte l'enregistre déjà (Startup.cs L67)
+        serviceCollection.AddSingleton<ISearchPrincipalAccessor, SearchPrincipalAccessor>();
+        serviceCollection.AddSingleton<SearchMaterializer>();
+        serviceCollection.AddHostedService<SearchPurgeService>();
 
         // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). Le réglage de taille du cache disque
         // (50 à 500 Mo) viendra de la configuration au lot L8 ; défaut 500 Mo.

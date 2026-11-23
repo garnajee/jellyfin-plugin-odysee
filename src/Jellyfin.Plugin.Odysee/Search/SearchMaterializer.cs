@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Catalog;
+using Jellyfin.Plugin.Odysee.Diagnostics;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.Odysee.Search;
+
+/// <summary>
+/// Matérialisation d'une recherche (ADR-002 §7 et §8) : lighthouse + hydratation + garde (via <see cref="FolderCatalog"/>),
+/// création des éléments absents par le gestionnaire de canaux, rafraîchissement de chaque élément créé, puis publication
+/// incrémentale des Id. Tourne en arrière-plan sans jeton d'annulation de requête ; c'est elle, et elle seule, qui
+/// termine l'entrée « en vol ». Aucun appel de flux ni RSS.
+/// </summary>
+public sealed class SearchMaterializer
+{
+    private const int RefreshParallelism = 4;
+
+    private readonly FolderCatalog _catalog;
+    private readonly ISearchHost _host;
+    private readonly IItemIdentityProvider _identity;
+    private readonly PluginMetrics _metrics;
+    private readonly ILogger<SearchMaterializer> _logger;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SearchMaterializer"/> class.
+    /// </summary>
+    /// <param name="catalog">Catalogue.</param>
+    /// <param name="host">Opérations de l'hôte.</param>
+    /// <param name="identity">Identité des éléments.</param>
+    /// <param name="metrics">Compteurs.</param>
+    /// <param name="logger">Journal.</param>
+    public SearchMaterializer(FolderCatalog catalog, ISearchHost host, IItemIdentityProvider identity, PluginMetrics metrics, ILogger<SearchMaterializer> logger)
+    {
+        _catalog = catalog;
+        _host = host;
+        _identity = identity;
+        _metrics = metrics;
+        _logger = logger;
+    }
+
+    /// <summary>Lance la matérialisation en arrière-plan ; ne lève jamais.</summary>
+    /// <param name="entry">Dossier.</param>
+    public void Start(SearchEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        _ = Task.Run(() => RunAsync(entry));
+    }
+
+    internal async Task RunAsync(SearchEntry entry)
+    {
+        try
+        {
+            // Pas de jeton de requête : le travail profite aux appels suivants ; les délais Odysee bornent la durée.
+            var claims = await _catalog.SearchAsync(entry.Term, entry.TermKey, OdyseeConstants.FolderItemCount, CancellationToken.None).ConfigureAwait(false);
+            var kept = new List<CatalogEntry>(claims.Count);
+            var ranks = new Dictionary<Guid, int>();
+            var rank = 0;
+            foreach (var claim in claims)
+            {
+                var id = _host.GetVideoId(_identity.GetItemExternalId(claim.Claim.ClaimId!));
+                if (_host.GetPresence(id).Exists)
+                {
+                    // Déjà en base : Id rendu tel quel (pas de bascule de parent), disponible immédiatement.
+                    entry.Publish(rank, id);
+                }
+                else
+                {
+                    kept.Add(claim);
+                    ranks[id] = rank;
+                }
+
+                rank++;
+            }
+
+            entry.Claims = kept;
+            if (kept.Count > 0)
+            {
+                var created = await _host.ListFolderAsync(entry.ExternalId, CancellationToken.None).ConfigureAwait(false);
+                await Parallel.ForEachAsync(
+                    created.Where(ranks.ContainsKey),
+                    new ParallelOptions { MaxDegreeOfParallelism = RefreshParallelism, CancellationToken = CancellationToken.None },
+                    async (id, ct) =>
+                    {
+                        try
+                        {
+                            await _host.RefreshAsync(id, ct).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogDebug("Rafraîchissement d'un élément de recherche impossible ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
+                        }
+
+                        entry.Publish(ranks[id], id);
+                    }).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Jamais l'exception elle-même : les erreurs des clients Odysee peuvent porter l'URL, donc le terme.
+            _metrics.Increment(PluginCounter.SearchMaterializationFailures);
+            _logger.LogWarning("Matérialisation de recherche en échec ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
+        }
+        finally
+        {
+            entry.Done.TrySetResult();
+        }
+    }
+
+    private static string Short(SearchEntry entry) => entry.Fingerprint[..8];
+}

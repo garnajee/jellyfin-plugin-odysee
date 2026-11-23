@@ -88,30 +88,71 @@ public sealed class FolderCatalog
     public Task<IReadOnlyList<CatalogEntry>> GetRecentAsync(int count, CancellationToken cancellationToken)
         => ListAsync("odysee:recent:" + count.ToString(CultureInfo.InvariantCulture), ClaimOrder.Recent, count, cancellationToken);
 
-    /// <summary>Recherche lighthouse, hydratation par <c>claim_search</c>, puis garde ; ordre de pertinence conservé.</summary>
-    /// <param name="term">Terme (jamais journalisé).</param>
+    /// <summary>
+    /// Recherche lighthouse, hydratation par <c>claim_search</c>, puis garde ; ordre de pertinence conservé. Un
+    /// <c>claim_id</c> de 40 hexadécimaux, une URL <c>odysee.com</c> ou <c>lbry://</c> remplace lighthouse
+    /// (<c>claim_search claim_ids</c>, <c>resolve</c>). Lighthouse reçoit <c>nsfw=false</c> ; les matures sont de plus
+    /// exclus par la garde à l'hydratation.
+    /// </summary>
+    /// <param name="term">Terme (jamais journalisé, jamais dans une clé de cache).</param>
+    /// <param name="cacheKey">Empreinte du terme : seule valeur entrant dans la clé du cache.</param>
     /// <param name="count">Nombre maximal d'éléments.</param>
     /// <param name="cancellationToken">Jeton d'annulation.</param>
     /// <returns>Les claims gardés.</returns>
-    public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string term, int count, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string term, string cacheKey, int count, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(term);
-        var key = "odysee:search:" + Variant() + ":" + count.ToString(CultureInfo.InvariantCulture) + ":" + term;
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
+        var key = "odysee:search:" + Variant() + ":" + count.ToString(CultureInfo.InvariantCulture) + ":" + cacheKey;
         if (_cache.TryGet(key, out IReadOnlyList<CatalogEntry>? cached) && cached is not null)
         {
             return cached;
         }
 
-        var ids = await _textSearch.SearchAsync(term, 0, count * 2, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<CatalogEntry> result = Array.Empty<CatalogEntry>();
-        if (ids.Count > 0)
+        IReadOnlyList<CatalogEntry> result;
+        var trimmed = term.Trim();
+        if (ClaimAccessGuard.IsClaimId(trimmed.ToLowerInvariant()))
         {
-            var claims = await HydrateAsync(ids, cancellationToken).ConfigureAwait(false);
-            result = claims.Take(count).ToList();
+            result = (await GetByIdsAsync(new[] { trimmed.ToLowerInvariant() }, cancellationToken).ConfigureAwait(false)).Take(count).ToList();
+        }
+        else if (TryToLbryUrl(trimmed) is { } lbryUrl)
+        {
+            var claim = await _catalog.ResolveAsync(lbryUrl, cancellationToken).ConfigureAwait(false);
+            result = claim is not null && Retain(claim, _timeProvider.GetUtcNow(), allowUnavailable: true) is { } entry
+                ? new[] { entry }
+                : Array.Empty<CatalogEntry>();
+        }
+        else
+        {
+            var ids = await _textSearch.SearchAsync(term, 0, count * 2, cancellationToken).ConfigureAwait(false);
+            result = ids.Count > 0
+                ? (await HydrateAsync(ids, cancellationToken).ConfigureAwait(false)).Take(count).ToList()
+                : Array.Empty<CatalogEntry>();
         }
 
         Store(key, result);
         return result;
+    }
+
+    /// <summary>Convertit une URL <c>odysee.com</c> ou <c>lbry://</c> en URL <c>lbry://</c> (null si le terme n'en est pas une).</summary>
+    /// <param name="term">Terme.</param>
+    /// <returns>L'URL <c>lbry://</c>, ou null.</returns>
+    internal static string? TryToLbryUrl(string term)
+    {
+        if (term.StartsWith("lbry://", StringComparison.OrdinalIgnoreCase))
+        {
+            return term.Length > "lbry://".Length && !term.Any(char.IsWhiteSpace) ? term : null;
+        }
+
+        if (!Uri.TryCreate(term, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || !(uri.Host.Equals("odysee.com", StringComparison.OrdinalIgnoreCase) || uri.Host.Equals("www.odysee.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var path = Uri.UnescapeDataString(uri.AbsolutePath).Trim('/');
+        return path.Length == 0 || path.StartsWith('$') ? null : "lbry://" + path.Replace(':', '#');
     }
 
     /// <summary>

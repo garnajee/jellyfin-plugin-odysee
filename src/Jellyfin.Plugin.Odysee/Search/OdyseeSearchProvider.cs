@@ -1,11 +1,8 @@
-// PROTOTYPE phase 0
 // Fournisseur de recherche interne (fusionné avec SqlSearchProvider par SearchManager v12.4 L78-121, L266-297).
-// Les fournisseurs ne renvoient que des Id d'éléments DÉJÀ en base : on matérialise donc les résultats Odysee
-// via le seul point d'entrée public de création d'éléments de canal, IChannelManager.GetChannelItemsInternal,
-// appliqué à un dossier de canal caché propre au terme (ExternalId = "search:<terme>").
-// Découverte : ApplicationHost.FindParts → GetExports<ISearchProvider>() (v12.4 L748), injection par constructeur.
+// Découverte : ApplicationHost.FindParts → GetExports<ISearchProvider>() (v12.4 L748), injection par constructeur :
+// l'instance ne porte AUCUN état ; tout vit dans des singletons enregistrés par PluginServiceRegistrator. Aucun
+// paramètre ne dépend, même indirectement, de IChannelManager (ADR-002 §7, constat de démarrage du 2026-11-23).
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -13,60 +10,89 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Odysee.Catalog;
-using MediaBrowser.Controller.Channels;
-using MediaBrowser.Controller.Entities;
+using Jellyfin.Plugin.Odysee.Diagnostics;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Configuration;
-using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Search;
 
 /// <summary>
-/// Recherche Odysee (lighthouse) exposée dans la recherche globale de Jellyfin.
+/// Recherche Odysee (lighthouse) exposée dans la recherche globale de Jellyfin (ADR-002 §7 et §8).
 /// </summary>
-public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDisposable
+public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 {
+    /// <summary>Attente maximale d'une recherche (ADR-002 §8) : couvre la création et le rafraîchissement des éléments.</summary>
+    public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(6);
+
     /// <summary>Score maximal : modéré pour ne pas écraser les correspondances locales (SQL : 100/80/75/50).</summary>
     internal const float MaxScore = 40f;
 
     private const int MinTermLength = 3;
     private const int MaxTermLength = 100;
+    private const int MaxLookupLength = 300;
 
-    private readonly ILibraryManager _libraryManager;
-    private readonly IChannelManager _channelManager;
-    private readonly IUserManager _userManager;
-    private readonly IMemoryCache _cache;
-    private readonly OdyseeItemLookup _lookup;
+    private readonly SearchFolderStore _store;
+    private readonly SearchMaterializer _materializer;
+    private readonly ISearchHost _host;
+    private readonly ISearchPrincipalAccessor _principal;
     private readonly IItemIdentityProvider _identity;
+    private readonly OdyseeItemLookup _lookup;
+    private readonly PluginMetrics _metrics;
     private readonly ILogger<OdyseeSearchProvider> _logger;
-    private readonly ConcurrentDictionary<string, Lazy<Task<Guid[]>>> _inflight = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _materializeLock = new(1, 1);
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _wait;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeSearchProvider"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="channelManager">Canaux.</param>
-    /// <param name="userManager">Utilisateurs.</param>
-    /// <param name="cache">Cache mémoire.</param>
+    /// <param name="store">Dossiers de recherche en mémoire.</param>
+    /// <param name="materializer">Matérialisation.</param>
+    /// <param name="host">Opérations de l'hôte.</param>
+    /// <param name="principal">Identité de la requête.</param>
     /// <param name="identity">Identité des éléments (recherche muette sans clé d'identité).</param>
+    /// <param name="lookup">Id du canal.</param>
+    /// <param name="metrics">Compteurs.</param>
     /// <param name="logger">Journal.</param>
+    /// <param name="time">Horloge.</param>
+    [ActivatorUtilitiesConstructor]
     public OdyseeSearchProvider(
-        ILibraryManager libraryManager,
-        IChannelManager channelManager,
-        IUserManager userManager,
-        IMemoryCache cache,
+        SearchFolderStore store,
+        SearchMaterializer materializer,
+        ISearchHost host,
+        ISearchPrincipalAccessor principal,
         IItemIdentityProvider identity,
-        ILogger<OdyseeSearchProvider> logger)
+        OdyseeItemLookup lookup,
+        PluginMetrics metrics,
+        ILogger<OdyseeSearchProvider> logger,
+        TimeProvider time)
+        : this(store, materializer, host, principal, identity, lookup, metrics, logger, time, DefaultWait)
     {
+    }
+
+    internal OdyseeSearchProvider(
+        SearchFolderStore store,
+        SearchMaterializer materializer,
+        ISearchHost host,
+        ISearchPrincipalAccessor principal,
+        IItemIdentityProvider identity,
+        OdyseeItemLookup lookup,
+        PluginMetrics metrics,
+        ILogger<OdyseeSearchProvider> logger,
+        TimeProvider time,
+        TimeSpan wait)
+    {
+        _store = store;
+        _materializer = materializer;
+        _host = host;
+        _principal = principal;
         _identity = identity;
-        _libraryManager = libraryManager;
-        _channelManager = channelManager;
-        _userManager = userManager;
-        _cache = cache;
-        _lookup = new OdyseeItemLookup(libraryManager);
+        _lookup = lookup;
+        _metrics = metrics;
         _logger = logger;
+        _time = time;
+        _wait = wait;
     }
 
     /// <inheritdoc />
@@ -141,99 +167,96 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider, IDis
         return normalized.Length >= MinTermLength ? normalized : null;
     }
 
-    /// <inheritdoc />
-    public async Task<IReadOnlyList<SearchResult>> SearchAsync(SearchProviderQuery query, CancellationToken cancellationToken)
+    /// <summary>
+    /// Terme de recherche conservé tel que saisi (casse d'origine, espaces compactés) : les URL et les Id de claim
+    /// y sont analysés avant toute mise en minuscules.
+    /// </summary>
+    /// <param name="term">Terme brut.</param>
+    /// <returns>Le terme, ou null.</returns>
+    internal static string? LookupTerm(string? term)
     {
-        ArgumentNullException.ThrowIfNull(query);
-        var term = NormalizeTerm(query.SearchTerm);
-        if (term is null || query.UserId is not Guid userId)
+        if (string.IsNullOrWhiteSpace(term))
         {
-            return Array.Empty<SearchResult>();
+            return null;
         }
 
-        var user = _userManager.GetUserById(userId);
-        var channel = _channelManager.GetChannel(_lookup.ChannelId.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
-        if (user is null || channel is null || !channel.IsVisible(user))
-        {
-            // SearchManager ne filtre pas les fournisseurs internes : contrôle d'accès à faire ici.
-            return Array.Empty<SearchResult>();
-        }
-
-        Guid[] ids;
-        if (_cache.TryGetValue("odysee:searchids:" + term, out Guid[]? cached) && cached is not null)
-        {
-            ids = cached;
-        }
-        else
-        {
-            // Une seule matérialisation en vol par terme, partagée par les requêtes parallèles.
-            var lazy = _inflight.GetOrAdd(term, t => new Lazy<Task<Guid[]>>(() => MaterializeAsync(t, channel, user)));
-            try
-            {
-                ids = await lazy.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-                _cache.Set("odysee:searchids:" + term, ids, OdyseeConstants.ResponseCacheDuration);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Recherche Odysee : matérialisation impossible");
-                return Array.Empty<SearchResult>();
-            }
-            finally
-            {
-                _inflight.TryRemove(new KeyValuePair<string, Lazy<Task<Guid[]>>>(term, lazy));
-            }
-        }
-
-        var limit = query.Limit is > 0 ? query.Limit.Value : ids.Length;
-        return ids.Take(limit).Select((id, index) => new SearchResult(id, MaxScore - (index * 0.01f))).ToList();
+        var collapsed = WhitespaceRegex().Replace(term.Trim(), " ");
+        return collapsed.Length > MaxLookupLength ? collapsed[..MaxLookupLength] : collapsed;
     }
 
     /// <inheritdoc />
-    public void Dispose() => _materializeLock.Dispose();
-
-    private async Task<Guid[]> MaterializeAsync(string term, MediaBrowser.Controller.Channels.Channel channel, Jellyfin.Database.Implementations.Entities.User user)
+    /// <remarks>
+    /// Ne lève JAMAIS, annulation comprise (RS-M4) : SearchManager journalise toute exception en Warning AVEC le terme
+    /// (<c>SearchManager.cs</c> L319-323). Rend la liste partielle disponible à l'échéance ou à l'annulation.
+    /// </remarks>
+    public async Task<IReadOnlyList<SearchResult>> SearchAsync(SearchProviderQuery query, CancellationToken cancellationToken)
     {
-        // Pas de jeton d'annulation de la requête : la tâche est partagée entre requêtes parallèles.
-        await _materializeLock.WaitAsync().ConfigureAwait(false);
+        SearchEntry? entry = null;
         try
         {
-            var folderExternalId = OdyseeChannel.SearchFolderPrefix + term;
-            var folderId = _libraryManager.GetNewItemId("odysee-search:" + term, typeof(Folder));
-            if (_libraryManager.GetItemById(folderId) is not Folder folder)
+            if (query is null || NormalizeTerm(query.SearchTerm) is not { } term || LookupTerm(query.SearchTerm) is not { } lookup || query.UserId is not Guid requested || requested == Guid.Empty || !_identity.IsAvailable)
             {
-                // Dossier caché : SANS parent (ParentId vide), donc jamais listé dans le canal ni purgé par les deadIds
-                // de la racine ; nom neutre (le terme reste dans ExternalId, en base). Visibilité des enfants :
-                // BaseItem.IsVisibleStandalone → Channel.IsChannelVisible (par ChannelId), sans chaîne de parents.
-                folder = new Folder
-                {
-                    Id = folderId,
-                    Name = "Odysee search",
-                    ChannelId = channel.Id,
-                    ExternalId = folderExternalId,
-                    DateCreated = DateTime.UtcNow,
-                    DateModified = DateTime.UtcNow,
-                };
-                _libraryManager.CreateItem(folder, null);
+                return Array.Empty<SearchResult>();
             }
 
-            var result = await _channelManager.GetChannelItemsInternal(
-                new InternalItemsQuery(user)
-                {
-                    ChannelIds = new[] { channel.Id },
-                    ParentId = folder.Id,
-                },
-                new Progress<double>(),
-                CancellationToken.None).ConfigureAwait(false);
+            // RS-M5 : identité lue dans le principal seul. userId de requête différent, clé API ou aucun contexte : anonyme.
+            var principal = _principal.Resolve(out var reason);
+            var effective = principal is Guid p && p == requested ? p : Guid.Empty;
+            if (principal is not null && effective == Guid.Empty)
+            {
+                reason = "userId différent";
+            }
 
-            return result.Items
-                .Where(i => !i.IsFolder)
-                .Select(i => i.Id)
-                .ToArray();
+            _logger.LogDebug("Recherche Odysee : identité de recherche : {Identity} (raison : {Reason})", effective == Guid.Empty ? "anonyme" : "session", reason);
+
+            // Contrôle d'accès (SearchManager ne filtre pas les fournisseurs internes) : toutes les identités en jeu.
+            if (!_host.IsVisibleTo(requested) || (principal is Guid other && other != requested && !_host.IsVisibleTo(other)))
+            {
+                return Array.Empty<SearchResult>();
+            }
+
+            var acquisition = _store.Acquire(effective, term, lookup);
+            entry = acquisition.Entry;
+            if (acquisition.Refused)
+            {
+                _metrics.Increment(PluginCounter.SearchQuotaRefused);
+            }
+
+            if (entry is null)
+            {
+                return Array.Empty<SearchResult>();
+            }
+
+            if (acquisition.Created)
+            {
+                _materializer.Start(entry);
+            }
+
+            try
+            {
+                // L'entrée « en vol » n'est jamais retirée ici : seule la matérialisation la termine.
+                await entry.Done.Task.WaitAsync(_wait, _time, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                _metrics.Increment(PluginCounter.SearchServedPartially);
+            }
+
+            return Build(entry, query.Limit);
         }
-        finally
+        catch (Exception ex)
         {
-            _materializeLock.Release();
+            // Jamais l'exception (elle peut porter le terme) : type et empreinte seulement.
+            _logger.LogDebug("Recherche Odysee : erreur ({Type}) [{Fingerprint}]", ex.GetType().Name, entry?.Fingerprint[..8]);
+            return entry is null ? Array.Empty<SearchResult>() : Build(entry, query?.Limit);
         }
+    }
+
+    private static List<SearchResult> Build(SearchEntry entry, int? limit)
+    {
+        var ids = entry.Snapshot();
+        var take = limit is > 0 ? Math.Min(limit.Value, ids.Count) : ids.Count;
+        return ids.Take(take).Select((id, index) => new SearchResult(id, MaxScore - (index * 0.01f))).ToList();
     }
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
