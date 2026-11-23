@@ -23,7 +23,7 @@ jobs:
         with:
           fetch-depth: 0 # date du dernier commit : ZIP reproductible (scripts/package.sh)
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
