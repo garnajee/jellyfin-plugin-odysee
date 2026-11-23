@@ -71,6 +71,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PlayPathBuilder>();
         serviceCollection.AddSingleton<OdyseeItemLookup>();
 
+        // Conservation (ADR-002 §3) : registre, hôte, contenu du dossier et service de fond.
+        serviceCollection.AddSingleton<RetentionRegistry>();
+        serviceCollection.AddSingleton<IRetentionHost, RetentionHost>();
+        serviceCollection.AddSingleton<RetentionCatalog>();
+        serviceCollection.AddHostedService<RetentionService>();
+
         // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). Le réglage de taille du cache disque
         // (50 à 500 Mo) viendra de la configuration au lot L8 ; défaut 500 Mo.
         serviceCollection.AddSingleton(provider => new BoundedMemoryCache(BoundedMemoryCache.DefaultMaxBytes, provider.GetRequiredService<TimeProvider>()));

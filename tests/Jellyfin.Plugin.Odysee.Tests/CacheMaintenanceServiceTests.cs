@@ -76,9 +76,14 @@ public sealed class CacheMaintenanceServiceTests : IDisposable
         ((PathsProxy)(object)paths).CachePath = _root;
         ((PathsProxy)(object)paths).DataPath = Path.Combine(_root, "data");
         services.AddSingleton(paths);
+        services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, LibraryProxy>());
+        services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Channels.IChannelManager, LibraryProxy>());
+        services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Library.IUserManager, LibraryProxy>());
+        services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Library.IUserDataManager, LibraryProxy>());
         new PluginServiceRegistrator().RegisterServices(services, null!);
         using var provider = services.BuildServiceProvider();
 
+        Assert.Contains(provider.GetServices<IHostedService>(), h => h is Jellyfin.Plugin.Odysee.Catalog.RetentionService);
         var hosted = provider.GetServices<IHostedService>().OfType<CacheMaintenanceService>().ToList();
 
         Assert.Single(hosted);

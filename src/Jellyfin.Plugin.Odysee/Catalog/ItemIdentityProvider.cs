@@ -30,6 +30,14 @@ public interface IItemIdentityProvider
     /// <returns>L'Id externe.</returns>
     /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
     string GetItemExternalId(string claimId);
+
+    /// <summary>
+    /// Calcule l'Id Jellyfin d'un dossier créé par le plugin (<c>retention</c>), non calculable sans la clé.
+    /// </summary>
+    /// <param name="folderName">Nom logique du dossier.</param>
+    /// <returns>L'Id du dossier.</returns>
+    /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
+    Guid GetFolderId(string folderName);
 }
 
 /// <summary>
@@ -102,6 +110,17 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
         }
 
         return ItemIdentity.ComputeItemExternalId(key, claimId);
+    }
+
+    /// <inheritdoc />
+    public Guid GetFolderId(string folderName)
+    {
+        if (Ensure().Key is not { } key)
+        {
+            throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
+        }
+
+        return ItemIdentity.ComputeFolderGuid(key, folderName);
     }
 
     /// <inheritdoc />

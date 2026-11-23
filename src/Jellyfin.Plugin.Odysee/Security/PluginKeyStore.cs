@@ -333,47 +333,7 @@ public sealed partial class PluginKeyStore : IPluginKeyStore
 
     /// <summary>Écrit un fichier de façon atomique. Faux si <paramref name="overwrite"/> est faux et que la cible existe.</summary>
     private static bool WriteAtomically(string path, byte[] content, bool overwrite)
-    {
-        var directory = Path.GetDirectoryName(path)!;
-        var temp = Path.Combine(directory, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture) + ".tmp");
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-        };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = FileMode600;
-        }
-
-        try
-        {
-            using (var stream = new FileStream(temp, options))
-            {
-                stream.Write(content);
-                stream.Flush(flushToDisk: true);
-            }
-
-            try
-            {
-                File.Move(temp, path, overwrite);
-            }
-            catch (IOException) when (!overwrite && File.Exists(path))
-            {
-                return false;
-            }
-
-            return true;
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
-        }
-    }
+        => AtomicFile.Write(path, content, overwrite);
 
     [GeneratedRegex(@"^[a-z0-9-]{1,32}\z", RegexOptions.CultureInvariant)]
     private static partial Regex KeyNameRegex();

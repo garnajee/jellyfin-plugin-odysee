@@ -134,4 +134,12 @@ public class ItemIdentityTests
     [InlineData(null, false)]
     public void IsKeyedExternalId_RecognisesOnlyTheCurrentFormat(string? id, bool expected)
         => Assert.Equal(expected, ItemIdentity.IsKeyedExternalId(id));
+
+    [Fact]
+    public void RetentionFolderId_IsFrozen_AndNotComputableWithoutTheKey()
+    {
+        Assert.Equal(new Guid("69176abc-a55a-b58d-c856-9017d3723ece"), ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), "retention"));
+        Assert.NotEqual(ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), "retention"), ItemIdentity.ComputeFolderGuid(FakeKeyStore.KeyFor("other"), "retention"));
+        Assert.Throws<ArgumentException>(() => ItemIdentity.ComputeFolderGuid(new byte[8], "retention"));
+    }
 }

@@ -180,6 +180,11 @@ internal sealed class FakeIdentity : Jellyfin.Plugin.Odysee.Catalog.IItemIdentit
 {
     public bool IsAvailable { get; set; } = true;
 
+    public Guid GetFolderId(string folderName)
+        => IsAvailable
+            ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), folderName)
+            : throw new InvalidOperationException("Clé d'identité indisponible.");
+
     public string GetItemExternalId(string claimId)
         => IsAvailable
             ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), claimId)

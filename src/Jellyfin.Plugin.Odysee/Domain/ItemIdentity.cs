@@ -129,6 +129,24 @@ public static class ItemIdentity
     }
 
     /// <summary>
+    /// Calcule l'Id Jellyfin d'un dossier créé par le plugin (conservation) : les 16 premiers octets de
+    /// <c>HMAC-SHA256(clé, "odysee:folder:" + nom)</c> (ADR-002 §1). Non calculable sans la clé.
+    /// </summary>
+    /// <param name="identityKey">Clé d'identité (au moins 32 octets).</param>
+    /// <param name="folderName">Nom logique du dossier (<c>retention</c>).</param>
+    /// <returns>L'Id du dossier.</returns>
+    public static Guid ComputeFolderGuid(ReadOnlySpan<byte> identityKey, string folderName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(folderName);
+        if (identityKey.Length < MinimumKeySize)
+        {
+            throw new ArgumentException("Clé d'identité trop courte.", nameof(identityKey));
+        }
+
+        return new Guid(HMACSHA256.HashData(identityKey, Encoding.UTF8.GetBytes(FolderHmacDomain + folderName)).AsSpan(0, 16));
+    }
+
+    /// <summary>
     /// Calcule l'Id Jellyfin d'une vidéo Odysee à partir de son Id externe.
     /// </summary>
     /// <param name="externalId">Id externe (<see cref="ComputeItemExternalId"/>).</param>
