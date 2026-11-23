@@ -8,6 +8,8 @@
 - Amendé le 2026-11-22 (résultats L0) : résultats du lot L0 (`docs/phase3/l0-results.md`) et décision humaine du
   2026-11-22 sur « Reprendre » (`docs/decisions.md`) intégrés dans les ADR-001 à ADR-005 et ADR-008 (§4 ter
   ci-dessous).
+- Amendé le 2026-11-23 (résultats L7) : essais en conteneur du lot L7 (`docs/playback/README.md`) intégrés dans
+  l'ADR-003, avec des retouches de l'ADR-004 §5, de l'ADR-006 §3 et du plan (§4 quater ci-dessous).
 - Cible : **Jellyfin 12.4** (`jellyfin/jellyfin@83d0d0e`), `net10.0`, `targetAbi 12.4.0.0`, plugin serveur seul.
 - Entrées :
   - [`MASTERPROMPT.md`](../../MASTERPROMPT.md) ;
@@ -265,6 +267,21 @@ Non couverts par L0 : L0.11 à L0.13 (non exécutés), Android et Android TV (hu
 
 Les marqueurs « VÉRIFIÉ (L0.x, 2026-11-22) » des ADR portent la date du rapport L0 ; les dates des essais
 (2026-11-20 ou 2026-11-22) figurent dans `docs/phase3/l0-results.md`.
+
+### 4 quater. Résultats du lot L7 → ADR (`docs/playback/README.md`, 2026-11-23)
+
+| Résultat | ADR | Traitement |
+|---|---|---|
+| Réponse « Id inconnu » par exécution de l'action de l'hôte avec un Id aléatoire, parité sur 16 routes | 003 §3a | Remplace `ResourceNotFoundException` ; oracle de temps résiduel (`X-Response-Time-ms`, ~5 ms) accepté |
+| `moov` de plus de 4 Mio | 003 §5 | 4 premiers Mio analysés ; piste audio non atteinte → `AudioAssumed` (AAC), risque documenté |
+| Claim engagé (requête de flux depuis moins de 30 min) | 003 §8 | Hors seau de l'utilisateur, jamais refusé (sauf gel après un 429), inscrit dans la fenêtre du foyer |
+| Empreinte des statistiques | 003 §8, 006 §3 | Clé tirée à chaque démarrage, et non la clé d'identité (statistiques non persistées) |
+| Non implémentés | 003 §5, §6 ; 004 §5 | Filet `PlaybackStart` reporté ; option « codec non vérifié » → L8 ; `OdyseeIdentityResolver` → L9 |
+| Bug de l'hôte | 003 (amendement L7) | `POST PlaybackInfo` par clé API avec profil → 500, corps générique, sans fuite |
+
+VÉRIFIÉ (L7, 2026-11-23) : V1 (Chromium), V3, V4, V5 (conteneur et unitaire), V5 bis (nginx par défaut), V5
+quinquies (unitaire, M1), V6, V8 bis, V8 ter (administrateur), V13. Restent NON VÉRIFIÉS : Android et Android TV (V2),
+HTTPS seul (V14), nginx avec `KnownProxies`, gel après un vrai 429 d'Odysee, NAS (V10).
 
 ## 5. Décisions nécessitant un arbitrage humain
 
