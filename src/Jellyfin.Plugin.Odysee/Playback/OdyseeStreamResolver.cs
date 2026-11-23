@@ -141,7 +141,7 @@ public sealed class OdyseeStreamResolver : IOdyseeStreamResolver
         var signed = located.Url;
         var now = _timeProvider.GetUtcNow();
         var expiry = now + OdyseeConstants.SignedUrlMaxCacheDuration;
-        if (located.ExpiresAt is { } rssExp && rssExp - ExpiryMargin < expiry)
+        if (located.ExpiresAt is { } rssExp && rssExp > DateTimeOffset.MinValue + ExpiryMargin && rssExp - ExpiryMargin < expiry)
         {
             expiry = rssExp - ExpiryMargin;
         }
