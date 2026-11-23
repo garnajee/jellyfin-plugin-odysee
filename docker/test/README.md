@@ -16,15 +16,22 @@ scripts/test-env.sh logs | down
 FORCE=1 scripts/test-env.sh reset        # supprime docker/test/config/
 ```
 
-**Après un `reset`** : faire `up` et `bootstrap`, puis un **second** `scripts/test-env.sh down && scripts/test-env.sh up`.
-Sans ce second redémarrage, le montage imbriqué du plugin (`/config/data/plugins/Odysee_*`) n'apparaît pas dans le
-conteneur (constaté le 2026-11-20, lot L0 ; cause exacte non étudiée).
-Vérifier ensuite la ligne `Loaded plugin: Odysee <version>`.
+**Après un `reset`** : créer `docker/test/config/data/plugins` avant `up`
+(`mkdir -p docker/test/config/data/plugins`). Sans ce dossier, le montage imbriqué du plugin
+(`/config/data/plugins/Odysee_*`) échoue : `mkdirat .../config/data/plugins: no such file or directory`, constaté le
+2026-11-23. C'est la cause du « second `down`/`up` » observé au lot L0. Lancer ensuite `up` puis `bootstrap`, et
+vérifier la ligne `Loaded plugin: Odysee <version>`.
 
-**Avant le premier essai du modèle de source dynamique** (ADR-003 §2) sur une base qui a connu le modèle statique du
-prototype : faire un `reset`. Les sources statiques déjà enregistrées (`channelmediasourceinfos.json`) ne sont
-réécrites que si l'élément est nouveau ou mis à jour de force (`ChannelManager.cs` L1171-1182, v12.4), et
-fausseraient les essais.
+Le `reset` supprime aussi `config/logging.json`. Pour les journaux Debug du plugin, recréer ce fichier avec
+`"Jellyfin.Plugin.Odysee": "Debug"` sous `Serilog.MinimumLevel.Override`, puis redémarrer le conteneur.
+
+`bootstrap` ne crée que `admin` et `alice`. Un second utilisateur standard (`bob`) se crée par l'API
+d'administration (`POST /Users/New`), avec un mot de passe aléatoire gardé hors du dépôt (fichier 0600 sous `/tmp`).
+
+**Modèle de source dynamique** (ADR-003 §2, lot L7) : au premier démarrage, le plugin migre une base qui a connu le
+modèle statique du prototype. Il remet `Path` à null et supprime `channelmediasourceinfos.json` pour chaque vidéo
+Odysee, puis note `SourceModelVersion=1` dans sa configuration. Vérifié en conteneur le 2026-11-23 sur 80 éléments.
+Un `reset` n'est donc plus nécessaire pour cette raison.
 
 `bootstrap` écrit le jeton API de test dans `docker/test/.env.token` (ignoré par git, droits 600).
 Seuls ses 4 premiers caractères sont affichés. Les scripts utilisent `docker compose`, ou à défaut
