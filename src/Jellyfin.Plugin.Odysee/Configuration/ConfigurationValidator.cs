@@ -11,6 +11,27 @@ public static class ConfigurationValidator
     /// <summary>Longueur maximale acceptée d'une classification.</summary>
     public const int MaxOfficialRatingLength = 32;
 
+    /// <summary>Taille de cache disque par défaut (Mo).</summary>
+    public const int DefaultDiskCacheMegabytes = 500;
+
+    /// <summary>Durée de cache des miniatures par défaut (minutes).</summary>
+    public const int DefaultThumbnailMinutes = 15;
+
+    /// <summary>Budget de claims distincts par fenêtre, par défaut.</summary>
+    public const int DefaultGlobalNewClaims = 2;
+
+    /// <summary>Fenêtre du budget par défaut (secondes).</summary>
+    public const int DefaultWindowSeconds = 120;
+
+    /// <summary>Plafond global de relais par défaut.</summary>
+    public const int DefaultMaxRelays = 4;
+
+    /// <summary>Plafond global de résolutions RSS par défaut.</summary>
+    public const int DefaultRssResolutions = 6;
+
+    /// <summary>Durée de vie maximale d'un relais par défaut (minutes).</summary>
+    public const int DefaultRelayLeaseMinutes = 240;
+
     /// <summary>
     /// Ramène chaque valeur dans ses bornes et fixe la version du schéma.
     /// </summary>
@@ -43,6 +64,21 @@ public static class ConfigurationValidator
             corrected.Add(nameof(PluginConfiguration.PlaybackPathMode));
         }
 
+        Bound(configuration.DiskCacheMaxMegabytes, 50, 500, v => configuration.DiskCacheMaxMegabytes = v, nameof(PluginConfiguration.DiskCacheMaxMegabytes), corrected);
+        Bound(configuration.ThumbnailCacheMinutes, 1, 60, v => configuration.ThumbnailCacheMinutes = v, nameof(PluginConfiguration.ThumbnailCacheMinutes), corrected);
+        Bound(configuration.GlobalNewClaimsPerWindow, 1, 10, v => configuration.GlobalNewClaimsPerWindow = v, nameof(PluginConfiguration.GlobalNewClaimsPerWindow), corrected);
+        Bound(configuration.RateWindowSeconds, 30, 600, v => configuration.RateWindowSeconds = v, nameof(PluginConfiguration.RateWindowSeconds), corrected);
+        Bound(configuration.MaxRelaysGlobal, 1, 16, v => configuration.MaxRelaysGlobal = v, nameof(PluginConfiguration.MaxRelaysGlobal), corrected);
+        Bound(configuration.GlobalRssResolutionsPerWindow, 2, 30, v => configuration.GlobalRssResolutionsPerWindow = v, nameof(PluginConfiguration.GlobalRssResolutionsPerWindow), corrected);
+        Bound(configuration.RelayLeaseMaxMinutes, 15, 720, v => configuration.RelayLeaseMaxMinutes = v, nameof(PluginConfiguration.RelayLeaseMaxMinutes), corrected);
+
+        // Le plafond de résolutions RSS (claims engagés compris) ne peut pas être inférieur au budget de nouveaux claims.
+        if (configuration.GlobalRssResolutionsPerWindow < configuration.GlobalNewClaimsPerWindow)
+        {
+            configuration.GlobalRssResolutionsPerWindow = configuration.GlobalNewClaimsPerWindow;
+            corrected.Add(nameof(PluginConfiguration.GlobalRssResolutionsPerWindow));
+        }
+
         if (configuration.SourceModelVersion < 0)
         {
             configuration.SourceModelVersion = 0;
@@ -50,6 +86,17 @@ public static class ConfigurationValidator
 
         configuration.ConfigVersion = PluginConfiguration.CurrentConfigVersion;
         return corrected;
+    }
+
+    private static void Bound(int value, int min, int max, Action<int> set, string name, List<string> corrected)
+    {
+        // Hors bornes : ramené à la borne la plus proche (600 Mo -> 500, 0 min -> 1).
+        var bounded = Math.Clamp(value, min, max);
+        if (bounded != value)
+        {
+            set(bounded);
+            corrected.Add(name);
+        }
     }
 
     private static bool ContainsControl(string value)

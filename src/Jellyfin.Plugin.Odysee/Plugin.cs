@@ -34,6 +34,9 @@ public class Plugin : BasePlugin<PluginConfiguration>
     /// </summary>
     public static Plugin? Instance { get; private set; }
 
+    /// <summary>Levé après chaque enregistrement de la configuration par l'administrateur (applique les réglages à chaud).</summary>
+    public static event EventHandler? ConfigurationApplied;
+
     /// <inheritdoc />
     public override string Name => OdyseeConstants.ChannelName;
 
@@ -60,6 +63,7 @@ public class Plugin : BasePlugin<PluginConfiguration>
         }
 
         base.UpdateConfiguration(configuration);
+        ConfigurationApplied?.Invoke(null, EventArgs.Empty);
     }
 
     /// <summary>
@@ -88,9 +92,11 @@ public class Plugin : BasePlugin<PluginConfiguration>
     /// </summary>
     private void MigrateConfiguration()
     {
-        if (Configuration.ConfigVersion < PluginConfiguration.CurrentConfigVersion)
+        // Normalisé à CHAQUE chargement (fichier XML édité à la main) ; sauvegardé seulement si quelque chose a changé.
+        var needsSave = Configuration.ConfigVersion < PluginConfiguration.CurrentConfigVersion;
+        var corrected = ConfigurationValidator.Normalize(Configuration);
+        if (needsSave || corrected.Count > 0)
         {
-            ConfigurationValidator.Normalize(Configuration);
             SaveConfiguration();
         }
     }

@@ -67,6 +67,12 @@ internal sealed class FakeSettings : IOdyseeSettings
     public string OfficialRating { get; set; } = "PG-13";
 
     public bool ShowRestrictedAsUnavailable { get; set; } = true;
+
+    public bool Enabled { get; set; } = true;
+
+    public TimeSpan ThumbnailTtl { get; set; } = TimeSpan.FromMinutes(15);
+
+    public bool RefuseUnverifiedCodec { get; set; }
 }
 
 /// <summary>Magasin de clés en mémoire, à clés déterministes (octets 0..31 décalés par le nom).</summary>
