@@ -28,6 +28,9 @@ public enum OdyseeApiErrorKind
 
     /// <summary>Disjoncteur ouvert : appel non tenté.</summary>
     CircuitOpen,
+
+    /// <summary>Redirection signée refusée (schéma, port, hôte ou forme hors des règles d'ADR-003 §3c).</summary>
+    UntrustedRedirect,
 }
 
 /// <summary>
@@ -74,6 +77,9 @@ public sealed class OdyseeApiException : Exception
 
     /// <summary>Gets le code JSON-RPC (si <see cref="OdyseeApiErrorKind.JsonRpc"/>).</summary>
     public int? RpcCode { get; init; }
+
+    /// <summary>Gets a value indicating whether l'échec est transitoire (un réessai unique est alors permis, ADR-001 §5).</summary>
+    public bool IsTransient { get; init; }
 
     /// <summary>Gets le délai demandé par Odysee avant un nouvel essai (429).</summary>
     public TimeSpan? RetryAfter { get; init; }
