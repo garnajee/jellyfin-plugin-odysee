@@ -80,10 +80,12 @@ public sealed class CacheMaintenanceServiceTests : IDisposable
         services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Channels.IChannelManager, LibraryProxy>());
         services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Library.IUserManager, LibraryProxy>());
         services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Library.IUserDataManager, LibraryProxy>());
+        services.AddSingleton(DispatchProxy.Create<MediaBrowser.Model.IO.IFileSystem, LibraryProxy>());
         new PluginServiceRegistrator().RegisterServices(services, null!);
         using var provider = services.BuildServiceProvider();
 
         Assert.Contains(provider.GetServices<IHostedService>(), h => h is Jellyfin.Plugin.Odysee.Catalog.RetentionService);
+        Assert.Contains(provider.GetServices<IHostedService>(), h => h is Jellyfin.Plugin.Odysee.Search.SearchPurgeService);
         var hosted = provider.GetServices<IHostedService>().OfType<CacheMaintenanceService>().ToList();
 
         Assert.Single(hosted);

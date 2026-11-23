@@ -1,11 +1,10 @@
-// PROTOTYPE phase 0
 using System;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Odysee.Search;
 using MediaBrowser.Controller.Library;
 using Xunit;
 
-namespace Jellyfin.Plugin.Odysee.Tests;
+namespace Jellyfin.Plugin.Odysee.Tests.Search;
 
 public class SearchProviderTests
 {

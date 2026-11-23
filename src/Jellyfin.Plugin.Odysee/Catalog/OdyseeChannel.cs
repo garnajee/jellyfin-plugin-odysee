@@ -34,6 +34,7 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
 
     private readonly FolderCatalog _catalog;
     private readonly RetentionCatalog _retention;
+    private readonly ISearchClaimSource _searches;
     private readonly IServerApplicationHost _appHost;
     private readonly CatalogItemMapper _mapper;
     private readonly IOdyseeSettings _settings;
@@ -45,17 +46,19 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
     /// </summary>
     /// <param name="catalog">Contenu des dossiers (tendances, récents, recherche, conservation).</param>
     /// <param name="retention">Contenu du dossier de conservation.</param>
+    /// <param name="searches">Dossiers de recherche en mémoire (le terme n'existe que là).</param>
     /// <param name="appHost">Hôte serveur (adresse locale).</param>
     /// <param name="pathBuilder">Constructeur d'URL.</param>
     /// <param name="settings">Réglages.</param>
     /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
     /// <param name="logger">Journal.</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
-    public OdyseeChannel(FolderCatalog catalog, RetentionCatalog retention, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger, TimeProvider? timeProvider = null)
+    public OdyseeChannel(FolderCatalog catalog, RetentionCatalog retention, ISearchClaimSource searches, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger, TimeProvider? timeProvider = null)
     {
         _identity = identity;
         _catalog = catalog;
         _retention = retention;
+        _searches = searches;
         _appHost = appHost;
         _settings = settings;
         _mapper = new CatalogItemMapper(identity, pathBuilder, settings, timeProvider);
@@ -130,7 +133,9 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
         }
         else if (folderId.StartsWith(SearchFolderPrefix, StringComparison.Ordinal) && folderId.Length > SearchFolderPrefix.Length)
         {
-            claims = await _catalog.SearchAsync(folderId[SearchFolderPrefix.Length..], OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+            // Aucun appel Odysee : la matérialisation a déjà retenu les claims. Sans entrée (redémarrage, purge), liste
+            // vide : les enfants sont purgés, acceptable pour une recherche (ADR-002 §7).
+            claims = _searches.ResolveClaims(folderId[SearchFolderPrefix.Length..]) ?? Array.Empty<CatalogEntry>();
         }
         else
         {

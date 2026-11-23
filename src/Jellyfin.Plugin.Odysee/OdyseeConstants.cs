@@ -58,4 +58,9 @@ public static class OdyseeConstants
     /// Nombre d'éléments par dossier du canal.
     /// </summary>
     public const int FolderItemCount = 20;
+
+    /// <summary>
+    /// Type de claim portant l'Id de l'utilisateur dans le principal de la requête (<c>InternalClaimTypes.UserId</c>).
+    /// </summary>
+    public const string UserIdClaimType = "Jellyfin-UserId";
 }

@@ -115,7 +115,7 @@ public class FolderCatalogTests
         var catalog = new FakeCatalog(_ => new[] { a, paid, b });
         var text = new FakeText(b.ClaimId!, paid.ClaimId!, a.ClaimId!);
 
-        var result = await Create(catalog, text).SearchAsync("linux", 20, CancellationToken.None);
+        var result = await Create(catalog, text).SearchAsync("linux", "k-linux", 20, CancellationToken.None);
 
         Assert.Equal(new[] { b.ClaimId, paid.ClaimId, a.ClaimId }, result.Select(c => c.Claim.ClaimId));
         Assert.Equal(new[] { ClaimAccessReason.Allowed, ClaimAccessReason.Paid, ClaimAccessReason.Allowed }, result.Select(c => c.Reason));
@@ -131,8 +131,8 @@ public class FolderCatalogTests
         var catalog = new FakeCatalog(_ => Array.Empty<OdyseeClaim>());
         var text = new FakeText();
         var listing = Create(catalog, text);
-        Assert.Empty(await listing.SearchAsync("nothing", 20, CancellationToken.None));
-        Assert.Empty(await listing.SearchAsync("nothing", 20, CancellationToken.None));
+        Assert.Empty(await listing.SearchAsync("nothing", "k-nothing", 20, CancellationToken.None));
+        Assert.Empty(await listing.SearchAsync("nothing", "k-nothing", 20, CancellationToken.None));
         Assert.Empty(catalog.Queries);
         Assert.Equal(1, text.Calls);
     }
@@ -155,7 +155,7 @@ public class FolderCatalogTests
             new ThumbnailUrlCache(cache),
             time);
 
-        var result = await listing.SearchAsync("linux", 20, CancellationToken.None);
+        var result = await listing.SearchAsync("linux", "k-linux", 20, CancellationToken.None);
 
         Assert.Equal(a.ClaimId, Assert.Single(result).Claim.ClaimId);
         Assert.Equal(2, handler.Requests.Count);
@@ -171,7 +171,7 @@ public class FolderCatalogTests
         var catalog = new FakeCatalog(_ => new[] { a, paid });
         var text = new FakeText(a.ClaimId!, paid.ClaimId!);
 
-        var result = await Create(catalog, text, new FakeSettings { ShowRestrictedAsUnavailable = false }).SearchAsync("linux", 20, CancellationToken.None);
+        var result = await Create(catalog, text, new FakeSettings { ShowRestrictedAsUnavailable = false }).SearchAsync("linux", "k-linux", 20, CancellationToken.None);
 
         Assert.Equal(a.ClaimId, Assert.Single(result).Claim.ClaimId);
     }
@@ -187,7 +187,7 @@ public class FolderCatalogTests
         bad.Value.ReleaseTime = Claims.Now.AddDays(1).ToUnixTimeSeconds();
         var catalog = new FakeCatalog(_ => new[] { bad });
 
-        var result = await Create(catalog, new FakeText(bad.ClaimId!)).SearchAsync("linux", 20, CancellationToken.None);
+        var result = await Create(catalog, new FakeText(bad.ClaimId!)).SearchAsync("linux", "k-linux", 20, CancellationToken.None);
 
         Assert.Empty(result);
     }
