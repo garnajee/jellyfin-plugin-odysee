@@ -19,8 +19,8 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 | Phase | Statut | Responsables |
 |---|---|---|
 | 0/1 — Audit et faisabilité | TERMINÉE — audit : validé avec réserves (tests clients réels restants) | architecte, expert API Jellyfin, expert Odysee, expert auth |
-| 2 — Architecture | à faire | architecte, sécurité, auditeur |
-| 3 — Socle du plugin | à faire | backend, docker, tests |
+| 2 — Architecture | TERMINÉE — ADR amendés (revue sécurité + résultats L0), `docs/architecture/` | architecte, sécurité, auditeur |
+| 3 — Socle du plugin | TERMINÉE — L0 (risques), L1 (socle, CI), L2 (garde financière) ; 476 tests | backend, docker, tests |
 | 4 — Catalogue et recherche | à faire | bibliothèque, backend |
 | 5 — Authentification | à faire | auth, sécurité |
 | 6 — Lecture | à faire | lecture vidéo |
@@ -55,8 +55,8 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 
 ## Avant de figer l'architecture de lecture
 
-- [ ] Test client Web : saut au-delà de 10 min (le navigateur réutilise-t-il l'URL CDN après la 302 ?)
-- [ ] Tests clients Android et Android TV (affichage du canal, lecture, erreur `NoCompatibleStream`)
+- [x] Test client Web : la 302 casse les sauts tardifs → relais serveur (Chromium + Firefox, L0.2)
+- [ ] Tests clients Android et Android TV par l'humain (checklist H1–H10 dans `docs/phase3/l0-results.md`)
 - [ ] Vérification sur le NAS : en-têtes ajoutés par le proxy inverse DSM (garde loopback)
 
 ## Note sur les agents
