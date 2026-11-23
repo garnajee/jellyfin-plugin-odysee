@@ -85,4 +85,26 @@ public class BoundedMemoryCacheTests
         Assert.Throws<ArgumentOutOfRangeException>(() => cache.Set("k", 1, 10, TimeSpan.Zero));
         Assert.Throws<ArgumentException>(() => cache.Set(string.Empty, 1, 10, TimeSpan.FromMinutes(1)));
     }
+
+    [Fact]
+    public void EntrySize_HasAFloorOf64Bytes()
+    {
+        using var cache = new BoundedMemoryCache(10_000);
+        Assert.True(cache.Set("a", "x", 1, TimeSpan.FromMinutes(1)));
+        Assert.True(cache.Set("b", "y", 0, TimeSpan.FromMinutes(1)));
+        Assert.Equal(128, cache.Stats().EstimatedBytes);
+    }
+
+    [Fact]
+    public void ManyTinyEntries_CannotExceedTheByteLimit()
+    {
+        using var cache = new BoundedMemoryCache(640);
+        for (var i = 0; i < 100; i++)
+        {
+            cache.Set("k" + i, i, 1, TimeSpan.FromMinutes(1));
+        }
+
+        Assert.True(cache.Stats().EstimatedBytes <= 640);
+        Assert.True(cache.Stats().Entries <= 10);
+    }
 }

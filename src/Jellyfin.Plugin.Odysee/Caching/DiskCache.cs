@@ -34,6 +34,12 @@ public sealed class DiskCacheOptions
     /// <summary>Gets or sets la limite demandée en Mo (défaut 500, ramenée dans 50 à 500).</summary>
     public int MaxMegabytes { get; set; } = 500;
 
+    /// <summary>Plafond du nombre d'entrées (revue de sécurité L6, F3) : borne le coût des parcours et l'occupation en inodes.</summary>
+    public const int DefaultMaxEntries = 20_000;
+
+    /// <summary>Gets or sets le nombre maximal d'entrées (éviction LRU au-delà ; défaut 20 000).</summary>
+    public int MaxEntries { get; set; } = DefaultMaxEntries;
+
     /// <summary>Gets la limite effective en octets, toujours dans [50 Mo, 500 Mo].</summary>
     public long EffectiveMaxBytes => Math.Clamp(MaxMegabytes * 1_000_000L, FloorBytes, CeilingBytes);
 }
@@ -106,13 +112,15 @@ public sealed class DiskCache : IDisposable
     private readonly ILogger? _logger;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Item> _index = new(StringComparer.Ordinal);
+    private readonly LinkedList<string> _lru = new();
+    private readonly SortedSet<(long Expiry, string Name)> _expiries = new(new ExpiryComparer());
+    private readonly int _maxEntries;
     private readonly HashSet<string> _activeTemporaries = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim[] _keyLocks = Enumerable.Range(0, StripeCount).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     private long _committed;
     private long _reserved;
     private long _peak;
-    private long _sequence;
     private int _inFlight;
     private long _hits;
     private long _misses;
@@ -129,7 +137,7 @@ public sealed class DiskCache : IDisposable
     /// <param name="logger">Journal.</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
     public DiskCache(IApplicationPaths applicationPaths, DiskCacheOptions options, ILogger<DiskCache> logger, TimeProvider? timeProvider = null)
-        : this(RootOf(applicationPaths), ArgumentNullGuard(options).EffectiveMaxBytes, logger, timeProvider)
+        : this(RootOf(applicationPaths), ArgumentNullGuard(options).EffectiveMaxBytes, logger, timeProvider, options.MaxEntries)
     {
     }
 
@@ -141,10 +149,13 @@ public sealed class DiskCache : IDisposable
     /// <param name="maxBytes">Limite en octets.</param>
     /// <param name="logger">Journal (facultatif).</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
-    internal DiskCache(string root, long maxBytes, ILogger? logger, TimeProvider? timeProvider)
+    /// <param name="maxEntries">Plafond du nombre d'entrées.</param>
+    internal DiskCache(string root, long maxBytes, ILogger? logger, TimeProvider? timeProvider, int maxEntries = DiskCacheOptions.DefaultMaxEntries)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxBytes, 0);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxEntries, 0);
+        _maxEntries = maxEntries;
         _root = root;
         _maxBytes = Math.Min(maxBytes, DiskCacheOptions.CeilingBytes);
         _logger = logger;
@@ -154,6 +165,15 @@ public sealed class DiskCache : IDisposable
 
     /// <summary>Gets la limite stricte en octets.</summary>
     public long MaxBytes => _maxBytes;
+
+    /// <summary>Gets le plafond du nombre d'entrées.</summary>
+    public int MaxEntries => _maxEntries;
+
+    /// <summary>Gets a value indicating whether gets une valeur indiquant si le cache est désactivé (racine ou sous-dossier lien symbolique, revue de sécurité L6, F5).</summary>
+    public bool IsDisabled => DisabledReason is not null;
+
+    /// <summary>Gets la raison de la désactivation (sans chemin complet), ou null.</summary>
+    public string? DisabledReason { get; private set; }
 
     /// <summary>
     /// Lit une entrée. Une entrée absente, expirée ou illisible est un défaut de cache.
@@ -165,6 +185,11 @@ public sealed class DiskCache : IDisposable
     public async Task<DiskCacheEntry?> TryGetAsync(CacheNamespace ns, string key, CancellationToken cancellationToken)
     {
         var name = NameOf(ns, key);
+        if (IsDisabled)
+        {
+            return null;
+        }
+
         lock (_gate)
         {
             if (!_index.TryGetValue(name, out var item))
@@ -181,7 +206,7 @@ public sealed class DiskCache : IDisposable
                 return null;
             }
 
-            item.Sequence = ++_sequence; // LRU
+            Touch(item); // LRU
         }
 
         var entry = await ReadAsync(PathOf(ns, name), cancellationToken).ConfigureAwait(false);
@@ -217,6 +242,11 @@ public sealed class DiskCache : IDisposable
     public async Task<bool> SetAsync(CacheNamespace ns, string key, ReadOnlyMemory<byte> content, string contentType, TimeSpan? timeToLive, CancellationToken cancellationToken)
     {
         var name = NameOf(ns, key);
+        if (IsDisabled)
+        {
+            return false;
+        }
+
         var gate = _keyLocks[StripeOf(name)];
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -246,6 +276,11 @@ public sealed class DiskCache : IDisposable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(factory);
+        if (IsDisabled)
+        {
+            return await factory(cancellationToken).ConfigureAwait(false);
+        }
+
         var cached = await TryGetAsync(ns, key, cancellationToken).ConfigureAwait(false);
         if (cached is not null)
         {
@@ -313,6 +348,11 @@ public sealed class DiskCache : IDisposable
     /// </summary>
     public void Sweep()
     {
+        if (IsDisabled)
+        {
+            return;
+        }
+
         lock (_gate)
         {
             foreach (var (name, item) in _index.ToList())
@@ -333,7 +373,7 @@ public sealed class DiskCache : IDisposable
                     var dir = DirectoryOf(ns);
                     if (Directory.Exists(dir))
                     {
-                        onDisk += new DirectoryInfo(dir).EnumerateFiles("*" + FileExtension).Sum(f => f.Length);
+                        onDisk += new DirectoryInfo(dir).EnumerateFiles("*" + FileExtension).Where(f => f.LinkTarget is null).Sum(f => Align(f.Length));
                     }
                 }
 
@@ -402,6 +442,11 @@ public sealed class DiskCache : IDisposable
     {
         try
         {
+            if (new FileInfo(path).LinkTarget is not null)
+            {
+                return null; // lien symbolique : jamais suivi (F5)
+            }
+
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, useAsync: true);
             var bytes = new byte[stream.Length];
             await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
@@ -461,7 +506,7 @@ public sealed class DiskCache : IDisposable
                 return null;
             }
 
-            item.Sequence = ++_sequence;
+            Touch(item);
         }
 
         return await ReadAsync(PathOf(ns, name), cancellationToken).ConfigureAwait(false);
@@ -476,7 +521,7 @@ public sealed class DiskCache : IDisposable
             throw new ArgumentException("content type too long", nameof(contentType));
         }
 
-        long size = HeaderFixedSize + typeBytes.Length + content.Length;
+        var size = Align(HeaderFixedSize + typeBytes.Length + content.Length);
         var expiry = ttl is null ? -1L : _time.GetUtcNow().Add(ttl.Value).ToUnixTimeMilliseconds();
         string? temporary = null;
         var final = PathOf(ns, name);
@@ -543,11 +588,10 @@ public sealed class DiskCache : IDisposable
                 {
                     if (_index.TryGetValue(name, out var previous))
                     {
-                        _committed -= previous.Size; // l'ancien fichier vient d'être remplacé par le renommage
+                        UnlinkLocked(name, previous); // l'ancien fichier vient d'être remplacé par le renommage
                     }
 
-                    _index[name] = new Item(ns, size, expiry) { Sequence = ++_sequence };
-                    _committed += size;
+                    AddLocked(name, new Item(ns, size, expiry));
                 }
                 else
                 {
@@ -564,38 +608,87 @@ public sealed class DiskCache : IDisposable
         return committed;
     }
 
-    /// <summary>Évince (expirées d'abord, puis LRU) jusqu'à ce que <paramref name="needed"/> octets tiennent.</summary>
+    /// <summary>
+    /// Évince (expirées d'abord, puis LRU) jusqu'à ce que <paramref name="needed"/> octets et une entrée tiennent. Liste
+    /// chaînée (ordre LRU) et ensemble trié (expirations) : aucun tri de l'index sous le verrou global (F3).
+    /// </summary>
     private bool MakeRoomLocked(long needed)
     {
-        if (_committed + _reserved + needed <= _maxBytes)
+        if (Fits(needed))
         {
             return true;
         }
 
-        foreach (var (name, item) in _index.ToList())
+        var nowMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        while (_expiries.Min is { Name: not null } oldest && oldest.Expiry <= nowMs)
         {
-            if (IsExpired(item))
-            {
-                RemoveLocked(name, item);
-                _evictions++;
-            }
-        }
-
-        foreach (var (name, item) in _index.OrderBy(p => p.Value.Sequence).ToList())
-        {
-            if (_committed + _reserved + needed <= _maxBytes)
-            {
-                break;
-            }
-
-            if (RemoveLocked(name, item))
+            if (_index.TryGetValue(oldest.Name, out var item) && RemoveLocked(oldest.Name, item))
             {
                 _evictions++;
             }
+            else
+            {
+                _expiries.Remove(oldest); // entrée orpheline ou fichier verrouillé : ne pas boucler
+            }
         }
 
-        return _committed + _reserved + needed <= _maxBytes;
+        var node = _lru.First;
+        while (node is not null && !Fits(needed))
+        {
+            var next = node.Next;
+            if (_index.TryGetValue(node.Value, out var item) && RemoveLocked(node.Value, item))
+            {
+                _evictions++;
+            }
+
+            node = next;
+        }
+
+        return Fits(needed);
     }
+
+    private bool Fits(long needed)
+        => _committed + _reserved + needed <= _maxBytes
+           && (needed == 0 ? _index.Count <= _maxEntries : _index.Count + _inFlight + 1 <= _maxEntries);
+
+    private void AddLocked(string name, Item item)
+    {
+        item.Node = _lru.AddLast(name);
+        _index[name] = item;
+        _committed += item.Size;
+        if (item.ExpiryUnixMs >= 0)
+        {
+            _expiries.Add((item.ExpiryUnixMs, name));
+        }
+    }
+
+    private void UnlinkLocked(string name, Item item)
+    {
+        if (item.Node?.List is not null)
+        {
+            _lru.Remove(item.Node);
+        }
+
+        if (item.ExpiryUnixMs >= 0)
+        {
+            _expiries.Remove((item.ExpiryUnixMs, name));
+        }
+
+        _index.Remove(name);
+        _committed -= item.Size;
+    }
+
+    private void Touch(Item item)
+    {
+        if (item.Node?.List is not null)
+        {
+            _lru.Remove(item.Node);
+            _lru.AddLast(item.Node);
+        }
+    }
+
+    /// <summary>Taille occupée sur disque : multiple de 4 096 octets supérieur (blocs du système de fichiers, F3).</summary>
+    private static long Align(long size) => (size + 4095) / 4096 * 4096;
 
     private bool RemoveLocked(string name, Item item)
     {
@@ -610,16 +703,33 @@ public sealed class DiskCache : IDisposable
             return false;
         }
 
-        _index.Remove(name);
-        _committed -= item.Size;
+        UnlinkLocked(name, item);
         return true;
     }
 
     private void Initialize()
     {
+        if (IsLink(_root))
+        {
+            Disable("la racine du cache est un lien symbolique");
+            return;
+        }
+
         foreach (var ns in Enum.GetValues<CacheNamespace>())
         {
-            Directory.CreateDirectory(DirectoryOf(ns));
+            var dir = DirectoryOf(ns);
+            if (IsLink(dir))
+            {
+                Disable("un sous-dossier du cache est un lien symbolique");
+                return;
+            }
+
+            Directory.CreateDirectory(dir);
+            if (IsLink(dir))
+            {
+                Disable("un sous-dossier du cache est un lien symbolique");
+                return;
+            }
         }
 
         lock (_gate)
@@ -631,9 +741,29 @@ public sealed class DiskCache : IDisposable
         }
     }
 
+    private static bool IsLink(string path)
+    {
+        try
+        {
+            return (Directory.Exists(path) || File.Exists(path)) && new FileInfo(path).LinkTarget is not null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // illisible : par prudence, traité comme refusé
+        }
+    }
+
+    private void Disable(string reason)
+    {
+        DisabledReason = reason;
+        _logger?.LogError("Disk cache disabled: {Reason}. Intervention de l'administrateur requise (dossier odysee du cache).", reason);
+    }
+
     private void ScanLocked()
     {
         _index.Clear();
+        _lru.Clear();
+        _expiries.Clear();
         _committed = 0;
         var found = new List<(string Name, Item Item, DateTime Written)>();
         foreach (var ns in Enum.GetValues<CacheNamespace>())
@@ -646,6 +776,11 @@ public sealed class DiskCache : IDisposable
 
             foreach (var file in new DirectoryInfo(dir).EnumerateFiles("*" + FileExtension))
             {
+                if (file.LinkTarget is not null)
+                {
+                    continue; // lien symbolique : ni lu, ni compté, ni supprimé (F5)
+                }
+
                 var name = Path.GetFileNameWithoutExtension(file.Name);
                 var expiry = ReadExpiry(file.FullName);
                 if (expiry is null)
@@ -654,15 +789,13 @@ public sealed class DiskCache : IDisposable
                     continue;
                 }
 
-                found.Add((name, new Item(ns, file.Length, expiry.Value), file.LastWriteTimeUtc));
+                found.Add((name, new Item(ns, Align(file.Length), expiry.Value), file.LastWriteTimeUtc));
             }
         }
 
         foreach (var (name, item, _) in found.OrderBy(f => f.Written))
         {
-            item.Sequence = ++_sequence;
-            _index[name] = item;
-            _committed += item.Size;
+            AddLocked(name, item);
         }
 
         _peak = Math.Max(_peak, _committed + _reserved);
@@ -699,6 +832,11 @@ public sealed class DiskCache : IDisposable
 
             foreach (var file in new DirectoryInfo(dir).EnumerateFiles("*" + TempExtension))
             {
+                if (file.LinkTarget is not null)
+                {
+                    continue;
+                }
+
                 if (_activeTemporaries.Contains(file.FullName))
                 {
                     continue;
@@ -745,6 +883,15 @@ public sealed class DiskCache : IDisposable
 
         public long ExpiryUnixMs { get; }
 
-        public long Sequence { get; set; }
+        public LinkedListNode<string>? Node { get; set; }
+    }
+
+    private sealed class ExpiryComparer : IComparer<(long Expiry, string Name)>
+    {
+        public int Compare((long Expiry, string Name) x, (long Expiry, string Name) y)
+        {
+            var byExpiry = x.Expiry.CompareTo(y.Expiry);
+            return byExpiry != 0 ? byExpiry : string.CompareOrdinal(x.Name, y.Name);
+        }
     }
 }

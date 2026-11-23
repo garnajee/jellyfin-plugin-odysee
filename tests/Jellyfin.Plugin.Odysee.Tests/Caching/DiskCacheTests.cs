@@ -120,7 +120,7 @@ public sealed class DiskCacheTests : IDisposable
     [Fact]
     public async Task Eviction_IsLeastRecentlyUsed()
     {
-        var cache = Create(maxBytes: 10_000);
+        var cache = Create(maxBytes: 40_960); // 10 entrées de 4 096 octets (taille arrondie, F3)
         var payload = new byte[900];
         for (var i = 0; i < 10; i++)
         {
@@ -135,14 +135,14 @@ public sealed class DiskCacheTests : IDisposable
         Assert.Null(await cache.TryGetAsync(CacheNamespace.Images, "k1", default)); // le plus ancien non consulté
         Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k2", default));
         Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k10", default));
-        Assert.True(cache.Stats().Bytes <= 10_000);
+        Assert.True(cache.Stats().Bytes <= 40_960);
         Assert.Equal(1, cache.Stats().Evictions);
     }
 
     [Fact]
     public async Task ExpiredEntries_AreEvictedBeforeLiveOnes()
     {
-        var cache = Create(maxBytes: 10_000);
+        var cache = Create(maxBytes: 40_960);
         var payload = new byte[900];
         await cache.SetAsync(CacheNamespace.Images, "old-but-live", payload, "image/png", null, default);
         for (var i = 0; i < 8; i++)
@@ -159,8 +159,8 @@ public sealed class DiskCacheTests : IDisposable
     [Fact]
     public async Task EntryLargerThanATenthOfTheLimit_IsNotCached()
     {
-        var cache = Create(maxBytes: 10_000);
-        Assert.False(await cache.SetAsync(CacheNamespace.Images, "big", new byte[1001], "image/png", null, default));
+        var cache = Create(maxBytes: 100_000);
+        Assert.False(await cache.SetAsync(CacheNamespace.Images, "big", new byte[10_001], "image/png", null, default));
         Assert.Equal(0, cache.Stats().Entries);
         Assert.Equal(1, cache.Stats().RejectedTooLarge);
         Assert.Empty(Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories));
@@ -181,7 +181,7 @@ public sealed class DiskCacheTests : IDisposable
     [Fact]
     public async Task ParallelWriters_NeverExceedTheStrictLimit()
     {
-        const long Limit = 100_000;
+        const long Limit = 200_000;
         var cache = Create(maxBytes: Limit);
         long maxObserved = 0;
         using var stop = new CancellationTokenSource();
@@ -344,6 +344,171 @@ public sealed class DiskCacheTests : IDisposable
         Assert.Equal(DiskSize(), stats.Bytes);
     }
 
+    [Fact]
+    public async Task SizeIsRoundedUpToTheNext4096Multiple_SoRealDiskUsageStaysUnderTheLimit()
+    {
+        var cache = Create();
+        await cache.SetAsync(CacheNamespace.Images, "tiny", _png, "image/png", null, default);
+        await cache.SetAsync(CacheNamespace.Images, "mid", new byte[4090], "image/png", null, default); // + en-tête > 4 096
+        Assert.Equal(4096 + 8192, cache.Stats().Bytes);
+        Assert.Equal(DiskSize(), cache.Stats().Bytes);
+    }
+
+    [Fact]
+    public async Task DefaultEntryCap_Is20000()
+    {
+        Assert.Equal(20_000, new DiskCacheOptions().MaxEntries);
+        Assert.Equal(20_000, Create().MaxEntries);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task EntryCap_EvictsTheLeastRecentlyUsedBeyondTheCap()
+    {
+        var cache = Create(maxEntries: 5);
+        for (var i = 0; i < 5; i++)
+        {
+            await cache.SetAsync(CacheNamespace.Images, "k" + i, _png, "image/png", null, default);
+        }
+
+        Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k0", default));
+        for (var i = 5; i < 8; i++)
+        {
+            await cache.SetAsync(CacheNamespace.Images, "k" + i, _png, "image/png", null, default);
+        }
+
+        Assert.Equal(5, cache.Stats().Entries);
+        Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k0", default));
+        Assert.Null(await cache.TryGetAsync(CacheNamespace.Images, "k1", default));
+        Assert.Null(await cache.TryGetAsync(CacheNamespace.Images, "k3", default));
+        Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k7", default));
+        Assert.Equal(3, cache.Stats().Evictions);
+    }
+
+    [Fact]
+    public async Task EntryCap_AppliesAtStartup_WhenLoweredBetweenRuns()
+    {
+        var first = Create();
+        for (var i = 0; i < 6; i++)
+        {
+            await first.SetAsync(CacheNamespace.Images, "k" + i, _png, "image/png", null, default);
+        }
+
+        Assert.Equal(3, Create(maxEntries: 3).Stats().Entries);
+    }
+
+    [Fact]
+    public async Task FullCache_StaysCorrect_AfterManyWrites_WithLruOrderMaintained()
+    {
+        var cache = Create(maxEntries: 50);
+        for (var i = 0; i < 500; i++)
+        {
+            await cache.SetAsync(CacheNamespace.Images, "k" + i, _png, "image/png", i % 2 == 0 ? TimeSpan.FromMinutes(5) : null, default);
+        }
+
+        Assert.Equal(50, cache.Stats().Entries);
+        Assert.Equal(DiskSize(), cache.Stats().Bytes);
+        Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k499", default));
+        Assert.Null(await cache.TryGetAsync(CacheNamespace.Images, "k0", default));
+    }
+
+    [Fact]
+    public async Task SymlinkedRoot_DisablesTheCache_WithoutFollowingIt()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var target = Path.Combine(Path.GetTempPath(), "odysee-link-target-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(target);
+        try
+        {
+            Directory.CreateSymbolicLink(_root, target);
+            var cache = Create();
+            Assert.True(cache.IsDisabled);
+            Assert.False(await cache.SetAsync(CacheNamespace.Images, "k", _png, "image/png", null, default));
+            Assert.Null(await cache.TryGetAsync(CacheNamespace.Images, "k", default));
+            var calls = 0;
+            Task<DiskCacheEntry?> Factory(CancellationToken ct)
+            {
+                calls++;
+                return Task.FromResult<DiskCacheEntry?>(new DiskCacheEntry(_png, "image/png"));
+            }
+
+            var produced = await cache.GetOrAddAsync(CacheNamespace.Images, "k", Factory, null, default);
+            Assert.NotNull(produced);
+            Assert.Equal(1, calls);
+            cache.Sweep();
+            Assert.Empty(Directory.EnumerateFileSystemEntries(target, "*", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            File.Delete(_root); // supprime le lien, pas la cible
+            Directory.Delete(target, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SymlinkedSubdirectory_DisablesTheCache()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var target = Path.Combine(Path.GetTempPath(), "odysee-link-target-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(target);
+        Directory.CreateDirectory(_root);
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(_root, "images"), target);
+            var cache = Create();
+            Assert.True(cache.IsDisabled);
+            Assert.Contains("sous-dossier", cache.DisabledReason, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(target, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SymlinkedFiles_AreIgnoredAtStartupAndBySweep_AndNeverDeletedOrCounted()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var first = Create();
+        await first.SetAsync(CacheNamespace.Images, "real", _png, "image/png", null, default);
+        var outside = Path.Combine(Path.GetTempPath(), "odysee-outside-" + Guid.NewGuid().ToString("N") + ".bin");
+        File.WriteAllBytes(outside, [1, 2, 3]);
+        var linkBin = Path.Combine(_root, "images", new string('a', 64) + ".bin");
+        var linkTmp = Path.Combine(_root, "images", "x.1.tmp");
+        File.CreateSymbolicLink(linkBin, outside);
+        File.CreateSymbolicLink(linkTmp, outside);
+        File.SetLastWriteTimeUtc(linkTmp, _time.Now.UtcDateTime - TimeSpan.FromHours(1));
+        try
+        {
+            var restarted = Create();
+            Assert.False(restarted.IsDisabled);
+            Assert.Equal(1, restarted.Stats().Entries);
+            restarted.Sweep();
+            Assert.Equal(1, restarted.Stats().Entries);
+            Assert.True(File.Exists(outside));
+            Assert.True(File.Exists(linkBin) || new FileInfo(linkBin).LinkTarget is not null);
+            Assert.NotNull(new FileInfo(linkTmp).LinkTarget);
+        }
+        finally
+        {
+            File.Delete(outside);
+        }
+    }
+
+    private static long AlignedLength(string path) => (SafeLength(path) + 4095) / 4096 * 4096;
+
     private static long SafeLength(string path)
     {
         try
@@ -356,11 +521,11 @@ public sealed class DiskCacheTests : IDisposable
         }
     }
 
-    private long DiskSize() => Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Sum(SafeLength);
+    private long DiskSize() => Directory.EnumerateFiles(_root, "*.bin", SearchOption.AllDirectories).Sum(AlignedLength);
 
-    private DiskCache Create(long maxBytes = 100_000_000)
+    private DiskCache Create(long maxBytes = 100_000_000, int maxEntries = DiskCacheOptions.DefaultMaxEntries)
     {
-        var cache = new DiskCache(_root, maxBytes, NullLogger<DiskCache>.Instance, _time);
+        var cache = new DiskCache(_root, maxBytes, NullLogger<DiskCache>.Instance, _time, maxEntries);
         _caches.Add(cache);
         return cache;
     }

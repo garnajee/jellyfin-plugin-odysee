@@ -22,6 +22,9 @@ public sealed record MemoryCacheStats(long Entries, long EstimatedBytes, long Ma
 /// </summary>
 public sealed class BoundedMemoryCache : IDisposable
 {
+    /// <summary>Taille minimale comptée par entrée (surcoût de l'entrée et de la clé ; revue de sécurité L6).</summary>
+    public const long MinEntryBytes = 64;
+
     /// <summary>Plafond de taille : 16 Mio (ADR-005 §4).</summary>
     public const long DefaultMaxBytes = 16L * 1024 * 1024;
 
@@ -72,14 +75,14 @@ public sealed class BoundedMemoryCache : IDisposable
     /// <typeparam name="T">Type de la valeur.</typeparam>
     /// <param name="key">Clé.</param>
     /// <param name="value">Valeur.</param>
-    /// <param name="sizeBytes">Taille approximative en octets (au moins 1).</param>
+    /// <param name="sizeBytes">Taille approximative en octets (plancher de 64 octets : surcoût d'une entrée).</param>
     /// <param name="timeToLive">Durée de vie (strictement positive).</param>
     /// <returns>Vrai si la valeur est conservée.</returns>
     public bool Set<T>(string key, T value, long sizeBytes, TimeSpan timeToLive)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeToLive, TimeSpan.Zero);
-        var size = Math.Max(1, sizeBytes);
+        var size = Math.Max(MinEntryBytes, sizeBytes);
         if (size > _maxBytes)
         {
             return false;
