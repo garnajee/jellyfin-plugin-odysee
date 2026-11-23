@@ -1,19 +1,23 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using Jellyfin.Plugin.Odysee.Caching;
 using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
+using Jellyfin.Plugin.Odysee.Images;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Jellyfin.Plugin.Odysee.Playback;
 using Jellyfin.Plugin.Odysee.Security;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee;
 
@@ -63,6 +67,16 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PlayTokenService>();
         serviceCollection.AddSingleton<PlayPathBuilder>();
         serviceCollection.AddSingleton<OdyseeItemLookup>();
+
+        // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). Le réglage de taille du cache disque
+        // (50 à 500 Mo) viendra de la configuration au lot L8 ; défaut 500 Mo.
+        serviceCollection.AddSingleton(_ => new BoundedMemoryCache());
+        serviceCollection.AddSingleton(provider => new DiskCache(
+            provider.GetRequiredService<IApplicationPaths>(),
+            new DiskCacheOptions(),
+            provider.GetRequiredService<ILogger<DiskCache>>(),
+            provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton<SafeImageFetcher>();
 
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
         serviceCollection.AddSingleton<IChannel, OdyseeChannel>();
