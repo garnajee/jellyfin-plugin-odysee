@@ -19,8 +19,6 @@ public class ClaimMapperPublisherTextTests
 {
     private const string Trap = "piege.invalid";
     private const string TrapUrl = "https://" + Trap + "/x?a=1";
-    private const string Path = "http://127.0.0.1:8096/Odysee/Stream/" + Claims.FreeId + "?r=abc";
-
     private static readonly string ExternalId = ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId);
 
     /// <summary>Seule exception : la description, convertie en texte brut où l'URL n'est qu'un texte non cliquable (§6 bis).</summary>
@@ -128,9 +126,9 @@ public class ClaimMapperPublisherTextTests
     [Fact]
     public void Walker_FindsATrapPlantedInAnyStringProperty_Control()
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
         Assert.Empty(FindTrap(item));
-        item.MediaSources[0].MediaStreams[0].Language = TrapUrl;
+        item.MediaSources.Add(new MediaBrowser.Model.Dto.MediaSourceInfo { MediaStreams = new[] { new MediaBrowser.Model.Entities.MediaStream { Language = TrapUrl } } });
         item.Tags.Add("x " + TrapUrl);
         item.ProviderIds["Other"] = TrapUrl;
         var hits = FindTrap(item);
@@ -142,7 +140,7 @@ public class ClaimMapperPublisherTextTests
     [Fact]
     public void Playable_NoStringPropertyContainsAPublisherUrl_ExceptTheOverview()
     {
-        var item = ClaimMapper.ToChannelItem(Hostile(), ExternalId, Path, new DeclaredCodecs("h264", "aac"), includeStudios: true);
+        var item = ClaimMapper.ToChannelItem(Hostile(), ExternalId, includeStudios: true);
         Assert.Empty(FindTrap(item));
         Assert.True(string.IsNullOrEmpty(item.ImageUrl));
         Assert.Empty(item.People);
@@ -153,7 +151,7 @@ public class ClaimMapperPublisherTextTests
     {
         var claim = Hostile();
         claim.Value!.Tags!.Add("c:purchase:3");
-        var item = ClaimMapper.ToChannelItem(claim, ExternalId, null, default, unavailableReason: ClaimAccessReason.Purchase, includeStudios: true);
+        var item = ClaimMapper.ToChannelItem(claim, ExternalId, unavailableReason: ClaimAccessReason.Purchase, includeStudios: true);
         Assert.Empty(FindTrap(item));
         Assert.True(string.IsNullOrEmpty(item.ImageUrl));
         Assert.Empty(item.People);
@@ -162,7 +160,7 @@ public class ClaimMapperPublisherTextTests
     [Fact]
     public void Overview_KeepsThePublisherUrlAsInertPlainText()
     {
-        var item = ClaimMapper.ToChannelItem(Hostile(), ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(Hostile(), ExternalId);
         Assert.Contains(TrapUrl, item.Overview, StringComparison.Ordinal);
         Assert.DoesNotContain("<", item.Overview, StringComparison.Ordinal);
         Assert.DoesNotContain("![", item.Overview, StringComparison.Ordinal);
@@ -175,7 +173,7 @@ public class ClaimMapperPublisherTextTests
     {
         var claim = Claims.Free();
         claim.Value!.Description = new string('a', 3000) + string.Concat(Enumerable.Repeat("\U0001F600", 3000));
-        var item = ClaimMapper.ToChannelItem(claim, ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(claim, ExternalId);
         Assert.True(item.Overview.Length <= ClaimMapper.MaxOverviewLength);
         Assert.StartsWith(item.HomePageUrl, item.Overview, StringComparison.Ordinal);
         Assert.False(char.IsHighSurrogate(item.Overview[^1]));
@@ -186,7 +184,7 @@ public class ClaimMapperPublisherTextTests
     {
         var claim = Claims.Free();
         claim.Value!.Description = null;
-        var item = ClaimMapper.ToChannelItem(claim, ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(claim, ExternalId);
         Assert.Equal(item.HomePageUrl, item.Overview);
     }
 
@@ -197,7 +195,7 @@ public class ClaimMapperPublisherTextTests
     [InlineData(ClaimAccessReason.Rental, "[Location] ", "Contenu en location")]
     public void Unavailable_IsLabelled_HasNoSourceAndNoRelayPath(ClaimAccessReason reason, string prefix, string notice)
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, null, default, unavailableReason: reason);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, unavailableReason: reason);
         Assert.StartsWith(prefix + "Channel Roundup", item.Name, StringComparison.Ordinal);
         Assert.StartsWith(notice, item.Overview, StringComparison.Ordinal);
         Assert.Contains(item.HomePageUrl, item.Overview, StringComparison.Ordinal);
@@ -214,27 +212,23 @@ public class ClaimMapperPublisherTextTests
     [InlineData(ClaimAccessReason.Allowed)]
     [InlineData(ClaimAccessReason.Invalid)]
     public void NonUnavailableReasons_CannotBeMappedAsUnavailable(ClaimAccessReason reason)
-        => Assert.Throws<ArgumentException>(() => ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, null, default, unavailableReason: reason));
+        => Assert.Throws<ArgumentException>(() => ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, unavailableReason: reason));
 
     [Fact]
-    public void Playable_WithoutAMediaPath_IsRejected()
-        => Assert.ThrowsAny<ArgumentException>(() => ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, null, default));
-
-    [Fact]
-    public void Playable_HasNoUnavailableTag_AndTheSourceNameIsTheCleanedTitle()
+    public void Playable_HasNoUnavailableTag_AndNoSavedSource()
     {
-        var item = ClaimMapper.ToChannelItem(Hostile(), ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(Hostile(), ExternalId);
         Assert.DoesNotContain(ContentPolicy.UnavailableTag, item.Tags);
-        Assert.Equal(item.Name, item.MediaSources.Single().Name);
+        Assert.Empty(item.MediaSources);
         Assert.Equal(new[] { "ok", "avant après" }, item.Tags);
     }
 
     [Fact]
     public void ContentType_IsClip_AndTheItemIsNotAProbeCandidate()
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
         Assert.Equal(MediaBrowser.Model.Channels.ChannelMediaContentType.Clip, item.ContentType);
-        Assert.False(item.MediaSources.Single().SupportsProbing);
+        Assert.Empty(item.MediaSources);
         Assert.False(typeof(ISupportsMediaProbe).IsAssignableFrom(typeof(OdyseeChannel)));
     }
 
@@ -243,7 +237,7 @@ public class ClaimMapperPublisherTextTests
     {
         var claim = Claims.Free();
         claim.Value!.Title = "  " + TrapUrl;
-        var item = ClaimMapper.ToChannelItem(claim, ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(claim, ExternalId);
         Assert.Equal("channel-roundup-may-2026", item.Name);
     }
 }

@@ -1,27 +1,22 @@
 using System;
-using System.Linq;
 using Jellyfin.Plugin.Odysee.Catalog;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Channels;
-using MediaBrowser.Model.Entities;
-using MediaBrowser.Model.MediaInfo;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests;
 
 public class ClaimMapperTests
 {
-    private const string Path = "http://127.0.0.1:8096/Odysee/Stream/" + Claims.FreeId + "?r=abc";
-
     private static readonly string ExternalId = Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId);
 
     [Fact]
     public void Id_IsTheKeyedExternalId_NotTheClaimId_AndStable()
     {
-        var a = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
+        var a = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
         var claim = Claims.Free();
         claim.Value!.Title = "Titre modifié";
-        var b = ClaimMapper.ToChannelItem(claim, ExternalId, Path, default);
+        var b = ClaimMapper.ToChannelItem(claim, ExternalId);
         Assert.Equal(ExternalId, a.Id);
         Assert.NotEqual(Claims.FreeId, a.Id);
         Assert.Equal(a.Id, b.Id);
@@ -31,7 +26,7 @@ public class ClaimMapperTests
     [Fact]
     public void Metadata_IsMapped()
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
         Assert.Equal("Channel Roundup: May 2026", item.Name);
         Assert.Equal("PG-13", item.OfficialRating);
         Assert.Equal(ChannelItemType.Media, item.Type);
@@ -57,71 +52,36 @@ public class ClaimMapperTests
     {
         var claim = Claims.Free();
         claim.Value!.Thumbnail!.Url = thumbnail;
-        Assert.True(string.IsNullOrEmpty(ClaimMapper.ToChannelItem(claim, ExternalId, Path, default).ImageUrl));
+        Assert.True(string.IsNullOrEmpty(ClaimMapper.ToChannelItem(claim, ExternalId).ImageUrl));
     }
 
     [Fact]
     public void Studios_AreFilled_OnlyWhenRequested()
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default, includeStudios: true);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, includeStudios: true);
         Assert.Equal(new[] { "Odysee" }, item.Studios);
     }
 
     [Fact]
-    public void MediaSource_IsStaticDirectPlayOnly_WithStablePath()
+    public void NoSourceIsSaved_DynamicModel()
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default);
-        var source = Assert.Single(item.MediaSources);
-        Assert.Equal(Path, source.Path);
-        Assert.DoesNotContain("odycdn", source.Path, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(MediaProtocol.Http, source.Protocol);
-        Assert.True(source.IsRemote);
-        Assert.Equal("mp4", source.Container);
-        Assert.False(source.SupportsTranscoding);
-        Assert.False(source.SupportsDirectStream);
-        Assert.True(source.SupportsDirectPlay);
-        Assert.False(source.SupportsProbing);
-        Assert.Null(source.Id);
-        Assert.Equal(361921226, source.Size);
+        // ADR-003 §2 : la source est fournie à la lecture par le rappel dynamique ; rien n'est enregistré par l'hôte.
+        Assert.Empty(ClaimMapper.ToChannelItem(Claims.Free(), ExternalId).MediaSources);
     }
 
     [Fact]
-    public void VideoStream_IsAlwaysDeclared_CodecUnknownByDefault()
+    public void DateModified_CarriesTheSourceModelOffset()
     {
-        var source = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default).MediaSources.Single();
-        var video = Assert.Single(source.MediaStreams);
-        Assert.Equal(MediaStreamType.Video, video.Type);
-        Assert.Null(video.Codec);
-        Assert.Equal(1920, video.Width);
-        Assert.Equal(1080, video.Height);
+        // Le décalage force ChannelManager à mettre à jour les éléments déjà enregistrés (Path effacé, JSON supprimé).
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(Claims.Free().Timestamp!.Value).UtcDateTime + ClaimMapper.SourceModelOffset, item.DateModified);
     }
 
     [Fact]
-    public void ConfiguredCodecs_AreDeclared()
-    {
-        var source = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, new DeclaredCodecs("h264", "aac")).MediaSources.Single();
-        Assert.Equal(2, source.MediaStreams.Count);
-        Assert.Equal("h264", source.MediaStreams.Single(s => s.Type == MediaStreamType.Video).Codec);
-        Assert.Equal("aac", source.MediaStreams.Single(s => s.Type == MediaStreamType.Audio).Codec);
-    }
-
-    [Fact]
-    public void SourceRevision_IncreasesDateModified()
-    {
-        var r0 = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default, 0);
-        var r1 = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default, 1);
-        Assert.True(r1.DateModified > r0.DateModified);
-    }
-
-    [Fact]
-    public void MissingDimensions_AreNull()
+    public void MissingDuration_IsNull()
     {
         var claim = Claims.Free();
         claim.Value!.Video = null;
-        var item = ClaimMapper.ToChannelItem(claim, ExternalId, Path, default);
-        Assert.Null(item.RunTimeTicks);
-        var video = item.MediaSources.Single().MediaStreams.Single();
-        Assert.Null(video.Width);
-        Assert.Null(video.Height);
+        Assert.Null(ClaimMapper.ToChannelItem(claim, ExternalId).RunTimeTicks);
     }
 }

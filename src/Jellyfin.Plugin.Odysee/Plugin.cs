@@ -53,13 +53,8 @@ public class Plugin : BasePlugin<PluginConfiguration>
             // La valeur de contrôle de la clé d'identité n'est jamais modifiable par une requête (ni effacée, ni forgée).
             incoming.IdentityCheckValue = current.IdentityCheckValue;
 
-            // La révision ne recule jamais (un POST qui l'omet la remettrait à 0).
-            incoming.MediaSourceRevision = Math.Max(current.MediaSourceRevision, incoming.MediaSourceRevision);
-            if (!string.Equals(current.AssumedVideoCodec, incoming.AssumedVideoCodec, StringComparison.Ordinal)
-                || !string.Equals(current.AssumedAudioCodec, incoming.AssumedAudioCodec, StringComparison.Ordinal))
-            {
-                incoming.MediaSourceRevision++;
-            }
+            // L'état de migration du modèle de source n'est jamais modifiable par une requête.
+            incoming.SourceModelVersion = current.SourceModelVersion;
 
             ConfigurationValidator.Normalize(incoming);
         }
@@ -74,6 +69,16 @@ public class Plugin : BasePlugin<PluginConfiguration>
     public void SetIdentityCheckValue(string value)
     {
         Configuration.IdentityCheckValue = value ?? string.Empty;
+        SaveConfiguration();
+    }
+
+    /// <summary>
+    /// Note la migration du modèle de source (appelé par le plugin lui-même, jamais par une requête).
+    /// </summary>
+    /// <param name="version">Version appliquée.</param>
+    public void SetSourceModelVersion(int version)
+    {
+        Configuration.SourceModelVersion = version;
         SaveConfiguration();
     }
 

@@ -6,6 +6,7 @@ using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Jellyfin.Plugin.Odysee.Playback;
+using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Controller.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -63,7 +64,9 @@ public class PluginServiceRegistratorTests
         Assert.IsType<LighthouseClient>(provider.GetRequiredService<IOdyseeTextSearchApi>());
         Assert.IsType<RssStreamLocator>(provider.GetRequiredService<IOdyseeStreamLocator>());
         Assert.NotNull(provider.GetRequiredService<FolderCatalog>());
-        Assert.NotNull(provider.GetRequiredService<IOdyseeStreamResolver>());
+        Assert.NotNull(provider.GetRequiredService<SignedUrlResolver>());
+        Assert.NotNull(provider.GetRequiredService<RateLimiter>());
+        Assert.NotNull(provider.GetRequiredService<RelayTicketStore>());
     }
 
     [Fact]

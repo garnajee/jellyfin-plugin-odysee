@@ -16,6 +16,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Version courante du schéma de configuration.</summary>
     public const int CurrentConfigVersion = 1;
 
+    /// <summary>Mode d'orientation par défaut.</summary>
+    public const string DefaultPlaybackPathMode = "Flags";
+
+    /// <summary>Version courante du modèle de source (dynamique).</summary>
+    public const int CurrentSourceModelVersion = 1;
+
     /// <summary>
     /// Gets or sets la version du schéma. 0 = configuration du prototype : à la migration, l'ancien champ
     /// <c>PlayTokenSecret</c> (ignoré à la lecture) disparaît du fichier XML à la première sauvegarde.
@@ -41,23 +47,15 @@ public class PluginConfiguration : BasePluginConfiguration
     public string IdentityCheckValue { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets le codec vidéo supposé des MP4 Odysee (vide = inconnu). Réglage du prototype, remplacé par la
-    /// sonde MP4 au lot L7 (ADR-003 §5).
+    /// Gets or sets le mode d'orientation des clients vers le relais (ADR-003 §1) : <c>Flags</c> (défaut, vérifié sur le
+    /// Web) ou <c>PathApiKey</c> (repli réservé à l'essai humain H8, si Android ou Android TV refuse les drapeaux).
     /// </summary>
-    /// <remarks>
-    /// NON VÉRIFIÉ : Odysee ne publie pas le codec dans les métadonnées, et lbry-sdk
-    /// (<c>lbry/file_analysis.py</c>, commit e063dcb) considère comme « streamable » h264, vp8, vp9, av1 et theora.
-    /// </remarks>
-    public string AssumedVideoCodec { get; set; } = string.Empty;
+    public string PlaybackPathMode { get; set; } = DefaultPlaybackPathMode;
 
     /// <summary>
-    /// Gets or sets le codec audio supposé (vide = aucun flux audio déclaré). Réglage du prototype (lot L7).
+    /// Gets or sets la version du modèle de source déjà appliquée aux éléments enregistrés : 0 = modèle statique du
+    /// prototype (<c>Path</c> en base, <c>channelmediasourceinfos.json</c>), 1 = modèle dynamique (ADR-003 §2). Écrite
+    /// par le plugin après la migration ; jamais modifiable par une requête d'administration.
     /// </summary>
-    public string AssumedAudioCodec { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Gets or sets un numéro de révision incrémenté quand un réglage influençant les sources change
-    /// (prototype : il entre dans <c>DataVersion</c> et <c>DateModified</c>).
-    /// </summary>
-    public int MediaSourceRevision { get; set; }
+    public int SourceModelVersion { get; set; }
 }

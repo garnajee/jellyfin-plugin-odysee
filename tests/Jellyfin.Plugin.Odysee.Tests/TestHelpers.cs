@@ -64,12 +64,6 @@ internal sealed class FixedTimeProvider : TimeProvider
 
 internal sealed class FakeSettings : IOdyseeSettings
 {
-    public string? AssumedVideoCodec { get; set; }
-
-    public string? AssumedAudioCodec { get; set; }
-
-    public int MediaSourceRevision { get; set; }
-
     public string OfficialRating { get; set; } = "PG-13";
 
     public bool ShowRestrictedAsUnavailable { get; set; } = true;

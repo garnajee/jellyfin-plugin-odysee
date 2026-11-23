@@ -1,5 +1,6 @@
-// PROTOTYPE phase 0
 using System;
+using System.Linq;
+using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 
@@ -44,5 +45,28 @@ public sealed class OdyseeItemLookup
 
         var item = _libraryManager.GetItemById(itemId);
         return item is not null && item.ChannelId.Equals(ChannelId) ? item : null;
+    }
+
+    /// <summary>
+    /// Retrouve un élément vidéo du canal Odysee par son Id externe (rappel dynamique, ADR-003 §2). L'authenticité
+    /// (HMAC du claim) est vérifiée par l'appelant.
+    /// </summary>
+    /// <param name="externalId">Id externe.</param>
+    /// <returns>L'élément ou null.</returns>
+    public BaseItem? FindByExternalId(string externalId)
+    {
+        if (string.IsNullOrEmpty(externalId))
+        {
+            return null;
+        }
+
+        return _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            ChannelIds = new[] { ChannelId },
+            ExternalId = externalId,
+            IncludeItemTypes = new[] { BaseItemKind.Video },
+            Recursive = true,
+            Limit = 2,
+        }).FirstOrDefault(i => !i.IsFolder && string.Equals(i.ExternalId, externalId, StringComparison.Ordinal));
     }
 }

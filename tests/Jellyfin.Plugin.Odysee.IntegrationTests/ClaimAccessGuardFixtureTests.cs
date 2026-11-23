@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Jellyfin.Plugin.Odysee.Playback;
-using Microsoft.Extensions.Caching.Memory;
+using Jellyfin.Plugin.Odysee.Security;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -87,8 +87,8 @@ public class ClaimAccessGuardFixtureTests
 
         var result = await resolver.ResolveAsync(claimId, CancellationToken.None);
 
-        Assert.NotEqual(StreamResolveStatus.Ok, result.Status);
-        Assert.Null(result.SignedUrl);
+        Assert.NotEqual(SignedUrlStatus.Ok, result.Status);
+        Assert.Null(result.Url);
         Assert.All(spy.Requests, r =>
         {
             Assert.Equal("api.na-backend.odysee.com", r.Uri.Host);
@@ -143,8 +143,8 @@ public class ClaimAccessGuardFixtureTests
 
         // La raison exacte exclut un refus pour une cause étrangère (aller-retour JSON du claim dérivé).
         Assert.Equal(reason, result.Reason);
-        Assert.NotEqual(StreamResolveStatus.Ok, result.Status);
-        Assert.Null(result.SignedUrl);
+        Assert.NotEqual(SignedUrlStatus.Ok, result.Status);
+        Assert.Null(result.Url);
         var request = Assert.Single(spy.Requests);
         Assert.Equal("api.na-backend.odysee.com", request.Uri.Host);
         Assert.Contains("\"method\":\"claim_search\"", request.Body ?? string.Empty, StringComparison.Ordinal);
@@ -160,7 +160,7 @@ public class ClaimAccessGuardFixtureTests
 
         var result = await resolver.ResolveAsync(claim.ClaimId!, CancellationToken.None);
 
-        Assert.Equal(StreamResolveStatus.Ok, result.Status);
+        Assert.Equal(SignedUrlStatus.Ok, result.Status);
         Assert.Single(spy.Requests, r => r.Uri.AbsoluteUri.Contains("/$/rss/media/", StringComparison.Ordinal));
     }
 
@@ -172,7 +172,7 @@ public class ClaimAccessGuardFixtureTests
 
         var result = await resolver.ResolveAsync(claimId, CancellationToken.None);
 
-        Assert.Equal(StreamResolveStatus.Ok, result.Status);
+        Assert.Equal(SignedUrlStatus.Ok, result.Status);
         var rss = spy.Requests.Where(r => r.Uri.AbsoluteUri.Contains("/$/rss/media/", StringComparison.Ordinal)).ToList();
         var head = Assert.Single(rss);
         Assert.Equal(HttpMethod.Head, head.Method);
@@ -180,10 +180,10 @@ public class ClaimAccessGuardFixtureTests
         Assert.DoesNotContain(spy.Requests, r => (r.Body ?? string.Empty).Contains("\"method\":\"get\"", StringComparison.Ordinal));
     }
 
-    private static (OdyseeStreamResolver Resolver, SpyHttpMessageHandler Spy) CreateResolver(string fixture)
+    private static (ReservedResolver Resolver, SpyHttpMessageHandler Spy) CreateResolver(string fixture)
         => CreateResolverFromJson(Fixtures.Read(fixture));
 
-    private static (OdyseeStreamResolver Resolver, SpyHttpMessageHandler Spy) CreateResolverFromJson(string json)
+    private static (ReservedResolver Resolver, SpyHttpMessageHandler Spy) CreateResolverFromJson(string json)
     {
         var spy = new SpyHttpMessageHandler((request, _) =>
         {
@@ -198,13 +198,25 @@ public class ClaimAccessGuardFixtureTests
         });
         var factory = new SpyHttpClientFactory(spy);
         var time = new FixedTimeProvider(_capturedAt);
-        var cache = new MemoryCache(new MemoryCacheOptions());
-        var resolver = new OdyseeStreamResolver(
+        var limiter = new RateLimiter(time: time);
+        var validator = new RedirectTargetValidator((_, _) => Task.FromResult(new[] { IPAddress.Parse("104.18.0.1") }), OdyseeUrls.AllowedRedirectHosts);
+        var resolver = new SignedUrlResolver(
             new SdkProxyClient(factory, NullLogger<SdkProxyClient>.Instance, time),
             new RssStreamLocator(factory, NullLogger<RssStreamLocator>.Instance, time),
-            cache,
-            NullLogger<OdyseeStreamResolver>.Instance,
-            time);
-        return (resolver, spy);
+            limiter,
+            validator,
+            NullLogger<SignedUrlResolver>.Instance,
+            time: time);
+        return (new ReservedResolver(resolver, limiter), spy);
+    }
+
+    /// <summary>Résolution avec une réservation déjà faite (budget disponible) : seule la garde peut refuser.</summary>
+    private sealed record ReservedResolver(SignedUrlResolver Inner, RateLimiter Limiter)
+    {
+        public Task<SignedUrlResult> ResolveAsync(string claimId, CancellationToken cancellationToken)
+        {
+            Limiter.TryReserve("test-user", claimId);
+            return Inner.ResolveAsync(claimId, commit: true, cancellationToken);
+        }
     }
 }

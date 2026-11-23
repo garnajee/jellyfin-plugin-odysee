@@ -7,15 +7,6 @@ namespace Jellyfin.Plugin.Odysee.Configuration;
 /// </summary>
 public interface IOdyseeSettings
 {
-    /// <summary>Gets le codec vidéo supposé (null si inconnu). Prototype, lot L7.</summary>
-    string? AssumedVideoCodec { get; }
-
-    /// <summary>Gets le codec audio supposé (null si inconnu). Prototype, lot L7.</summary>
-    string? AssumedAudioCodec { get; }
-
-    /// <summary>Gets la révision des sources. Prototype, lot L7.</summary>
-    int MediaSourceRevision { get; }
-
     /// <summary>Gets la classification appliquée (A4).</summary>
     string OfficialRating { get; }
 
@@ -40,22 +31,10 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
     }
 
     /// <inheritdoc />
-    public string? AssumedVideoCodec => Normalize(_configuration.Current.AssumedVideoCodec);
-
-    /// <inheritdoc />
-    public string? AssumedAudioCodec => Normalize(_configuration.Current.AssumedAudioCodec);
-
-    /// <inheritdoc />
-    public int MediaSourceRevision => _configuration.Current.MediaSourceRevision;
-
-    /// <inheritdoc />
     public string OfficialRating => string.IsNullOrWhiteSpace(_configuration.Current.OfficialRating)
         ? PluginConfiguration.DefaultOfficialRating
         : _configuration.Current.OfficialRating.Trim();
 
     /// <inheritdoc />
     public bool ShowRestrictedAsUnavailable => _configuration.Current.ShowRestrictedAsUnavailable;
-
-    private static string? Normalize(string? value)
-        => string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
 }

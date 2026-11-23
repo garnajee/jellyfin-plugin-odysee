@@ -1,34 +1,32 @@
 using System;
-using System.Linq;
 using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
-using Jellyfin.Plugin.Odysee.Playback;
 using MediaBrowser.Controller.Channels;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>Canal : éléments lisibles avec relais, éléments indisponibles sans source (A5), garde réévaluée.</summary>
+/// <summary>Canal : éléments lisibles sans source enregistrée (modèle dynamique), indisponibles sans source (A5), garde réévaluée.</summary>
 public class CatalogItemMapperTests
 {
-    private const string Local = "http://127.0.0.1:8096";
-
     private static CatalogItemMapper Create(FakeSettings? settings = null, FakeIdentity? identity = null)
         => new(
             identity ?? new FakeIdentity(),
-            new PlayPathBuilder(new PlayTokenService(new FakeKeyStore(), new FixedTimeProvider(Claims.Now))),
             settings ?? new FakeSettings(),
             new FixedTimeProvider(Claims.Now));
 
     private static CatalogEntry Entry(OdyseeClaim claim, ClaimAccessReason reason = ClaimAccessReason.Allowed) => new(claim, reason);
 
     [Fact]
-    public void Playable_GetsTheRelayPath_AndAKeyedExternalId()
+    public void Playable_HasNoSavedSource_AndAKeyedExternalId()
     {
-        var item = Assert.Single(Create().Map(new[] { Entry(Claims.Free()) }, Local));
+        var item = Assert.Single(Create().Map(new[] { Entry(Claims.Free()) }));
         Assert.Equal(ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId), item.Id);
-        Assert.StartsWith(Local + PlayPathBuilder.TokenRoute + Claims.FreeId, item.MediaSources.Single().Path, StringComparison.Ordinal);
+
+        // Modèle dynamique (ADR-003 §2) : aucune source enregistrée, donc ni Path ni jeton en base (audit M1).
+        Assert.Empty(item.MediaSources);
+        Assert.Equal(Claims.FreeId, item.ProviderIds[ItemIdentity.ProviderKey]);
     }
 
     [Fact]
@@ -36,7 +34,7 @@ public class CatalogItemMapperTests
     {
         var claim = Claims.Free();
         claim.Value!.Tags = new() { "c:purchase:3" };
-        var item = Assert.Single(Create().Map(new[] { Entry(claim, ClaimAccessReason.Allowed) }, Local));
+        var item = Assert.Single(Create().Map(new[] { Entry(claim, ClaimAccessReason.Allowed) }));
         Assert.StartsWith("[Payant] ", item.Name, StringComparison.Ordinal);
         Assert.Empty(item.MediaSources);
         Assert.Contains(ContentPolicy.UnavailableTag, item.Tags);
@@ -48,7 +46,7 @@ public class CatalogItemMapperTests
     {
         var claim = Claims.Free();
         claim.Value!.Tags = new() { "c:members-only" };
-        Assert.Empty(Create(new FakeSettings { ShowRestrictedAsUnavailable = false }).Map(new[] { Entry(claim, ClaimAccessReason.MembersOnly) }, Local));
+        Assert.Empty(Create(new FakeSettings { ShowRestrictedAsUnavailable = false }).Map(new[] { Entry(claim, ClaimAccessReason.MembersOnly) }));
     }
 
     [Theory]
@@ -58,34 +56,22 @@ public class CatalogItemMapperTests
     {
         var claim = Claims.Free();
         claim.Value!.Tags = new() { tag };
-        Assert.Empty(Create().Map(new[] { Entry(claim, ClaimAccessReason.Allowed) }, Local));
+        Assert.Empty(Create().Map(new[] { Entry(claim, ClaimAccessReason.Allowed) }));
     }
 
     [Fact]
     public void NoKey_NoItem()
-        => Assert.Throws<InvalidOperationException>(() => Create(identity: new FakeIdentity { IsAvailable = false }).Map(new[] { Entry(Claims.Free()) }, Local));
+        => Assert.Throws<InvalidOperationException>(() => Create(identity: new FakeIdentity { IsAvailable = false }).Map(new[] { Entry(Claims.Free()) }));
 
     [Fact]
-    public void Channel_DisablesMediaSourceDisplay_AndNeverProbesMedia()
+    public void Channel_DisablesMediaSourceDisplay_UsesDynamicSources_AndNeverProbesMedia()
     {
         Assert.True(typeof(IDisableMediaSourceDisplay).IsAssignableFrom(typeof(OdyseeChannel)));
         Assert.False(typeof(ISupportsMediaProbe).IsAssignableFrom(typeof(OdyseeChannel)));
-        Assert.False(typeof(IRequiresMediaInfoCallback).IsAssignableFrom(typeof(OdyseeChannel)));
+        Assert.True(typeof(IRequiresMediaInfoCallback).IsAssignableFrom(typeof(OdyseeChannel)));
     }
 
     [Fact]
     public void Studios_StayEmptyUntilL012IsVerified()
-        => Assert.Empty(Assert.Single(Create().Map(new[] { Entry(Claims.Free()) }, Local)).Studios);
-
-    [Fact]
-    public void PlaybackInfo_OfAnUnavailableItem_IsNotAllowedWithNoSource()
-    {
-        var response = new MediaBrowser.Model.MediaInfo.PlaybackInfoResponse
-        {
-            MediaSources = new[] { new MediaBrowser.Model.Dto.MediaSourceInfo { SupportsDirectPlay = true } },
-        };
-        OdyseePlaybackInfoFilter.MarkUnavailable(response);
-        Assert.Equal(MediaBrowser.Model.Dlna.PlaybackErrorCode.NotAllowed, response.ErrorCode);
-        Assert.Empty(response.MediaSources);
-    }
+        => Assert.Empty(Assert.Single(Create().Map(new[] { Entry(Claims.Free()) })).Studios);
 }

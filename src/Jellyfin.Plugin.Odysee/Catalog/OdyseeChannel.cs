@@ -1,15 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Playback;
-using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Channels;
+using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using Microsoft.Extensions.Logging;
 
@@ -19,9 +18,10 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 /// Canal « Odysee » : dossiers Tendances et Récents ; dossiers cachés « search:&lt;terme&gt; » (recherche, lot L5) et
 /// « retention:&lt;n&gt; » (conservation). Il implémente <see cref="IDisableMediaSourceDisplay"/> : sans lui l'hôte
 /// n'appelle pas le fournisseur d'images dynamique pour les éléments du canal (ADR-005 §1, VÉRIFIÉ L0.5). Il
-/// n'implémente jamais <c>ISupportsMediaProbe</c> (ffprobe distant, ADR-002 §6 bis).
+/// implémente <see cref="IRequiresMediaInfoCallback"/> (source dynamique, ADR-003 §2, VÉRIFIÉ L0.1) et jamais
+/// <c>ISupportsMediaProbe</c> (ffprobe distant, ADR-002 §6 bis).
 /// </summary>
-public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
+public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequiresMediaInfoCallback
 {
     /// <summary>Identifiant du dossier Tendances.</summary>
     public const string TrendingFolderId = ItemIdentity.TrendingFolderId;
@@ -35,7 +35,7 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
     private readonly FolderCatalog _catalog;
     private readonly RetentionCatalog _retention;
     private readonly ISearchClaimSource _searches;
-    private readonly IServerApplicationHost _appHost;
+    private readonly DynamicSourceFactory _sources;
     private readonly CatalogItemMapper _mapper;
     private readonly IOdyseeSettings _settings;
     private readonly IItemIdentityProvider _identity;
@@ -47,21 +47,20 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
     /// <param name="catalog">Contenu des dossiers (tendances, récents, recherche, conservation).</param>
     /// <param name="retention">Contenu du dossier de conservation.</param>
     /// <param name="searches">Dossiers de recherche en mémoire (le terme n'existe que là).</param>
-    /// <param name="appHost">Hôte serveur (adresse locale).</param>
-    /// <param name="pathBuilder">Constructeur d'URL.</param>
+    /// <param name="sources">Fabrique de la source dynamique.</param>
     /// <param name="settings">Réglages.</param>
     /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
     /// <param name="logger">Journal.</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
-    public OdyseeChannel(FolderCatalog catalog, RetentionCatalog retention, ISearchClaimSource searches, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger, TimeProvider? timeProvider = null)
+    public OdyseeChannel(FolderCatalog catalog, RetentionCatalog retention, ISearchClaimSource searches, DynamicSourceFactory sources, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger, TimeProvider? timeProvider = null)
     {
         _identity = identity;
         _catalog = catalog;
         _retention = retention;
         _searches = searches;
-        _appHost = appHost;
+        _sources = sources;
         _settings = settings;
-        _mapper = new CatalogItemMapper(identity, pathBuilder, settings, timeProvider);
+        _mapper = new CatalogItemMapper(identity, settings, timeProvider);
         _logger = logger;
     }
 
@@ -73,11 +72,11 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager quand les codecs déclarés changent. Préfixe « 3- » :
-    /// champs nettoyés, plus d'ImageUrl, éléments indisponibles (lot L4), pour ne pas servir un listage en cache de
-    /// l'ancien format. Préfixe « 2- » : Id externes à clé secrète (constat M3).
+    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format, pour ne pas servir un
+    /// listage en cache de l'ancien format. « 4 » : source dynamique, plus aucune source enregistrée (lot L7).
+    /// « 3- » : champs nettoyés, plus d'ImageUrl, éléments indisponibles (lot L4). « 2- » : Id externes à clé secrète.
     /// </remarks>
-    public string DataVersion => "3-r" + _settings.MediaSourceRevision.ToString(CultureInfo.InvariantCulture);
+    public string DataVersion => "4";
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
@@ -156,8 +155,16 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
     /// <inheritdoc />
     public IEnumerable<ImageType> GetSupportedChannelImages() => Array.Empty<ImageType>();
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Appelé sans utilisateur par l'hôte, résultat mis en cache 5 min par Id externe (<c>ChannelManager.cs</c>
+    /// L404-416, v12.4). Aucun appel réseau sans réservation (ADR-003 §2).
+    /// </remarks>
+    public Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
+        => _sources.GetMediaSourcesAsync(id, cancellationToken);
+
     internal List<ChannelItemInfo> MapClaims(IReadOnlyList<CatalogEntry> entries)
-        => _mapper.Map(entries, _appHost.GetLocalApiUrl("127.0.0.1", Uri.UriSchemeHttp, _appHost.HttpPort));
+        => _mapper.Map(entries);
 
     /// <summary>
     /// Classification du canal correspondant à la classification des éléments (ADR-002 §5).

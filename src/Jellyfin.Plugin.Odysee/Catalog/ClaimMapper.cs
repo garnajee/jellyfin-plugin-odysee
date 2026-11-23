@@ -6,15 +6,8 @@ using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Channels;
 using MediaBrowser.Model.Dto;
-using MediaBrowser.Model.Entities;
-using MediaBrowser.Model.MediaInfo;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
-
-/// <summary>Codecs déclarés dans les MediaStreams (null = inconnu).</summary>
-/// <param name="VideoCodec">Codec vidéo.</param>
-/// <param name="AudioCodec">Codec audio.</param>
-public readonly record struct DeclaredCodecs(string? VideoCodec, string? AudioCodec);
 
 /// <summary>
 /// Conversion d'un claim Odysee en <see cref="ChannelItemInfo"/> (ADR-002 §1, §5, §6, §6 bis ; ADR-005 §1).
@@ -23,12 +16,21 @@ public readonly record struct DeclaredCodecs(string? VideoCodec, string? AudioCo
 /// Aucune URL fournie par un éditeur n'est copiée dans un champ : <c>ImageUrl</c> reste vide (E1 : la miniature passe
 /// par <c>OdyseeImageProvider</c>), <c>People</c> reste vide (<c>PersonInfo.ImageUrl</c> serait téléchargée par
 /// l'hôte), titres, tags et noms sont nettoyés, la description est convertie en texte brut. Les seuls liens produits
-/// sont construits par le plugin (<c>odysee.com</c>, relais local).
+/// sont construits par le plugin (<c>odysee.com</c>). Aucune source n'est enregistrée : la source est dynamique
+/// (<c>IRequiresMediaInfoCallback</c>, ADR-003 §2), si bien que l'hôte ne garde en base ni <c>Path</c> ni
+/// <c>channelmediasourceinfos.json</c>.
 /// </remarks>
 public static class ClaimMapper
 {
     /// <summary>Clé ProviderIds du claim.</summary>
     public const string ProviderKey = ItemIdentity.ProviderKey;
+
+    /// <summary>
+    /// Décalage ajouté à <c>DateModified</c> au passage au modèle dynamique : <c>ChannelManager</c> force alors la mise à
+    /// jour des éléments listés (<c>info.DateModified &gt; item.DateModified</c>, <c>ChannelManager.cs</c> L1075, v12.4),
+    /// ce qui remet <c>Path</c> à null et supprime <c>channelmediasourceinfos.json</c> (L1171-1183).
+    /// </summary>
+    public static readonly TimeSpan SourceModelOffset = TimeSpan.FromSeconds(1);
 
     /// <summary>Longueur maximale de la description produite, en caractères (RS-F7, réglable plus tard).</summary>
     public const int MaxOverviewLength = 4000;
@@ -47,10 +49,6 @@ public static class ClaimMapper
     /// </summary>
     /// <param name="claim">Claim évalué.</param>
     /// <param name="externalId">Id externe à clé secrète (<see cref="IItemIdentityProvider"/>), jamais le claim_id.</param>
-    /// <param name="mediaPath">URL stable du point de redirection (sans URL signée, sans jeton expirant) ; ignorée pour un élément indisponible.</param>
-    /// <param name="codecs">Codecs déclarés.</param>
-    /// <param name="sourceRevision">Révision des sources : ajoutée en secondes à DateModified pour que ChannelManager
-    /// (forceUpdate si DateModified augmente, v12.4 L1075) réécrive les sources quand la config change.</param>
     /// <param name="officialRating">Classification appliquée (ADR-002 §5, arbitrage A4) ; vide = valeur par défaut.</param>
     /// <param name="unavailableReason">Raison de la garde pour un claim payant, membres ou en location : l'élément est alors
     /// affiché comme indisponible (titre préfixé, message, tag, aucune source ; arbitrage A5). Null : claim lisible.</param>
@@ -59,9 +57,6 @@ public static class ClaimMapper
     public static ChannelItemInfo ToChannelItem(
         OdyseeClaim claim,
         string externalId,
-        string? mediaPath,
-        DeclaredCodecs codecs,
-        int sourceRevision = 0,
         string? officialRating = null,
         ClaimAccessReason? unavailableReason = null,
         bool includeStudios = false)
@@ -78,14 +73,9 @@ public static class ClaimMapper
             throw new ArgumentException("Seuls les claims payants, membres ou en location sont affichables comme indisponibles.", nameof(unavailableReason));
         }
 
-        if (!unavailable)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(mediaPath);
-        }
-
         var webUrl = ItemIdentity.BuildWebUrl(name, claimId);
         var released = FromUnix(value.ReleaseTime) ?? FromUnix(claim.Timestamp);
-        var modified = (FromUnix(claim.Timestamp) ?? released ?? DateTime.UnixEpoch).AddSeconds(Math.Max(0, sourceRevision));
+        var modified = (FromUnix(claim.Timestamp) ?? released ?? DateTime.UnixEpoch).Add(SourceModelOffset);
 
         long? runTimeTicks = value.Video?.Duration is long seconds && seconds > 0 ? TimeSpan.FromSeconds(seconds).Ticks : null;
         var title = TextSanitizer.SanitizeLine(value.Title, MaxTitleLength);
@@ -125,71 +115,8 @@ public static class ClaimMapper
             Tags = tags,
             Studios = includeStudios && channelTitle.Length > 0 ? new List<string> { channelTitle } : new List<string>(),
             ProviderIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [ProviderKey] = claimId },
-            MediaSources = unavailable
-                ? new List<MediaSourceInfo>()
-                : new List<MediaSourceInfo> { BuildMediaSource(claim, mediaPath!, runTimeTicks, codecs, title) },
-        };
-    }
-
-    /// <summary>
-    /// Source statique : Path = point de redirection du plugin (jamais l'URL signée), lecture directe seule.
-    /// </summary>
-    /// <param name="claim">Claim.</param>
-    /// <param name="mediaPath">URL stable.</param>
-    /// <param name="runTimeTicks">Durée.</param>
-    /// <param name="codecs">Codecs déclarés.</param>
-    /// <param name="displayName">Nom de la source (déjà nettoyé) ; jamais le titre brut de l'éditeur.</param>
-    /// <returns>La source.</returns>
-    public static MediaSourceInfo BuildMediaSource(OdyseeClaim claim, string mediaPath, long? runTimeTicks, DeclaredCodecs codecs, string? displayName = null)
-    {
-        ArgumentNullException.ThrowIfNull(claim);
-        var video = claim.Value?.Video;
-        var streams = new List<MediaStream>
-        {
-            // Un flux vidéo est TOUJOURS déclaré : sinon MediaSourceManager.GetPlaybackMediaSources (v12.4 L182-197)
-            // déclenche une sonde ffprobe distante à chaque lecture.
-            new()
-            {
-                Type = MediaStreamType.Video,
-                Index = 0,
-                IsDefault = true,
-                Codec = codecs.VideoCodec,
-                Width = video?.Width is > 0 ? video.Width : null,
-                Height = video?.Height is > 0 ? video.Height : null,
-            },
-        };
-
-        if (codecs.AudioCodec is not null)
-        {
-            // Un flux audio à codec inconnu ferait échouer la lecture directe : on ne le déclare que si le codec est fixé.
-            streams.Add(new MediaStream
-            {
-                Type = MediaStreamType.Audio,
-                Index = 1,
-                IsDefault = true,
-                Codec = codecs.AudioCodec,
-            });
-        }
-
-        return new MediaSourceInfo
-        {
-            // Id laissé vide : ChannelManager.NormalizeMediaSources lui donne l'Id de l'élément.
-            Path = mediaPath,
-            Protocol = MediaProtocol.Http,
-            IsRemote = true,
-            Container = "mp4",
-            Size = claim.Value?.Source?.Size,
-            RunTimeTicks = runTimeTicks,
-            Name = displayName,
-            Type = MediaSourceType.Default,
-            SupportsTranscoding = false,
-            SupportsDirectStream = false,
-            SupportsDirectPlay = true,
-            SupportsProbing = false,
-            IsInfiniteStream = false,
-            RequiresOpening = false,
-            RequiresClosing = false,
-            MediaStreams = streams,
+            // Toujours vide : modèle dynamique (ADR-003 §2) ; ChannelManager efface alors Path et le JSON enregistré.
+            MediaSources = new List<MediaSourceInfo>(),
         };
     }
 
