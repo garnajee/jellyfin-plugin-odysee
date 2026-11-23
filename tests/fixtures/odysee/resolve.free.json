@@ -1,0 +1,132 @@
+{
+  "_fixture": {
+    "captured_at": "2026-11-23T07:06:01Z",
+    "endpoint": "POST https://api.na-backend.odysee.com/api/v1/proxy?m=resolve (anonymous)",
+    "method": "resolve",
+    "params": {
+      "urls": [
+        "lbry://@Odysee#8/channel-roundup-may-2026#e"
+      ]
+    },
+    "user_agent": "Jellyfin-Plugin-Odysee/0.0.1 fixture-capture (+https://github.com/garnajee/jellyfin-plugin-odysee)",
+    "anonymization": [
+      "fields removed recursively: access_token, address, auth_token, email, public_key, public_key_id, refresh_token"
+    ]
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "lbry://@Odysee#8/channel-roundup-may-2026#e": {
+      "amount": "0.001",
+      "canonical_url": "lbry://@Odysee#8/channel-roundup-may-2026#e",
+      "claim_id": "ee58d95e7e42ec9479e13b28d57556f9ffb373dc",
+      "claim_op": "create",
+      "confirmations": 185498,
+      "height": 2048752,
+      "is_channel_signature_valid": true,
+      "meta": {
+        "activation_height": 2048752,
+        "creation_height": 2048752,
+        "creation_timestamp": 1780057821,
+        "effective_amount": "151.501",
+        "expiration_height": 4151152,
+        "is_controlling": true,
+        "reposted": 6,
+        "support_amount": "151.5",
+        "take_over_height": 2049392
+      },
+      "name": "channel-roundup-may-2026",
+      "normalized_name": "channel-roundup-may-2026",
+      "nout": 0,
+      "permanent_url": "lbry://channel-roundup-may-2026#ee58d95e7e42ec9479e13b28d57556f9ffb373dc",
+      "short_url": "lbry://channel-roundup-may-2026#e",
+      "signing_channel": {
+        "amount": "1.0",
+        "canonical_url": "lbry://@Odysee#8",
+        "claim_id": "80d2590ad04e36fb1d077a9b9e3a8bba76defdf8",
+        "claim_op": "update",
+        "confirmations": 980960,
+        "has_signing_key": false,
+        "height": 1253290,
+        "meta": {
+          "activation_height": 1253290,
+          "claims_in_channel": 138,
+          "creation_height": 831298,
+          "creation_timestamp": 1600203894,
+          "effective_amount": "251402.3807",
+          "expiration_height": 3355690,
+          "is_controlling": true,
+          "reposted": 159,
+          "support_amount": "251401.3807",
+          "take_over_height": 920708
+        },
+        "name": "@Odysee",
+        "normalized_name": "@odysee",
+        "nout": 0,
+        "permanent_url": "lbry://@Odysee#80d2590ad04e36fb1d077a9b9e3a8bba76defdf8",
+        "short_url": "lbry://@Odysee#8",
+        "timestamp": 1667582039,
+        "txid": "1b965ff9d401f0ddaaccf932e7a2eb0c990e85be2152b1d4172f2b592ab02bf2",
+        "type": "claim",
+        "value": {
+          "cover": {
+            "url": "https://thumbs.odycdn.com/7e3550dc3ff08654e4d8d39943ff8ca4.webp"
+          },
+          "languages": [
+            "en"
+          ],
+          "tags": [
+            "odysee",
+            "lbry",
+            "news",
+            "blockchain",
+            "education"
+          ],
+          "thumbnail": {
+            "url": "https://thumbs.odycdn.com/5a920753363de87d6f1f4b0d90b44706.webp"
+          },
+          "title": "Odysee",
+          "website_url": "odysee.com"
+        },
+        "value_type": "channel"
+      },
+      "timestamp": 1780057821,
+      "txid": "88efc011cea1291d363dba839f61beb9ee3df6b8f4c75d6e78a7f7942f1b7223",
+      "type": "claim",
+      "value": {
+        "description": "Discover unique channels that create authentic, unfiltered content in this new Channel Roundup.\n\n1. [Maya Clars](https://odysee.com/@mayaclars:4?view=content)\n2. [Fossery Tech](https://odysee.com/@fossery-tech:4?view=content)\n3. [Privacy Guides](https://odysee.com/@PrivacyGuides:c?view=content)\n4. [Efrat Fenigson](https://odysee.com/@Efrat:0?view=content)\n5. [Cooptonian](https://odysee.com/@cooptonian:d?view=content)\n6. [Libre-Data](https://odysee.com/@libre-data:6?view=content)",
+        "languages": [
+          "en"
+        ],
+        "license": "All rights reserved",
+        "release_time": "1780063201",
+        "source": {
+          "hash": "4be604aebcfefbb18a1a87bdd8d12dcb0ed3bd5c33d2fa2b34c49bc2495e8a385323f15c4ca7dc93c5cb55c4bc836a5b",
+          "media_type": "video/mp4",
+          "name": "Odysee - Channel Roundup.mp4",
+          "sd_hash": "786fca06af11cac07a5fc44ce264994a8a36303c1242a2eaeebd32c425f5c4ac1eadf895e5772f100ba68d9ba8cd5aa9",
+          "size": "361921226"
+        },
+        "stream_type": "video",
+        "tags": [
+          "channel roundup",
+          "channel roundup odysee",
+          "odysee creators",
+          "odysee",
+          "channel roundup creators",
+          "c:scheduled:show"
+        ],
+        "thumbnail": {
+          "url": "https://thumbs.odycdn.com/54de7817b7cd25f526b368570edd7399.webp"
+        },
+        "title": "Channel Roundup: May 2026",
+        "video": {
+          "duration": 413,
+          "height": 1080,
+          "width": 1920
+        }
+      },
+      "value_type": "stream"
+    }
+  },
+  "id": 1
+}

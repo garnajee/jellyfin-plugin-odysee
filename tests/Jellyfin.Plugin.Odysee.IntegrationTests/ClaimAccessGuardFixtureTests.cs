@@ -3,6 +3,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Domain;
@@ -98,6 +99,49 @@ public class ClaimAccessGuardFixtureTests
         Assert.Single(spy.Requests);
     }
 
+    /// <summary>
+    /// Cas sans capture réelle (location, non répertorié, programmé) : DÉRIVÉS EN MÉMOIRE de la fixture réelle d'un
+    /// claim gratuit, dont on ne change que les tags ou la date (étiquetés « dérivés », pas capturés).
+    /// </summary>
+    public static TheoryData<string> DerivedProtectedCases() => new() { "rental", "rental-legacy", "unlisted", "scheduled-future", "scheduled-unreadable" };
+
+    [Theory]
+    [MemberData(nameof(DerivedProtectedCases))]
+    public async Task DerivedProtectedClaims_NeverTriggerRssOrGet(string kind)
+    {
+        var claim = Fixtures.SingleClaim("claim_search.free.json");
+        switch (kind)
+        {
+            case "rental":
+                claim.Value!.Tags!.Add("c:rental");
+                break;
+            case "rental-legacy":
+                claim.Value!.Tags!.Add("rental:1");
+                break;
+            case "unlisted":
+                claim.Value!.Tags!.Add("c:unlisted");
+                break;
+            case "scheduled-future":
+                claim.Value!.ReleaseTime = _capturedAt.ToUnixTimeSeconds() + 86400;
+                break;
+            default:
+                claim.Value!.ReleaseTimeRaw = JsonDocument.Parse("\"not-a-date\"").RootElement.Clone();
+                break;
+        }
+
+        var json = JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { items = new[] { claim } }, id = 1 });
+        var (resolver, spy) = CreateResolverFromJson(json);
+
+        var result = await resolver.ResolveAsync(claim.ClaimId!, CancellationToken.None);
+
+        Assert.NotEqual(StreamResolveStatus.Ok, result.Status);
+        Assert.Null(result.SignedUrl);
+        var request = Assert.Single(spy.Requests);
+        Assert.Equal("api.na-backend.odysee.com", request.Uri.Host);
+        Assert.Contains("\"method\":\"claim_search\"", request.Body ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"method\":\"get\"", request.Body ?? string.Empty, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task FreeClaim_UsesExactlyOneRssHead()
     {
@@ -115,8 +159,10 @@ public class ClaimAccessGuardFixtureTests
     }
 
     private static (OdyseeStreamResolver Resolver, SpyHttpMessageHandler Spy) CreateResolver(string fixture)
+        => CreateResolverFromJson(Fixtures.Read(fixture));
+
+    private static (OdyseeStreamResolver Resolver, SpyHttpMessageHandler Spy) CreateResolverFromJson(string json)
     {
-        var json = Fixtures.Read(fixture);
         var spy = new SpyHttpMessageHandler((request, _) =>
         {
             if (request.RequestUri!.Host == "api.na-backend.odysee.com")
