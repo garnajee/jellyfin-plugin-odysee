@@ -7,7 +7,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
-using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 using Jellyfin.Plugin.Odysee.Playback;
 using MediaBrowser.Controller;
@@ -33,7 +32,7 @@ public sealed class OdyseeChannel : IChannel
     /// <summary>Préfixe des dossiers de recherche (jamais listés à la racine).</summary>
     public const string SearchFolderPrefix = ItemIdentity.SearchFolderPrefix;
 
-    private readonly IOdyseeClient _client;
+    private readonly CatalogListing _listing;
     private readonly IServerApplicationHost _appHost;
     private readonly PlayPathBuilder _pathBuilder;
     private readonly IOdyseeSettings _settings;
@@ -43,16 +42,16 @@ public sealed class OdyseeChannel : IChannel
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeChannel"/> class.
     /// </summary>
-    /// <param name="client">Client Odysee.</param>
+    /// <param name="listing">Listes du canal (tendances, récents, recherche).</param>
     /// <param name="appHost">Hôte serveur (adresse locale).</param>
     /// <param name="pathBuilder">Constructeur d'URL.</param>
     /// <param name="settings">Réglages.</param>
     /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
     /// <param name="logger">Journal.</param>
-    public OdyseeChannel(IOdyseeClient client, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger)
+    public OdyseeChannel(CatalogListing listing, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger)
     {
         _identity = identity;
-        _client = client;
+        _listing = listing;
         _appHost = appHost;
         _pathBuilder = pathBuilder;
         _settings = settings;
@@ -113,15 +112,15 @@ public sealed class OdyseeChannel : IChannel
         IReadOnlyList<OdyseeClaim> claims;
         if (string.Equals(folderId, TrendingFolderId, StringComparison.Ordinal))
         {
-            claims = await _client.GetTrendingAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+            claims = await _listing.GetTrendingAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
         }
         else if (string.Equals(folderId, RecentFolderId, StringComparison.Ordinal))
         {
-            claims = await _client.GetRecentAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+            claims = await _listing.GetRecentAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
         }
         else if (folderId.StartsWith(SearchFolderPrefix, StringComparison.Ordinal) && folderId.Length > SearchFolderPrefix.Length)
         {
-            claims = await _client.SearchAsync(folderId[SearchFolderPrefix.Length..], OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+            claims = await _listing.SearchAsync(folderId[SearchFolderPrefix.Length..], OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
         }
         else
         {

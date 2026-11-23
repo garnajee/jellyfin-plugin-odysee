@@ -52,8 +52,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             .ConfigurePrimaryHttpMessageHandler(CreateNoRedirectHandler)
             .AddHttpMessageHandler<OdyseeThrottleHandler>();
 
-        // Composants du prototype, conservés jusqu'aux lots L3 à L7.
-        serviceCollection.AddSingleton<IOdyseeClient, OdyseeClient>();
+        // Clients Odysee remplaçables, une interface par capacité (ADR-001 §2).
+        serviceCollection.AddSingleton<IOdyseeCatalogApi, SdkProxyClient>();
+        serviceCollection.AddSingleton<IOdyseeTextSearchApi, LighthouseClient>();
+        serviceCollection.AddSingleton<IOdyseeStreamLocator, RssStreamLocator>();
+
+        // Composants du prototype, conservés jusqu'aux lots L4 à L7.
+        serviceCollection.AddSingleton<CatalogListing>();
         serviceCollection.AddSingleton<IOdyseeStreamResolver, OdyseeStreamResolver>();
         serviceCollection.AddSingleton<PlayTokenService>();
         serviceCollection.AddSingleton<PlayPathBuilder>();

@@ -131,7 +131,12 @@ public class ClaimAccessGuardFixtureTests
         var factory = new SpyHttpClientFactory(spy);
         var time = new FixedTimeProvider(_capturedAt);
         var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new OdyseeClient(factory, cache, NullLogger<OdyseeClient>.Instance, time);
-        return (new OdyseeStreamResolver(client, factory, cache, NullLogger<OdyseeStreamResolver>.Instance, time), spy);
+        var resolver = new OdyseeStreamResolver(
+            new SdkProxyClient(factory, NullLogger<SdkProxyClient>.Instance, time),
+            new RssStreamLocator(factory, NullLogger<RssStreamLocator>.Instance, time),
+            cache,
+            NullLogger<OdyseeStreamResolver>.Instance,
+            time);
+        return (resolver, spy);
     }
 }
