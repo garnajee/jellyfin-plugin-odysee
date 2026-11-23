@@ -38,6 +38,9 @@ public enum SignedUrlStatus
 
     /// <summary>Odysee en erreur.</summary>
     UpstreamError,
+
+    /// <summary>La sonde de ce claim n'a pas obtenu de 206 direct (mémoire de 10 min) : aucune URL n'est donnée.</summary>
+    ProbeFailed,
 }
 
 /// <summary>Résultat d'une résolution. NE JAMAIS JOURNALISER <see cref="Url"/> EN CLAIR.</summary>
@@ -86,6 +89,8 @@ public sealed class SignedUrlResolver
     private readonly TimeProvider _time;
     private readonly ConcurrentDictionary<string, (Uri Url, DateTimeOffset Until, string? SdHash, long? Size)> _urls = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (OdyseeClaim Claim, DateTimeOffset At)> _claims = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (SignedUrlStatus Status, DateTimeOffset Until)> _negative = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _probeFailed = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SignedUrlResolver"/> class.
@@ -130,18 +135,25 @@ public sealed class SignedUrlResolver
         }
 
         var now = _time.GetUtcNow();
-        if (_urls.TryGetValue(claimId, out var cached))
+        if (commit && HasProbeFailed(claimId))
         {
-            if (cached.Until > now)
-            {
-                _metrics?.Increment(PluginCounter.RssResolutionsFromCache);
-                return new SignedUrlResult(SignedUrlStatus.Ok, cached.Url, cached.SdHash, cached.Size, ClaimAccessReason.Allowed, true, cached.Until);
-            }
-
-            _urls.TryRemove(claimId, out _);
+            // Revue L7, F1 : sans 206 de la sonde, ni source lisible ni 302.
+            return Result(SignedUrlStatus.ProbeFailed, ClaimAccessReason.Allowed);
         }
 
-        // Le claim est relu s'il a plus de 60 s : la garde financière porte sur l'état courant (ADR-003 §9).
+        var cachedUrl = _urls.TryGetValue(claimId, out var cached) && cached.Until > now;
+        if (!cachedUrl)
+        {
+            _urls.TryRemove(claimId, out _);
+            if (_negative.TryGetValue(claimId, out var failed) && failed.Until > now)
+            {
+                // Revue L7, F2 : un échec récent est resservi sans appel réseau.
+                return Result(failed.Status, ClaimAccessReason.Allowed);
+            }
+        }
+
+        // Le claim est relu s'il a plus de 60 s : la garde financière porte sur l'état courant (ADR-003 §9), y compris
+        // quand l'URL vient du cache (revue L7, F3).
         OdyseeClaim? claim;
         try
         {
@@ -149,24 +161,32 @@ public sealed class SignedUrlResolver
         }
         catch (OdyseeApiException ex)
         {
-            return Failure(ex, now);
+            return Failure(ex, claimId, now);
         }
 
         if (claim is null)
         {
-            return Result(SignedUrlStatus.NotFound, ClaimAccessReason.Invalid);
+            _urls.TryRemove(claimId, out _);
+            return Negative(claimId, SignedUrlStatus.NotFound, ClaimAccessReason.Invalid, now);
         }
 
         var decision = ClaimAccessGuard.Evaluate(claim, now);
         if (decision.Verified is not { } verified)
         {
+            _urls.TryRemove(claimId, out _);
             _metrics?.Increment(PluginCounter.GuardRefusals);
             return Result(decision.IsAccessRestriction ? SignedUrlStatus.GuardRefused : SignedUrlStatus.Unplayable, decision.Reason);
         }
 
+        if (cachedUrl)
+        {
+            _metrics?.Increment(PluginCounter.RssResolutionsFromCache);
+            return new SignedUrlResult(SignedUrlStatus.Ok, cached.Url, cached.SdHash, cached.Size, ClaimAccessReason.Allowed, true, cached.Until);
+        }
+
         if (!_limiter.CanResolve(claimId))
         {
-            return Result(_limiter.IsFrozen ? SignedUrlStatus.RateLimited : SignedUrlStatus.NoBudget, ClaimAccessReason.Allowed);
+            return Result(_limiter.IsFrozen || _limiter.IsRssCapped ? SignedUrlStatus.RateLimited : SignedUrlStatus.NoBudget, ClaimAccessReason.Allowed);
         }
 
         SignedStreamUrl? located;
@@ -183,14 +203,14 @@ public sealed class SignedUrlResolver
                 _limiter.RecordResolution(claimId);
             }
 
-            return Failure(ex, now);
+            return Failure(ex, claimId, now);
         }
 
         _limiter.RecordResolution(claimId);
         if (located is null)
         {
             _logger.LogWarning("Flux Odysee introuvable pour {ClaimId}", claimId);
-            return Result(SignedUrlStatus.NotFound, ClaimAccessReason.Allowed);
+            return Negative(claimId, SignedUrlStatus.NotFound, ClaimAccessReason.Allowed, now);
         }
 
         var refusal = await _validator.ValidateAsync(located.Url, cancellationToken).ConfigureAwait(false);
@@ -198,7 +218,7 @@ public sealed class SignedUrlResolver
         {
             _metrics?.Increment(PluginCounter.RedirectTargetsRejected);
             _logger.LogWarning("Cible de redirection Odysee refusée pour {ClaimId} : {Refusal}", claimId, refusal);
-            return Result(SignedUrlStatus.InvalidTarget, ClaimAccessReason.Allowed);
+            return Negative(claimId, SignedUrlStatus.InvalidTarget, ClaimAccessReason.Allowed, now);
         }
 
         var until = now + OdyseeConstants.SignedUrlMaxCacheDuration;
@@ -246,7 +266,35 @@ public sealed class SignedUrlResolver
         }
 
         _urls[claimId] = (result.Url, until, result.SdHash, result.Size);
+        _probeFailed.TryRemove(claimId, out _);
+        _negative.TryRemove(claimId, out _);
     }
+
+    /// <summary>
+    /// Note qu'une sonde n'a pas obtenu de 206 direct (revue L7, F1) : pendant 10 min, ce claim n'a plus de source
+    /// lisible et le point loopback répond 404. L'URL en cache éventuelle est oubliée.
+    /// </summary>
+    /// <param name="claimId">Claim.</param>
+    public void NoteProbeFailure(string claimId)
+    {
+        var now = _time.GetUtcNow();
+        if (_probeFailed.Count > 1024)
+        {
+            foreach (var stale in _probeFailed.Where(p => p.Value <= now).Select(p => p.Key).ToList())
+            {
+                _probeFailed.TryRemove(stale, out _);
+            }
+        }
+
+        _probeFailed[claimId] = now + _limiter.Options.ProbeFailureMemory;
+        _urls.TryRemove(claimId, out _);
+    }
+
+    /// <summary>Indique si la sonde de ce claim a échoué (sans 206) récemment.</summary>
+    /// <param name="claimId">Claim.</param>
+    /// <returns>Vrai si la mémoire d'échec est active.</returns>
+    public bool HasProbeFailed(string claimId)
+        => _probeFailed.TryGetValue(claimId, out var until) && until > _time.GetUtcNow();
 
     /// <summary>Oublie l'URL signée d'un claim.</summary>
     /// <param name="claimId">Claim.</param>
@@ -255,7 +303,25 @@ public sealed class SignedUrlResolver
     private static SignedUrlResult Result(SignedUrlStatus status, ClaimAccessReason reason)
         => new(status, null, null, null, reason, false, null);
 
-    private SignedUrlResult Failure(OdyseeApiException ex, DateTimeOffset now)
+    private SignedUrlResult Negative(string claimId, SignedUrlStatus status, ClaimAccessReason reason, DateTimeOffset now)
+    {
+        if (_negative.Count >= MaxEntries)
+        {
+            foreach (var stale in _negative.Where(p => p.Value.Until <= now).Select(p => p.Key).ToList())
+            {
+                _negative.TryRemove(stale, out _);
+            }
+        }
+
+        if (_negative.Count < MaxEntries)
+        {
+            _negative[claimId] = (status, now + _limiter.Options.NegativeCacheDuration);
+        }
+
+        return Result(status, reason);
+    }
+
+    private SignedUrlResult Failure(OdyseeApiException ex, string claimId, DateTimeOffset now)
     {
         if (ex.Kind == OdyseeApiErrorKind.RateLimited)
         {
@@ -272,11 +338,11 @@ public sealed class SignedUrlResolver
         if (ex.Kind == OdyseeApiErrorKind.UntrustedRedirect)
         {
             _metrics?.Increment(PluginCounter.RedirectTargetsRejected);
-            return Result(SignedUrlStatus.InvalidTarget, ClaimAccessReason.Allowed);
+            return Negative(claimId, SignedUrlStatus.InvalidTarget, ClaimAccessReason.Allowed, now);
         }
 
         _logger.LogWarning("Résolution Odysee en échec : {Kind}", ex.Kind);
-        return Result(SignedUrlStatus.UpstreamError, ClaimAccessReason.Allowed);
+        return Negative(claimId, SignedUrlStatus.UpstreamError, ClaimAccessReason.Allowed, now);
     }
 
     private async Task<OdyseeClaim?> GetFreshClaimAsync(string claimId, DateTimeOffset now, CancellationToken cancellationToken)

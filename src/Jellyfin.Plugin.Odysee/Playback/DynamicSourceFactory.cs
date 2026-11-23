@@ -98,7 +98,7 @@ public sealed class DynamicSourceFactory
         }
 
         var claimId = target.ClaimId;
-        if (_gate.WasRefusedByGuard(claimId))
+        if (_gate.WasRefusedByGuard(claimId) || _resolver.HasProbeFailed(claimId))
         {
             PlaybackGate.NoteOutcome(_http.HttpContext, PlaybackOutcome.GuardRefused);
             return Array.Empty<MediaSourceInfo>();
@@ -227,11 +227,10 @@ public sealed class DynamicSourceFactory
                 return (false, null);
         }
 
-        var record = await RunProbeAsync(claimId, resolved, cancellationToken).ConfigureAwait(false);
-        return (false, record);
+        return await RunProbeAsync(claimId, resolved, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<CodecRecord?> RunProbeAsync(string claimId, SignedUrlResult resolved, CancellationToken cancellationToken)
+    private async Task<(bool Refused, CodecRecord? Record)> RunProbeAsync(string claimId, SignedUrlResult resolved, CancellationToken cancellationToken)
     {
         ProbeResult probe;
         try
@@ -242,16 +241,19 @@ public sealed class DynamicSourceFactory
         {
             _metrics?.Increment(PluginCounter.CodecProbeFailures);
             _logger.LogWarning("Sonde MP4 de {ClaimId} impossible : {Error}", claimId, ex.GetType().Name);
-            return null;
+            return (false, null);
         }
 
         if (probe.Outcome == ProbeOutcome.NotPartialContent)
         {
-            // RS-M9 : pas de 206 direct, l'URL signée n'est pas mise en cache (et oubliée si elle l'était).
-            _resolver.Invalidate(claimId);
+            // RS-M9 : pas de 206 direct, l'URL signée n'est pas mise en cache (et oubliée si elle l'était). Revue L7, F1 :
+            // le claim n'a plus de source lisible ni de 302 pendant 10 min (mémoire partagée avec le point loopback).
+            _resolver.NoteProbeFailure(claimId);
+            _gate.NoteGuardRefusal(claimId);
+            PlaybackGate.NoteOutcome(_http.HttpContext, PlaybackOutcome.GuardRefused);
             _metrics?.Increment(PluginCounter.CodecProbeFailures);
-            _logger.LogWarning("Sonde MP4 de {ClaimId} : réponse autre qu'un 206 direct, URL non mise en cache", claimId);
-            return null;
+            _logger.LogWarning("Sonde MP4 de {ClaimId} : réponse autre qu'un 206 direct, claim non lisible pendant la mémoire d'échec", claimId);
+            return (true, null);
         }
 
         _resolver.Commit(claimId, resolved);
@@ -264,7 +266,7 @@ public sealed class DynamicSourceFactory
                 probe.Outcome,
                 probe.Requests,
                 probe.BytesRead);
-            return null;
+            return (false, null);
         }
 
         var record = new CodecRecord(resolved.SdHash, probe.Codecs, resolved.Size);
@@ -281,6 +283,6 @@ public sealed class DynamicSourceFactory
             probe.Codecs.AudioAssumed ? " (supposé, moov tronqué)" : string.Empty,
             probe.Requests,
             probe.BytesRead);
-        return record;
+        return (false, record);
     }
 }

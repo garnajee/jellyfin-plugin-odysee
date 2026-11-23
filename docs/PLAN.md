@@ -70,6 +70,18 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
 - [x] F4 WebP/APNG animés bornés ; F6 corps de réponse Odysee bornés (8 Mio) ; F7 chemin/fragment du `Location`, `ScopeId`
 - [x] Test permanent du vrai `SocketsHttpHandler` + `ConnectCallback`
 
+## Réserves de la revue sécurité L7 (2026-11-23)
+
+- [x] **F1** sonde sans 206 : plus de source lisible ni de 302 pendant 10 min (`SignedUrlResolver.NoteProbeFailure`, 404 du point loopback)
+- [x] **F2** plafond global de 6 résolutions RSS / 120 s, 3 claims engagés par utilisateur, cache négatif de 60 s (`RateLimiterOptions`)
+- [x] **F3** garde financière réévaluée sur le claim relu même si l'URL signée vient du cache
+- [x] **F4** visibilité de l'élément avant la réservation de budget de `PlaybackInfo` ; compteur global sans utilisateur
+- [ ] **F5** épuisement des relais par des comptes authentifiés (lot L8)
+- [ ] **F6** tickets liés au claim seulement (lot L8)
+- [ ] **F7** risque du mode `PathApiKey` (lot L8)
+- [ ] **F8** oracle temporel résiduel (lot L8)
+- [x] I1 test de non-régression : boîte MP4 64 bits proche de `long.MaxValue`
+
 ## Note sur les agents
 
 Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).

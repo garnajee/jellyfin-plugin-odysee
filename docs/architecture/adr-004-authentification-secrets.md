@@ -4,6 +4,8 @@ Amendé le 2026-11-20 (revue sécurité)
 
 Amendé le 2026-11-22 (résultats L0)
 
+Amendé le 2026-11-23 (résultats L7)
+
 - Amendements de la revue sécurité de phase 2 (préfixe `RS-`) : RS-M5 (§5), RS-M6 (§4), RS-M7 (§3), RS-F10 (§2).
 - Amendements du lot L0 (`docs/phase3/l0-results.md`) : L0.8 (Data Protection, portée réelle du chiffrement,
   `DataPath`), L0.2 (Q11 pour le Web, §2b).
@@ -175,7 +177,9 @@ expirent (`expires_in`) et ne sont jamais journalisés.
 ### 5. Isolation (§6, §11)
 
 - **L'identité Odysee utilisée pour un appel est toujours déduite côté serveur** de l'utilisateur Jellyfin
-  authentifié, par un `OdyseeIdentityResolver` unique, couvert par des tests (RS-M5) :
+  authentifié, par un `OdyseeIdentityResolver` unique, couvert par des tests (RS-M5). **Amendé le 2026-11-23
+  (résultats L7)** : ce composant n'est pas encore implémenté (reporté au lot L9) ; la lecture (ADR-003 §3a, §8) lit
+  le claim `Jellyfin-UserId` directement dans le principal, selon les règles ci-dessous :
   - il lit **uniquement** le claim `Jellyfin-UserId` du principal de la requête (`HttpContext.User`, via
     `IHttpContextAccessor`, ADR-001 §3) ;
   - il n'utilise **jamais** `SearchProviderQuery.UserId` ni le `userId` de `PlaybackInfo` : ces valeurs viennent d'un

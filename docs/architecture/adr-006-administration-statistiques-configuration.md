@@ -2,6 +2,8 @@
 
 Amendé le 2026-11-20 (revue sécurité)
 
+Amendé le 2026-11-23 (résultats L7)
+
 - Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (RS-H1, RS-M3, RS-M7, RS-F2,
   RS-F3, RS-F10 ; préfixe `RS-`)
 - Auteur : architecte Jellyfin
@@ -83,7 +85,7 @@ Contrôleur `[Authorize(Policy = Policies.RequiresElevation)]`, route `Odysee/Ad
 | Éléments Odysee en base | Par catégorie : dossiers fixes, conservation, recherche. Sert d'indicateur pour les copies d'images de Jellyfin (ADR-005 §5) |
 | Appels Odysee par capacité (catalogue, recherche, flux/RSS, miniatures, plus tard authentification) | Nombre, échecs, **temps de réponse p50/p95** sur 1 h glissante, état du disjoncteur |
 | Résolutions RSS | Total, en cache ou nouvelles, refus de la garde (preuve que le listage ne touche pas la voie RSS, `prototype-results.md` ligne 2) |
-| Débit | Refus par budget global, par seau d'utilisateur, par (utilisateur, claim), par concurrence des relais ; réservations rendues ; 429 reçus d'Odysee. **Refus ventilés par empreinte d'utilisateur** (HMAC sous la clé d'identité, 8 caractères, ADR-003 §8, RS-H1) : l'administrateur repère un compte qui épuise le budget sans que les statistiques contiennent d'Id ni de nom |
+| Débit | Refus par budget global, par seau d'utilisateur, par (utilisateur, claim), par concurrence des relais ; réservations rendues ; 429 reçus d'Odysee. **Refus ventilés par empreinte d'utilisateur** (HMAC sous une clé tirée à chaque démarrage, en mémoire seulement, 8 caractères, ADR-003 §8 amendé le 2026-11-23, RS-H1 ; statistiques non persistées) : l'administrateur repère un compte qui épuise le budget sans que les statistiques contiennent d'Id ni de nom |
 | Lecture | Relais actifs (par utilisateur et au total), refus du point loopback (avec raison : marqueur, ticket absent ou expiré, cible de redirection refusée), tickets expirés, codecs sondés ou supposés, sondes sans 206, sessions Odysee en `Transcode` détectées (ADR-003 §6, attendu : 0) |
 | Sécurité | Routes de transcodage refusées, miniatures refusées par la politique SSRF ou par les dimensions (RS-M8), état de la clé d'identité |
 | Recherche | Matérialisations, réponses partielles (attente bornée dépassée), dossiers purgés, refus du quota de nouveaux termes par empreinte d'utilisateur (RS-H1), nombre de dossiers par utilisateur (mesure RS-F9) |

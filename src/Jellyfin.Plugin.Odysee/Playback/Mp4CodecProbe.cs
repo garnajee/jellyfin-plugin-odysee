@@ -558,8 +558,9 @@ public static class Mp4CodecProbe
                 throw new FormatException("taille de boîte");
             }
 
-            var boxEnd = p + size;
-            yield return new Box(type, p, p + headerLength, (int)Math.Min(boxEnd, end));
+            // Arithmétique sans débordement : une taille 64 bits proche de long.MaxValue est ramenée à la fin du tampon.
+            var boxEnd = size >= end - p ? (long)end : p + size;
+            yield return new Box(type, p, p + headerLength, (int)boxEnd);
             if (boxEnd >= end)
             {
                 yield break;

@@ -4,10 +4,14 @@ Amendé le 2026-11-20 (revue sécurité)
 
 Amendé le 2026-11-22 (résultats L0)
 
+Amendé le 2026-11-23 (résultats L7)
+
 - Amendements : tests d'acceptation des lots L0, L2, L4 à L9 et L12, nouvelles vérifications L0.4 bis et L0.11 à
   L0.13, questions Q12 à Q16 (constats `RS-` de la revue sécurité de phase 2, README §4 bis).
 - Amendements du 2026-11-22 : lot L0 terminé pour L0.1 à L0.10 (`docs/phase3/l0-results.md`), tests d'acceptation de
   L4, L5, L7 et L9 ajustés, questions Q2, Q6, Q10, Q11 et Q13 mises à jour (README §4 ter).
+- Amendements du 2026-11-23 : statut du lot L7 (`docs/playback/README.md`), reports vers L8 et L9, état de L0.13
+  (README §4 quater).
 - Statut : **proposé** (phase 2, 2026-11-20). L'orchestrateur attribue les lots et valide chaque rapport.
 - Règles communes :
   - aucun build Docker hors de `scripts/docker-build-lock.sh`, ni sans demande de l'orchestrateur ;
@@ -78,7 +82,7 @@ un repli (ADR-003 §1, §2).
 | L0.10 | Adresse loopback quand des interfaces précises sont configurées | Le relais atteint le point du plugin | Documenter la configuration requise |
 | L0.11 | RS-M5 : `IHttpContextAccessor` résolu dans le fournisseur de recherche découvert par `GetExports`, `HttpContext.User` disponible pendant `SearchAsync` | Le principal est lu ; un `userId` d'un autre utilisateur est détecté | Recherche toujours traitée en anonyme (aucun dossier par utilisateur) |
 | L0.12 | RS-F8 : noms placés dans `Studios` : entités Studio créées, survivent-elles à la purge des éléments ? sont-elles journalisées ? | Constat consigné | Ne plus remplir `Studios` (chaîne seulement dans l'`Overview`) |
-| L0.13 | RS-F5 : nginx par défaut sur le même hôte, avec et sans `KnownProxies` | Requête externe vers `/Odysee/Relay/{claim}` refusée dans tous les cas (ADR-003 V5 bis) | — (bloquant pour L7) |
+| L0.13 | RS-F5 : nginx par défaut sur le même hôte, avec et sans `KnownProxies` | Requête externe vers `/Odysee/Relay/{claim}` refusée dans tous les cas (ADR-003 V5 bis) | — (bloquant pour L7 ; nginx par défaut vérifié au lot L7, `KnownProxies` non joué) |
 
 **Résultats du lot L0** (détail et journaux dans `docs/phase3/l0-results.md`) :
 
@@ -97,7 +101,7 @@ un repli (ADR-003 §1, §2).
 | L0.10 | **Confirmé** ; HTTPS seul non testé | HTTPS seul à vérifier au lot L7 |
 | L0.11 | **Non exécuté** | À vérifier au début du lot L5 (repli : recherche toujours anonyme) |
 | L0.12 | **Non exécuté** | À vérifier au lot L4 (repli : ne plus remplir `Studios`) |
-| L0.13 | **Non exécuté** | Reste **bloquant pour L7** |
+| L0.13 | **Non exécuté** en L0 | **Partiellement levé au lot L7 (2026-11-23)** : nginx par défaut sur le même hôte refusé par le marqueur (et par l'en-tête de transfert si le client envoie `X-Forwarded-For`). Avec `KnownProxies` renseigné : **NON VÉRIFIÉ**, reste ouvert |
 
 ### L1 — Socle, structure, CI (phase 3)
 
@@ -210,6 +214,13 @@ un repli (ADR-003 §1, §2).
 
 ### L7 — Lecture (phase 6)
 
+- **Statut (2026-11-23)** : code livré, essais en conteneur du 2026-11-23 consignés dans `docs/playback/README.md`
+  et intégrés dans l'ADR-003 (« Amendement L7 », marqueurs « VÉRIFIÉ (L7, 2026-11-23) »). **Lot non clos** : essais
+  humains Android et Android TV (H1 à H10) à faire. Restent **NON VÉRIFIÉS** : Android et Android TV, HTTPS seul,
+  nginx avec `KnownProxies`, gel du budget après un vrai 429 d'Odysee (tests unitaires seulement), NAS (V10, L12),
+  Firefox non rejoué. Non implémentés et reportés : filet `PlaybackStart` (ADR-003 §6), option « refuser si le codec
+  n'a pas pu être vérifié » (L8), `OdyseeIdentityResolver` (L9).
+
 - **Agents** : `playback-expert` (sonde MP4, scénarios), `backend-developer`, `security-expert` (filtre, point
   loopback, budget).
 - **Fichiers** : `Playback/DynamicSourceFactory.cs`, `Mp4CodecProbe.cs`, `CodecStore.cs`, `SignedUrlResolver.cs`,
@@ -217,7 +228,7 @@ un repli (ADR-003 §1, §2).
   `PlaybackInfoFilter.cs`, `Security/LoopbackGuard.cs`, `Security/RateLimiter.cs`, `Security/RedirectTargetValidator.cs`. Suppression de `PlayTokenService`, `PlayPathBuilder` et des routes `/Odysee/Play` et
   `/Odysee/Stream`.
 - **Tests d'acceptation** (ADR-003 V1 à V11, V5 bis à V5 sexies, V8 bis, V8 ter) :
-  - relais anonyme ou par clé API → **404 identique à un Id inconnu**, y compris sur les actions refusées (RS-M3) ;
+  - relais anonyme ou par clé API → **réponse identique à celle d'un Id inconnu** (Id aléatoire, amendé L7), y compris sur les actions refusées (RS-M3) ;
   - point loopback : refus sans marqueur, avec le marqueur d'un autre claim ou d'une heure trop ancienne, **sans
     ticket** ou avec un ticket expiré ou consommé, avec en-têtes de transfert ou un `Host` étranger (RS-M1, RS-F4) ;
   - une action absente de la liste de refus n'obtient aucun ticket (RS-M1) ;
@@ -232,7 +243,8 @@ un repli (ADR-003 §1, §2).
   - source dynamique avec `IsRemote=false` ; `Fields=MediaSources` = `Placeholder` sans appel du rappel ;
   - rappel déclenché par la route de flux après expiration du cache de 5 min : réservation de `StreamGuardFilter`
     avant le rappel (ADR-003 V13) ;
-  - clé API (Guid utilisateur vide) et requête anonyme → 404 identique à un Id inconnu (le prototype répondait 401) ;
+  - clé API (Guid utilisateur vide) et requête anonyme → réponse identique à celle d'un Id inconnu (le prototype
+    répondait 401) ;
     raison d'un refus de la politique (accès distant, planning) recalculée et journalisée ;
   - ticket à usage unique consommé par le GET loopback de la même requête (non couvert par L0) ;
   - adresse loopback avec interface précise (vérifiée en L0.10) et HTTPS seul (non testé) ;
@@ -255,8 +267,13 @@ un repli (ADR-003 §1, §2).
 - **Tests d'acceptation** (ADR-006 V1 à V8) : 401/403/200 selon le rôle ; page sans données intégrées ; bornes de
   configuration ; erreurs nettoyées ; interrupteur général ; refus ventilés par empreinte d'utilisateur sans Id ni nom
   (RS-H1) ; alerte et réinitialisation explicite de la clé d'identité (RS-M3).
+- **Reports du lot L7** : option « refuser la lecture si le codec n'a pas pu être vérifié » (ADR-003 §5), réglage
+  d'administration du budget de débit (ADR-003 §8).
 
 ### L9 — Authentification, testée contre un faux fournisseur OIDC (phase 5)
+
+- **Report du lot L7** : extraire `OdyseeIdentityResolver` (ADR-004 §5) ; la lecture lit pour l'instant le claim
+  `Jellyfin-UserId` directement dans le principal.
 
 - **Agents** : `auth-expert`, `security-expert`.
 - **Fichiers** : `Odysee/Abstractions/IOdyseeAuthApi.cs`, `Auth/DeviceFlowService.cs`, `UserSecretStore.cs`,

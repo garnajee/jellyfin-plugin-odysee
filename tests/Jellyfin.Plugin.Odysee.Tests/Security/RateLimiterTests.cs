@@ -249,4 +249,61 @@ public class RateLimiterTests
         IReadOnlyDictionary<string, long> refusals = limiter.RefusalsByUser();
         Assert.Equal(2, refusals[A]);
     }
+
+    [Fact]
+    public void RssCap_AppliesToActiveClaims_AndSlidesWithTheWindow()
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var limiter = new RateLimiter(new RateLimiterOptions { GlobalRssResolutionsPerWindow = 3 }, time);
+        limiter.TryReserve(A, Claim(1));
+        limiter.Confirm(A, Claim(1));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True(limiter.CanResolve(Claim(1)));
+            limiter.RecordResolution(Claim(1));
+            time.Now += TimeSpan.FromSeconds(10);
+        }
+
+        Assert.False(limiter.CanResolve(Claim(1)));
+        Assert.True(limiter.IsRssCapped);
+        time.Now += TimeSpan.FromSeconds(91); // la 1re résolution (t0) sort de la fenêtre de 120 s
+        Assert.True(limiter.CanResolve(Claim(1)));
+        Assert.False(limiter.IsRssCapped);
+    }
+
+    [Fact]
+    public void EngagedClaims_AreCappedPerUser_AndNeverRenewedBeyondTheCap()
+    {
+        var (limiter, time) = Create(global: 10);
+        for (var i = 1; i <= 4; i++)
+        {
+            Assert.Equal(Admission.Admitted, limiter.TryReserve(A, Claim(i)));
+            limiter.Confirm(A, Claim(i));
+        }
+
+        time.Now += TimeSpan.FromSeconds(130); // fenêtre passée : seuls les claims engagés restent actifs
+        Assert.True(limiter.CanResolve(Claim(1)));
+        Assert.True(limiter.CanResolve(Claim(3)));
+        Assert.False(limiter.CanResolve(Claim(4))); // 4e claim : non engagé
+        Assert.True(new RateLimiterOptions().MaxEngagedClaimsPerUser == 3);
+
+        // Un autre utilisateur a son propre plafond.
+        Assert.Equal(Admission.Admitted, limiter.TryReserve(B, Claim(9)));
+        limiter.Confirm(B, Claim(9));
+        time.Now += TimeSpan.FromSeconds(130);
+        Assert.True(limiter.CanResolve(Claim(9)));
+    }
+
+    [Fact]
+    public void AnonymousPlaybackInfo_HasAGlobalPerMinuteCounter()
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var limiter = new RateLimiter(new RateLimiterOptions { PlaybackInfoAnonymousPerMinute = 2 }, time);
+        Assert.True(limiter.TryCountAnonymousPlaybackInfo());
+        Assert.True(limiter.TryCountAnonymousPlaybackInfo());
+        Assert.False(limiter.TryCountAnonymousPlaybackInfo());
+        Assert.True(limiter.TryCountPlaybackInfo(A)); // sans effet sur les utilisateurs identifiés
+        time.Now += TimeSpan.FromSeconds(61);
+        Assert.True(limiter.TryCountAnonymousPlaybackInfo());
+    }
 }

@@ -193,6 +193,23 @@ public class Mp4CodecProbeTests
     }
 
     [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MaxValue - 8)]
+    public async Task ChildBoxWithA64BitSizeNearLongMaxValue_IsRejected_WithoutOverflowOrException(long childSize)
+    {
+        // Revue L7, I1 : p + size ne doit jamais déborder (arithmétique vérifiée), quelle que soit la taille annoncée.
+        var child = Concat(BigEndian32(1), Encoding.ASCII.GetBytes("trak"), BitConverter.GetBytes(System.Net.IPAddress.HostToNetworkOrder(childSize)), new byte[16]);
+        var bytes = Concat(Box("ftyp", Encoding.ASCII.GetBytes("isom\0\0\0\0")), BigEndian32(200_000), Encoding.ASCII.GetBytes("moov"), child, new byte[200_000]);
+        RangeReader reader = (offset, length, _) => Task.FromResult(new RangeReadResult(206, offset, bytes.Length, bytes.Skip((int)offset).Take(length).ToArray()));
+        var result = await Mp4CodecProbe.ProbeAsync(reader, CancellationToken.None);
+
+        // Le dernier enfant d'un moov tronqué peut légitimement dépasser le tampon : jamais de codecs, jamais d'exception.
+        Assert.Contains(result.Outcome, new[] { ProbeOutcome.Malformed, ProbeOutcome.Unsupported });
+        Assert.Null(result.Codecs);
+        Assert.InRange(result.Requests, 1, Mp4CodecProbe.MaxRequests);
+    }
+
+    [Theory]
     [InlineData(200)]
     [InlineData(302)]
     [InlineData(403)]

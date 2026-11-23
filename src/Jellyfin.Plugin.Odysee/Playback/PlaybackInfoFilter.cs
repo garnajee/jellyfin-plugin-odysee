@@ -5,9 +5,12 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
+using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Security;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
@@ -50,6 +53,8 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
 
     private static readonly HashSet<string> _actions = new(StringComparer.Ordinal) { "GetPlaybackInfo", "GetPostedPlaybackInfo" };
 
+    private readonly IUserManager _userManager;
+    private readonly Func<BaseItem, User, bool> _isVisible;
     private readonly PlaybackGate _gate;
     private readonly RateLimiter _limiter;
     private readonly IPluginConfigurationAccessor _configuration;
@@ -64,8 +69,23 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
     /// <param name="configuration">Configuration (mode d'orientation).</param>
     /// <param name="logger">Journal.</param>
     /// <param name="metrics">Compteurs (optionnel).</param>
-    public PlaybackInfoFilter(PlaybackGate gate, RateLimiter limiter, IPluginConfigurationAccessor configuration, ILogger<PlaybackInfoFilter> logger, PluginMetrics? metrics = null)
+    /// <param name="userManager">Utilisateurs (visibilité de l'élément).</param>
+    public PlaybackInfoFilter(PlaybackGate gate, RateLimiter limiter, IPluginConfigurationAccessor configuration, ILogger<PlaybackInfoFilter> logger, IUserManager userManager, PluginMetrics? metrics = null)
+        : this(gate, limiter, configuration, logger, userManager, metrics, null)
     {
+    }
+
+    internal PlaybackInfoFilter(
+        PlaybackGate gate,
+        RateLimiter limiter,
+        IPluginConfigurationAccessor configuration,
+        ILogger<PlaybackInfoFilter> logger,
+        IUserManager userManager,
+        PluginMetrics? metrics,
+        Func<BaseItem, User, bool>? isVisible)
+    {
+        _userManager = userManager;
+        _isVisible = isVisible ?? ((item, user) => item.IsVisibleStandalone(user));
         _gate = gate;
         _limiter = limiter;
         _configuration = configuration;
@@ -240,9 +260,14 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
             return new PlaybackInfoState(target, userId) { Error = PlaybackErrorCode.NotAllowed };
         }
 
-        if (userId is null)
+        // Revue L7, F4 : l'élément doit être visible de l'utilisateur AVANT toute réservation de budget.
+        var user = userId is { } uid ? _userManager.GetUserById(uid) : null;
+        if (userId is null || user is null || !_isVisible(target.Item, user))
         {
-            return new PlaybackInfoState(target, null);
+            // Clé API, autre utilisateur ou élément invisible : aucun budget par utilisateur, mais un compteur global.
+            return _limiter.TryCountAnonymousPlaybackInfo()
+                ? new PlaybackInfoState(target, null)
+                : new PlaybackInfoState(target, null) { Error = PlaybackErrorCode.RateLimitExceeded };
         }
 
         var userKey = _gate.UserKey(userId.Value);
