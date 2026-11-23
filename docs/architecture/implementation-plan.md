@@ -228,7 +228,7 @@ un repli (ADR-003 §1, §2).
   `PlaybackInfoFilter.cs`, `Security/LoopbackGuard.cs`, `Security/RateLimiter.cs`, `Security/RedirectTargetValidator.cs`. Suppression de `PlayTokenService`, `PlayPathBuilder` et des routes `/Odysee/Play` et
   `/Odysee/Stream`.
 - **Tests d'acceptation** (ADR-003 V1 à V11, V5 bis à V5 sexies, V8 bis, V8 ter) :
-  - relais anonyme ou par clé API → **404 identique à un Id inconnu**, y compris sur les actions refusées (RS-M3) ;
+  - relais anonyme ou par clé API → **réponse identique à celle d'un Id inconnu** (Id aléatoire, amendé L7), y compris sur les actions refusées (RS-M3) ;
   - point loopback : refus sans marqueur, avec le marqueur d'un autre claim ou d'une heure trop ancienne, **sans
     ticket** ou avec un ticket expiré ou consommé, avec en-têtes de transfert ou un `Host` étranger (RS-M1, RS-F4) ;
   - une action absente de la liste de refus n'obtient aucun ticket (RS-M1) ;
@@ -243,7 +243,8 @@ un repli (ADR-003 §1, §2).
   - source dynamique avec `IsRemote=false` ; `Fields=MediaSources` = `Placeholder` sans appel du rappel ;
   - rappel déclenché par la route de flux après expiration du cache de 5 min : réservation de `StreamGuardFilter`
     avant le rappel (ADR-003 V13) ;
-  - clé API (Guid utilisateur vide) et requête anonyme → 404 identique à un Id inconnu (le prototype répondait 401) ;
+  - clé API (Guid utilisateur vide) et requête anonyme → réponse identique à celle d'un Id inconnu (le prototype
+    répondait 401) ;
     raison d'un refus de la politique (accès distant, planning) recalculée et journalisée ;
   - ticket à usage unique consommé par le GET loopback de la même requête (non couvert par L0) ;
   - adresse loopback avec interface précise (vérifiée en L0.10) et HTTPS seul (non testé) ;

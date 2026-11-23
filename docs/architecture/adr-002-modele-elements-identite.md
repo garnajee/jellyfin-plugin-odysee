@@ -4,6 +4,8 @@ Amendé le 2026-11-20 (revue sécurité)
 
 Amendé le 2026-11-22 (résultats L0)
 
+Amendé le 2026-11-23 (résultats L7)
+
 - Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (constats RS-H1, RS-M3,
   RS-M4, RS-M5, RS-M6, RS-F1, RS-F7, RS-F9), puis par les résultats du lot L0 (`docs/phase3/l0-results.md`, L0.6 et
   L0.9) et la décision humaine du 2026-11-22 sur « Reprendre » (`docs/decisions.md`)
@@ -176,7 +178,10 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
 - Pour une requête **anonyme** (aucun claim `Jellyfin-UserId`), **tout refus du plugin** sur un élément Odysee
   produit exactement la réponse d'un Id inconnu : le plugin lève `ResourceNotFoundException`
   (`MediaBrowser.Common/Extensions/ResourceNotFoundException.cs` L8), que l'hôte rend en 404 `text/plain`
-  (`ExceptionMiddleware.cs` L93-98, L132). Jamais de 401 ni de 403 distinctifs (ADR-003 §3a).
+  (`ExceptionMiddleware.cs` L93-98, L132). Jamais de 401 ni de 403 distinctifs (ADR-003 §3a). **Amendé le
+  2026-11-23 (résultats L7)** : pour les routes de flux, le plugin exécute l'action de l'hôte avec un Id aléatoire au
+  lieu de lever l'exception, ce qui reproduit la réponse « Id inconnu » propre à chaque route (parité vérifiée sur
+  16 routes, ADR-003 §3a).
 - Le refus d'un utilisateur authentifié pour défaut de visibilité (`IsVisibleStandalone` faux) suit la même règle.
 - Limite : `GET /Items/{id}/Images/{type}` reste anonyme dans l'hôte (`ImageController.cs` L552-553) ; le plugin ne le
   filtre pas, car les clients chargent les images sans jeton. La protection repose sur l'Id non calculable.
