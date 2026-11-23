@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
@@ -67,7 +68,9 @@ public interface IRetentionHost
 public sealed class RetentionHost : IRetentionHost
 {
     private readonly ILibraryManager _libraryManager;
-    private readonly IChannelManager _channelManager;
+    // Résolu à la demande : IChannelManager construit les IChannel, dont OdyseeChannel dépend
+    // (indirectement) de cette classe. Une injection par constructeur crée une dépendance circulaire.
+    private readonly Lazy<IChannelManager> _channelManager;
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
     private readonly OdyseeItemLookup _lookup;
@@ -77,21 +80,22 @@ public sealed class RetentionHost : IRetentionHost
     /// Initializes a new instance of the <see cref="RetentionHost"/> class.
     /// </summary>
     /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="channelManager">Canaux.</param>
+    /// <param name="services">Fournisseur de services, pour résoudre <see cref="IChannelManager"/> à la demande.</param>
     /// <param name="userManager">Utilisateurs.</param>
     /// <param name="userDataManager">Données utilisateur.</param>
     /// <param name="lookup">Id du canal.</param>
     /// <param name="logger">Journal.</param>
     public RetentionHost(
         ILibraryManager libraryManager,
-        IChannelManager channelManager,
+        IServiceProvider services,
         IUserManager userManager,
         IUserDataManager userDataManager,
         OdyseeItemLookup lookup,
         ILogger<RetentionHost> logger)
     {
         _libraryManager = libraryManager;
-        _channelManager = channelManager;
+        ArgumentNullException.ThrowIfNull(services);
+        _channelManager = new Lazy<IChannelManager>(services.GetRequiredService<IChannelManager>, LazyThreadSafetyMode.ExecutionAndPublication);
         _userManager = userManager;
         _userDataManager = userDataManager;
         _lookup = lookup;
@@ -134,7 +138,7 @@ public sealed class RetentionHost : IRetentionHost
     /// <inheritdoc />
     public async Task<int> RefreshFolderAsync(Guid folderId, string externalId, CancellationToken cancellationToken)
     {
-        var channel = _channelManager.GetChannel(_lookup.ChannelId.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var channel = _channelManager.Value.GetChannel(_lookup.ChannelId.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
         if (_libraryManager.GetItemById(folderId) is not Folder folder)
         {
             // Dossier sans parent (comme le dossier de recherche du prototype) : jamais purgé par la tâche de nettoyage.
@@ -156,7 +160,7 @@ public sealed class RetentionHost : IRetentionHost
             await folder.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
         }
 
-        var result = await _channelManager.GetChannelItemsInternal(
+        var result = await _channelManager.Value.GetChannelItemsInternal(
             new InternalItemsQuery { ChannelIds = new[] { channel.Id }, ParentId = folder.Id },
             new Progress<double>(),
             cancellationToken).ConfigureAwait(false);
