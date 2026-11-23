@@ -198,7 +198,7 @@ public sealed class SafeImageFetcher : IDisposable
         _concurrency.Dispose();
     }
 
-    private static SocketsHttpHandler CreateHandler(HostResolver resolver, TcpConnector connector) => new()
+    internal static SocketsHttpHandler CreateHandler(HostResolver resolver, TcpConnector connector) => new()
     {
         AllowAutoRedirect = false,
         UseProxy = false,
@@ -257,7 +257,12 @@ public sealed class SafeImageFetcher : IDisposable
 
         for (var redirects = 0; ; redirects++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            using var request = new HttpRequestMessage(HttpMethod.Get, current)
+            {
+                // HTTP/3 (QUIC) ne passe pas par ConnectCallback : on plafonne à HTTP/2 (ADR-005 §2).
+                Version = HttpVersion.Version20,
+                VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            };
             request.Headers.UserAgent.ParseAdd(OdyseeConstants.UserAgent);
             request.Headers.Accept.ParseAdd("image/webp,image/png,image/jpeg,image/gif");
 
