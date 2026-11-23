@@ -106,6 +106,9 @@ lot L8.
 |---|---|
 | Relais anonyme et par clé API | Réponse identique à celle d'un Id inconnu (voir « Contrôle d'accès ») |
 | Point loopback (depuis le conteneur) | Refusé dans chaque cas : sans marqueur, avec un marqueur forgé, avec `X-Forwarded-For`, avec un `Host` étranger, avec un claim invalide, depuis l'hôte (passerelle Docker) |
+| Point loopback avec un marqueur valide mais sans ticket | Marqueur capturé sur la boucle locale (`tcpdump` dans un conteneur Alpine partageant le réseau, jamais affiché), puis rejoué : 404, journal `refus ("ticket")`. Le ticket avait été consommé par la requête de flux d'origine (206) |
+| Planning parental hors plage (bob) | Flux → 403, raison journalisée `parental-schedule`, aucun appel Odysee. Planning retiré ensuite |
+| 3ᵉ relais simultané d'alice (deux téléchargements lents en cours) | 429. Après l'abandon des deux clients : 206 (le bail est bien rendu en fin de réponse) |
 | Anciennes routes `/Odysee/Play` et `/Odysee/Stream` | 404 |
 | nginx par défaut sur le même hôte (Alpine, espace réseau partagé avec Jellyfin, `proxy_pass` seul) | Refusé par le marqueur. Avec un `X-Forwarded-For` envoyé par le client : refusé par l'en-tête de transfert |
 | Routes de transcodage, sous-titres, pièces jointes, trickplay, fichier (alice) | 403. Aucun processus ffmpeg ni ffprobe, aucun journal `FFmpeg.*` |
@@ -124,8 +127,8 @@ lot L8.
 - **HTTPS seul** : non joué.
 - **Firefox** : non rejoué au lot L7.
 - **Mode réseau hôte (`network_mode: host`) avec le proxy du NAS** : à vérifier sur le NAS (V10).
-- **Point loopback avec un marqueur valide mais sans ticket** : couvert par les tests unitaires seulement. Le
-  marqueur ne peut pas être obtenu de l'extérieur.
+- **Gel du budget après un 429 réel d'Odysee** : non provoqué volontairement, pour ne pas bloquer le budget du foyer.
+  Il est couvert par les tests unitaires.
 
 ## Essais humains Android et Android TV (à faire avant la clôture du lot)
 
