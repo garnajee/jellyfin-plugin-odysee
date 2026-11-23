@@ -67,7 +67,18 @@ internal sealed class OdyseeCallExecutor
 
     internal async Task<T> ExecuteAsync<T>(string operation, bool retryable, Func<CancellationToken, Task<T>> call, CancellationToken cancellationToken)
     {
-        var isProbe = Enter(operation);
+        bool isProbe;
+        try
+        {
+            isProbe = Enter(operation);
+        }
+        catch (OdyseeApiException ex)
+        {
+            // Appel non tenté : visible dans les diagnostics et le journal (au plus 1 Warning par minute).
+            Rejected(operation, ex);
+            throw;
+        }
+
         var finished = false;
         try
         {
@@ -202,6 +213,26 @@ internal sealed class OdyseeCallExecutor
         {
             // Au plus un Warning par minute et par capacité (ADR-001 §6) ; ni exception ni détail : libellés seuls.
             _logger.LogWarning("Appel Odysee en échec ({Capability}) : {Kind}", _capability, OdyseeHttpErrors.KindLabel(exception));
+        }
+    }
+
+    private void Rejected(string operation, OdyseeApiException exception)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var shouldWarn = false;
+        lock (_lock)
+        {
+            if (now - _lastWarning >= _warningInterval)
+            {
+                _lastWarning = now;
+                shouldWarn = true;
+            }
+        }
+
+        _recentErrors?.Record(_capability, OdyseeHttpErrors.KindLabel(exception), operation, exception.Message);
+        if (shouldWarn)
+        {
+            _logger.LogWarning("Appel Odysee non tenté ({Capability}) : {Kind}", _capability, OdyseeHttpErrors.KindLabel(exception));
         }
     }
 

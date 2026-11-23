@@ -162,6 +162,23 @@ public class OdyseeCallExecutorTests
     }
 
     [Fact]
+    public async Task OpenCircuit_IsVisibleInDiagnostics()
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var recent = new RecentErrors(time);
+        var executor = Create(time, out _, null, recent);
+        for (var i = 0; i < OdyseeCallExecutor.FailureThreshold; i++)
+        {
+            await Assert.ThrowsAsync<OdyseeApiException>(() => Fails(executor, () => new HttpRequestException("x"), false, out _));
+        }
+
+        var before = recent.Snapshot().Count;
+        await Assert.ThrowsAsync<OdyseeApiException>(() => executor.ExecuteAsync("claim_search", true, _ => Task.FromResult(1), CancellationToken.None));
+        Assert.Equal(before + 1, recent.Snapshot().Count);
+        Assert.Contains(recent.Snapshot(), e => e.Kind == "CircuitOpen");
+    }
+
+    [Fact]
     public async Task Circuit_ClosesAfterASuccessfulProbe_AndReopensAfterAFailedOne()
     {
         var time = new FixedTimeProvider(Claims.Now);
