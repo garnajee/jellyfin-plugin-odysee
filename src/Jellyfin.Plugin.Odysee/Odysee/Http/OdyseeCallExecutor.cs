@@ -79,13 +79,14 @@ internal sealed class OdyseeCallExecutor
             throw;
         }
 
+        var started = _timeProvider.GetTimestamp();
         var finished = false;
         try
         {
             try
             {
                 var result = await AttemptAsync(operation, call, cancellationToken).ConfigureAwait(false);
-                Succeeded();
+                Succeeded(_timeProvider.GetElapsedTime(started));
                 finished = true;
                 return result;
             }
@@ -95,7 +96,7 @@ internal sealed class OdyseeCallExecutor
             }
             catch (OdyseeApiException ex)
             {
-                Failed(operation, ex, isProbe);
+                Failed(operation, ex, isProbe, _timeProvider.GetElapsedTime(started));
                 finished = true;
                 throw;
             }
@@ -105,13 +106,13 @@ internal sealed class OdyseeCallExecutor
             try
             {
                 var result = await AttemptAsync(operation, call, cancellationToken).ConfigureAwait(false);
-                Succeeded();
+                Succeeded(_timeProvider.GetElapsedTime(started));
                 finished = true;
                 return result;
             }
             catch (OdyseeApiException ex)
             {
-                Failed(operation, ex, isProbe);
+                Failed(operation, ex, isProbe, _timeProvider.GetElapsedTime(started));
                 finished = true;
                 throw;
             }
@@ -161,7 +162,7 @@ internal sealed class OdyseeCallExecutor
         }
     }
 
-    private void Succeeded()
+    private void Succeeded(TimeSpan elapsed)
     {
         lock (_lock)
         {
@@ -170,10 +171,10 @@ internal sealed class OdyseeCallExecutor
             _probeInFlight = false;
         }
 
-        _metrics?.RecordCall(_capability, true);
+        _metrics?.RecordCall(_capability, true, elapsed);
     }
 
-    private void Failed(string operation, OdyseeApiException exception, bool isProbe)
+    private void Failed(string operation, OdyseeApiException exception, bool isProbe, TimeSpan elapsed)
     {
         var counts = OdyseeHttpErrors.CountsForCircuit(exception);
         var now = _timeProvider.GetUtcNow();
@@ -216,7 +217,7 @@ internal sealed class OdyseeCallExecutor
             }
         }
 
-        _metrics?.RecordCall(_capability, false);
+        _metrics?.RecordCall(_capability, false, elapsed);
         _recentErrors?.Record(_capability, OdyseeHttpErrors.KindLabel(exception), operation, exception.Message);
         if (shouldWarn)
         {

@@ -52,6 +52,7 @@ public class Plugin : BasePlugin<PluginConfiguration>
             var current = Configuration;
             // La valeur de contrôle de la clé d'identité n'est jamais modifiable par une requête (ni effacée, ni forgée).
             incoming.IdentityCheckValue = current.IdentityCheckValue;
+            incoming.IdentityResetAcceptedValue = current.IdentityResetAcceptedValue;
 
             // L'état de migration du modèle de source n'est jamais modifiable par une requête.
             incoming.SourceModelVersion = current.SourceModelVersion;
@@ -70,6 +71,17 @@ public class Plugin : BasePlugin<PluginConfiguration>
     public void SetIdentityCheckValue(string value)
     {
         Configuration.IdentityCheckValue = value ?? string.Empty;
+        SaveConfiguration();
+    }
+
+    /// <summary>
+    /// Enregistre une nouvelle clé d'identité acceptée par l'administrateur (jamais appelé par une requête de configuration).
+    /// </summary>
+    /// <param name="value">Valeur de contrôle de la nouvelle clé (non secrète).</param>
+    public void AcceptIdentityReset(string value)
+    {
+        Configuration.IdentityCheckValue = value ?? string.Empty;
+        Configuration.IdentityResetAcceptedValue = value ?? string.Empty;
         SaveConfiguration();
     }
 

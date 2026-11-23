@@ -189,5 +189,7 @@ public class PluginConfigurationTests
         public PluginConfiguration Current { get; }
 
         public void SetIdentityCheckValue(string value) => Current.IdentityCheckValue = value;
+
+        public void AcceptIdentityReset(string value) => Current.IdentityResetAcceptedValue = value;
     }
 }

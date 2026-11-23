@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 
 namespace Jellyfin.Plugin.Odysee.Diagnostics;
@@ -92,17 +93,33 @@ public sealed record MetricsSnapshot(
     IReadOnlyDictionary<OdyseeCapability, long> Calls,
     IReadOnlyDictionary<OdyseeCapability, long> Failures);
 
+/// <summary>Temps de réponse d'une capacité sur la dernière heure glissante (ADR-006 §3).</summary>
+/// <param name="Count">Nombre de mesures retenues.</param>
+/// <param name="P50Milliseconds">Médiane, en ms.</param>
+/// <param name="P95Milliseconds">95e centile, en ms.</param>
+public sealed record LatencySnapshot(int Count, double P50Milliseconds, double P95Milliseconds);
+
 /// <summary>
 /// Statistiques en mémoire, à compteurs atomiques (ADR-006 §3). Aucune donnée privée : uniquement des nombres.
-/// Les temps de réponse p50/p95 sont prévus au lot L8.
+/// Les temps de réponse p50/p95 viennent d'un anneau de 256 mesures par capacité, sur 1 h glissante.
 /// </summary>
 public sealed class PluginMetrics
 {
+    /// <summary>Nombre de mesures de temps de réponse conservées par capacité.</summary>
+    public const int LatencySamples = 256;
+
+    /// <summary>Fenêtre glissante des temps de réponse.</summary>
+    public static readonly TimeSpan LatencyWindow = TimeSpan.FromHours(1);
+
     private readonly long[] _counters = new long[Enum.GetValues<PluginCounter>().Length];
     private readonly long[] _calls = new long[Enum.GetValues<OdyseeCapability>().Length];
     private readonly long[] _failures = new long[Enum.GetValues<OdyseeCapability>().Length];
     private readonly TimeProvider _timeProvider;
     private readonly DateTimeOffset _startedAt;
+    private readonly (DateTimeOffset At, double Milliseconds)[][] _latencies;
+    private readonly int[] _latencyNext = new int[Enum.GetValues<OdyseeCapability>().Length];
+    private readonly int[] _latencyCount = new int[Enum.GetValues<OdyseeCapability>().Length];
+    private readonly object _latencyLock = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginMetrics"/> class.
@@ -112,6 +129,11 @@ public sealed class PluginMetrics
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         _startedAt = _timeProvider.GetUtcNow();
+        _latencies = new (DateTimeOffset, double)[Enum.GetValues<OdyseeCapability>().Length][];
+        for (var i = 0; i < _latencies.Length; i++)
+        {
+            _latencies[i] = new (DateTimeOffset, double)[LatencySamples];
+        }
     }
 
     /// <summary>
@@ -125,9 +147,20 @@ public sealed class PluginMetrics
     /// </summary>
     /// <param name="capability">Capacité.</param>
     /// <param name="success">Vrai si l'appel a réussi.</param>
-    public void RecordCall(OdyseeCapability capability, bool success)
+    /// <param name="elapsed">Durée de l'appel (null = non mesurée).</param>
+    public void RecordCall(OdyseeCapability capability, bool success, TimeSpan? elapsed = null)
     {
         var index = Index(capability);
+        if (elapsed is { } duration)
+        {
+            lock (_latencyLock)
+            {
+                _latencies[index][_latencyNext[index]] = (_timeProvider.GetUtcNow(), duration.TotalMilliseconds);
+                _latencyNext[index] = (_latencyNext[index] + 1) % LatencySamples;
+                _latencyCount[index] = Math.Min(_latencyCount[index] + 1, LatencySamples);
+            }
+        }
+
         Interlocked.Increment(ref _calls[index]);
         if (!success)
         {
@@ -157,6 +190,33 @@ public sealed class PluginMetrics
 
         return new MetricsSnapshot(_startedAt, counters, calls, failures);
     }
+
+    /// <summary>
+    /// Médiane et 95e centile des temps de réponse de la dernière heure.
+    /// </summary>
+    /// <param name="capability">Capacité.</param>
+    /// <returns>Les centiles, ou null si aucune mesure n'est retenue.</returns>
+    public LatencySnapshot? Latency(OdyseeCapability capability)
+    {
+        var index = Index(capability);
+        var cutoff = _timeProvider.GetUtcNow() - LatencyWindow;
+        double[] values;
+        lock (_latencyLock)
+        {
+            values = _latencies[index].Take(_latencyCount[index]).Where(s => s.At > cutoff).Select(s => s.Milliseconds).ToArray();
+        }
+
+        if (values.Length == 0)
+        {
+            return null;
+        }
+
+        Array.Sort(values);
+        return new LatencySnapshot(values.Length, Percentile(values, 0.50), Percentile(values, 0.95));
+    }
+
+    private static double Percentile(double[] sorted, double fraction)
+        => sorted[Math.Max(0, (int)Math.Ceiling(fraction * sorted.Length) - 1)];
 
     private static int Index(PluginCounter counter)
         => Enum.IsDefined(counter) ? (int)counter : throw new ArgumentOutOfRangeException(nameof(counter));

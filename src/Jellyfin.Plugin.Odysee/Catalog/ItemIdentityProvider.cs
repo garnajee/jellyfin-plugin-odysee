@@ -55,7 +55,7 @@ public interface IItemIdentityProvider
 /// paresseusement, au premier usage (la base peut ne pas être prête à la construction du canal) ; une base illisible
 /// n'est jamais prise pour une base vide.
 /// </summary>
-public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityVerifier
+public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityVerifier, IIdentityKeyAdministration
 {
     /// <summary>Nom de la clé dans le magasin.</summary>
     public const string KeyName = "identity";
@@ -134,6 +134,44 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
         return FixedTimeEquals(externalId, ItemIdentity.ComputeItemExternalId(key, claimId!));
     }
 
+    /// <inheritdoc />
+    public IdentityKeyStatus GetStatus()
+    {
+        var state = Ensure();
+        return new IdentityKeyStatus(state.Key is not null, state.Key is null && state.Reason is null, state.Reason);
+    }
+
+    /// <inheritdoc />
+    public IdentityResetOutcome AcceptNewKey()
+    {
+        lock (_lock)
+        {
+            var state = Ensure();
+            if (state.Key is not null)
+            {
+                return IdentityResetOutcome.NotNeeded;
+            }
+
+            if (state.Reason is null)
+            {
+                return IdentityResetOutcome.NotReady;
+            }
+
+            var replaced = _keyStore.ReplaceKey(KeyName);
+            if (replaced.Key is not { } memory)
+            {
+                return IdentityResetOutcome.Failed;
+            }
+
+            var key = memory.ToArray();
+            _configuration.AcceptIdentityReset(ItemIdentity.ComputeCheckValue(key));
+            _state = new State(key, null);
+            _logger.LogWarning("Nouvelle clé d'identité Odysee acceptée par l'administrateur : canal réactivé, anciens éléments orphelins.");
+            _errors.Record(OdyseeCapability.Catalog, "identity-key", "admin.reset", "nouvelle clé d'identité acceptée par l'administrateur");
+            return IdentityResetOutcome.Accepted;
+        }
+    }
+
     private State Ensure()
     {
         lock (_lock)
@@ -183,7 +221,12 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
             return Disable("la valeur de contrôle de la clé d'identité ne correspond pas : clé restaurée ou remplacée");
         }
 
-        foreach (var item in stored.Where(i => i.ClaimId is not null && ClaimAccessGuard.IsClaimId(i.ClaimId)).Take(SampleSize))
+        // Clé acceptée par une réinitialisation explicite : les éléments de l'ancienne clé encore en base (en attente de
+        // purge) sont attendus ; l'échantillon ne désactive plus le canal tant que cette même clé est en place.
+        var acceptedReset = configured.Length > 0
+            && FixedTimeEquals(_configuration.Current.IdentityResetAcceptedValue ?? string.Empty, expected);
+
+        foreach (var item in acceptedReset ? Enumerable.Empty<StoredOdyseeItem>() : stored.Where(i => i.ClaimId is not null && ClaimAccessGuard.IsClaimId(i.ClaimId)).Take(SampleSize))
         {
             if (!FixedTimeEquals(item.ExternalId, ItemIdentity.ComputeItemExternalId(key, item.ClaimId!)))
             {

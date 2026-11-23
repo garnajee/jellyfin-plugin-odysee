@@ -74,6 +74,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public string IdentityCheckValue { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets la valeur de contrôle de la clé d'identité acceptée par une réinitialisation explicite de
+    /// l'administrateur (non secrète). Tant qu'elle égale la valeur de contrôle courante, des éléments à l'ancienne clé
+    /// encore en base (en attente de purge) ne désactivent pas le canal. Jamais modifiable par une requête.
+    /// </summary>
+    public string IdentityResetAcceptedValue { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets le mode d'orientation des clients vers le relais (ADR-003 §1) : <c>Flags</c> (défaut, vérifié sur le
     /// Web) ou <c>PathApiKey</c> (repli réservé à l'essai humain H8, si Android ou Android TV refuse les drapeaux).
     /// </summary>

@@ -5,6 +5,45 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Diagnostics;
 
+public class LatencyTests
+{
+    [Fact]
+    public void Latency_ReportsP50AndP95_OverTheLastHourOnly()
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var metrics = new PluginMetrics(time);
+        Assert.Null(metrics.Latency(OdyseeCapability.Catalog));
+        metrics.RecordCall(OdyseeCapability.Catalog, true, TimeSpan.FromSeconds(30)); // trop ancienne ci-dessous
+        time.Now += TimeSpan.FromMinutes(61);
+        for (var i = 1; i <= 100; i++)
+        {
+            metrics.RecordCall(OdyseeCapability.Catalog, i % 10 != 0, TimeSpan.FromMilliseconds(i));
+        }
+
+        var latency = metrics.Latency(OdyseeCapability.Catalog)!;
+        Assert.Equal(100, latency.Count);
+        Assert.Equal(50, latency.P50Milliseconds, 3);
+        Assert.Equal(95, latency.P95Milliseconds, 3);
+        Assert.Null(metrics.Latency(OdyseeCapability.Search));
+
+        metrics.RecordCall(OdyseeCapability.Search, true); // non mesurée : aucune mesure inventée
+        Assert.Null(metrics.Latency(OdyseeCapability.Search));
+        Assert.Equal(101, metrics.Snapshot().Calls[OdyseeCapability.Catalog]);
+    }
+
+    [Fact]
+    public void Latency_KeepsAtMostTheLastSamples()
+    {
+        var metrics = new PluginMetrics();
+        for (var i = 0; i < PluginMetrics.LatencySamples + 50; i++)
+        {
+            metrics.RecordCall(OdyseeCapability.Stream, true, TimeSpan.FromMilliseconds(i));
+        }
+
+        Assert.Equal(PluginMetrics.LatencySamples, metrics.Latency(OdyseeCapability.Stream)!.Count);
+    }
+}
+
 public class RecentErrorsTests
 {
     [Fact]
