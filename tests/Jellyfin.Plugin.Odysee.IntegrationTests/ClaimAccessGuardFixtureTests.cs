@@ -3,6 +3,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Domain;
@@ -98,6 +99,71 @@ public class ClaimAccessGuardFixtureTests
         Assert.Single(spy.Requests);
     }
 
+    /// <summary>
+    /// Cas sans capture réelle (location, non répertorié, programmé) : DÉRIVÉS EN MÉMOIRE de la fixture réelle d'un
+    /// claim gratuit, dont on ne change que les tags ou la date (étiquetés « dérivés », pas capturés).
+    /// </summary>
+    public static TheoryData<string, ClaimAccessReason> DerivedProtectedCases() => new()
+    {
+        { "rental", ClaimAccessReason.Rental },
+        { "rental-legacy", ClaimAccessReason.Rental },
+        { "unlisted", ClaimAccessReason.Unlisted },
+        { "scheduled-future", ClaimAccessReason.Scheduled },
+        { "scheduled-unreadable", ClaimAccessReason.Invalid },
+    };
+
+    [Theory]
+    [MemberData(nameof(DerivedProtectedCases))]
+    public async Task DerivedProtectedClaims_NeverTriggerRssOrGet(string kind, ClaimAccessReason reason)
+    {
+        var claim = Fixtures.SingleClaim("claim_search.free.json");
+        switch (kind)
+        {
+            case "rental":
+                claim.Value!.Tags!.Add("c:rental");
+                break;
+            case "rental-legacy":
+                claim.Value!.Tags!.Add("rental:1");
+                break;
+            case "unlisted":
+                claim.Value!.Tags!.Add("c:unlisted");
+                break;
+            case "scheduled-future":
+                claim.Value!.ReleaseTime = _capturedAt.ToUnixTimeSeconds() + 86400;
+                break;
+            default:
+                claim.Value!.ReleaseTimeRaw = JsonDocument.Parse("\"not-a-date\"").RootElement.Clone();
+                break;
+        }
+
+        var json = JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { items = new[] { claim } }, id = 1 });
+        var (resolver, spy) = CreateResolverFromJson(json);
+
+        var result = await resolver.ResolveAsync(claim.ClaimId!, CancellationToken.None);
+
+        // La raison exacte exclut un refus pour une cause étrangère (aller-retour JSON du claim dérivé).
+        Assert.Equal(reason, result.Reason);
+        Assert.NotEqual(StreamResolveStatus.Ok, result.Status);
+        Assert.Null(result.SignedUrl);
+        var request = Assert.Single(spy.Requests);
+        Assert.Equal("api.na-backend.odysee.com", request.Uri.Host);
+        Assert.Contains("\"method\":\"claim_search\"", request.Body ?? string.Empty, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"method\":\"get\"", request.Body ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DerivedControl_UnmodifiedFreeClaim_ThroughTheSameRoundTrip_IsPlayable()
+    {
+        var claim = Fixtures.SingleClaim("claim_search.free.json");
+        var json = JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { items = new[] { claim } }, id = 1 });
+        var (resolver, spy) = CreateResolverFromJson(json);
+
+        var result = await resolver.ResolveAsync(claim.ClaimId!, CancellationToken.None);
+
+        Assert.Equal(StreamResolveStatus.Ok, result.Status);
+        Assert.Single(spy.Requests, r => r.Uri.AbsoluteUri.Contains("/$/rss/media/", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task FreeClaim_UsesExactlyOneRssHead()
     {
@@ -115,8 +181,10 @@ public class ClaimAccessGuardFixtureTests
     }
 
     private static (OdyseeStreamResolver Resolver, SpyHttpMessageHandler Spy) CreateResolver(string fixture)
+        => CreateResolverFromJson(Fixtures.Read(fixture));
+
+    private static (OdyseeStreamResolver Resolver, SpyHttpMessageHandler Spy) CreateResolverFromJson(string json)
     {
-        var json = Fixtures.Read(fixture);
         var spy = new SpyHttpMessageHandler((request, _) =>
         {
             if (request.RequestUri!.Host == "api.na-backend.odysee.com")
@@ -131,7 +199,12 @@ public class ClaimAccessGuardFixtureTests
         var factory = new SpyHttpClientFactory(spy);
         var time = new FixedTimeProvider(_capturedAt);
         var cache = new MemoryCache(new MemoryCacheOptions());
-        var client = new OdyseeClient(factory, cache, NullLogger<OdyseeClient>.Instance, time);
-        return (new OdyseeStreamResolver(client, factory, cache, NullLogger<OdyseeStreamResolver>.Instance, time), spy);
+        var resolver = new OdyseeStreamResolver(
+            new SdkProxyClient(factory, NullLogger<SdkProxyClient>.Instance, time),
+            new RssStreamLocator(factory, NullLogger<RssStreamLocator>.Instance, time),
+            cache,
+            NullLogger<OdyseeStreamResolver>.Instance,
+            time);
+        return (resolver, spy);
     }
 }

@@ -1,11 +1,8 @@
 using System;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Domain;
-using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Common.Extensions;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Entities;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Domain;
@@ -123,41 +120,26 @@ public class ItemIdentityTests
         => Assert.Throws<ArgumentException>(() => ItemIdentity.ComputeItemExternalId(new byte[16], Claims.FreeId));
 
     [Fact]
-    public void Provider_UsesTheIdentityKey_WithFailPolicy()
+    public void CheckValue_IsFrozen_NonSecretLooking_AndSeparatedFromItemIds()
     {
-        var store = new RecordingKeyStore(TestKeys.Result(KeyLoadStatus.Loaded, TestKeys.Sequential()));
-        var provider = new ItemIdentityProvider(store, NullLogger<ItemIdentityProvider>.Instance);
-        Assert.True(provider.IsAvailable);
-        Assert.Equal("3d3e9e92c7e82127aba527c66e50023d", provider.GetItemExternalId(Claims.FreeId));
-        Assert.Equal(("identity", CorruptKeyPolicy.Fail), store.Last);
+        Assert.Equal("8b2ccbdf232cd42c", ItemIdentity.ComputeCheckValue(TestKeys.Sequential()));
+        Assert.Throws<ArgumentException>(() => ItemIdentity.ComputeCheckValue(new byte[8]));
     }
 
     [Theory]
-    [InlineData(KeyLoadStatus.Corrupt)]
-    [InlineData(KeyLoadStatus.Unavailable)]
-    public void Provider_WithoutKey_IsUnavailable_AndRefusesToComputeIds(KeyLoadStatus status)
+    [InlineData("3d3e9e92c7e82127aba527c66e50023d", true)]
+    [InlineData("ee58d95e7e42ec9479e13b28d57556f9ffb373dc", false)]
+    [InlineData("3D3E9E92C7E82127ABA527C66E50023D", false)]
+    [InlineData("3d3e9e92c7e82127aba527c66e50023", false)]
+    [InlineData(null, false)]
+    public void IsKeyedExternalId_RecognisesOnlyTheCurrentFormat(string? id, bool expected)
+        => Assert.Equal(expected, ItemIdentity.IsKeyedExternalId(id));
+
+    [Fact]
+    public void RetentionFolderId_IsFrozen_AndNotComputableWithoutTheKey()
     {
-        var provider = new ItemIdentityProvider(new RecordingKeyStore(TestKeys.Result(status, null)), NullLogger<ItemIdentityProvider>.Instance);
-        Assert.False(provider.IsAvailable);
-        Assert.Throws<InvalidOperationException>(() => provider.GetItemExternalId(Claims.FreeId));
-    }
-
-    private sealed class RecordingKeyStore : IPluginKeyStore
-    {
-        private readonly KeyLoadResult _result;
-
-        public RecordingKeyStore(KeyLoadResult result) => _result = result;
-
-        public (string Name, CorruptKeyPolicy Policy) Last { get; private set; }
-
-        public KeyLoadResult GetOrCreateKey(string name, CorruptKeyPolicy corruptPolicy)
-        {
-            Last = (name, corruptPolicy);
-            return _result;
-        }
-
-        public int GetUserGeneration(Guid userId) => 0;
-
-        public int AdvanceUserGeneration(Guid userId) => 1;
+        Assert.Equal(new Guid("69176abc-a55a-b58d-c856-9017d3723ece"), ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), "retention"));
+        Assert.NotEqual(ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), "retention"), ItemIdentity.ComputeFolderGuid(FakeKeyStore.KeyFor("other"), "retention"));
+        Assert.Throws<ArgumentException>(() => ItemIdentity.ComputeFolderGuid(new byte[8], "retention"));
     }
 }

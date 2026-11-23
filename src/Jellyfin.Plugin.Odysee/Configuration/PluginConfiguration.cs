@@ -34,6 +34,13 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool ShowRestrictedAsUnavailable { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets la valeur de contrôle de la clé d'identité (16 hexadécimaux, NON secrète : ADR-002 §1 a). Écrite par le
+    /// plugin au premier démarrage ; jamais modifiable par une requête d'administration
+    /// (<c>Plugin.UpdateConfiguration</c> la conserve).
+    /// </summary>
+    public string IdentityCheckValue { get; set; } = string.Empty;
+
+    /// <summary>
     /// Gets or sets le codec vidéo supposé des MP4 Odysee (vide = inconnu). Réglage du prototype, remplacé par la
     /// sonde MP4 au lot L7 (ADR-003 §5).
     /// </summary>

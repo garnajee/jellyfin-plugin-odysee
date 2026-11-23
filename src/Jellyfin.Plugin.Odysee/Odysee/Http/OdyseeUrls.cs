@@ -49,7 +49,9 @@ public static class OdyseeUrls
     }
 
     /// <summary>
-    /// Valide la cible d'une redirection signée : absolue, https, port par défaut, hôte en liste blanche.
+    /// Valide la cible d'une redirection signée (ADR-003 §3c, RS-M9) : absolue, https, port 443 (implicite ou
+    /// explicite), hôte DNS en liste blanche, ni identifiants, ni IP littérale, ni caractère de contrôle.
+    /// La vérification DNS « toutes les adresses publiques » relève de la politique d'IP (lot L6).
     /// </summary>
     /// <param name="location">En-tête Location.</param>
     /// <param name="validated">URL validée.</param>
@@ -63,8 +65,10 @@ public static class OdyseeUrls
         }
 
         if (!string.Equals(location.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
-            || !location.IsDefaultPort
+            || location.Port != 443
             || !string.IsNullOrEmpty(location.UserInfo)
+            || location.HostNameType != UriHostNameType.Dns
+            || location.OriginalString.Any(char.IsControl)
             || !AllowedRedirectHosts.Contains(location.Host))
         {
             return false;

@@ -41,7 +41,6 @@ public class LayerDependencyTests
     [
         ("Odysee.Abstractions", Root + ".Domain.VerifiedFreeClaim", "écart n° 1 : IOdyseeStreamLocator n'accepte que VerifiedFreeClaim (ADR-001 §2)"),
         ("Catalog", Root + ".Playback.PlayPathBuilder", "prototype, lots L4/L7 : sources dynamiques"),
-        ("Playback", Root + ".Odysee.Http.OdyseeUrls", "prototype, lots L3/L7 : IOdyseeStreamLocator"),
         ("Playback", Root + ".Catalog.OdyseeItemLookup", "prototype, lot L7 : StreamGuardFilter"),
     ];
 

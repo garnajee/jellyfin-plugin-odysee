@@ -84,6 +84,13 @@ public interface IPluginKeyStore
     KeyLoadResult GetOrCreateKey(string name, CorruptKeyPolicy corruptPolicy);
 
     /// <summary>
+    /// Indique si le fichier d'une clé existe, sans le lire ni le créer (contrôles de la clé d'identité, ADR-002 §1 a).
+    /// </summary>
+    /// <param name="name">Nom de la clé.</param>
+    /// <returns>Vrai si le fichier existe.</returns>
+    bool KeyFileExists(string name);
+
+    /// <summary>
     /// Donne la génération courante des secrets d'un utilisateur (0 par défaut). Prévu pour la phase 5 : incrémenter
     /// la génération révoque tout ce qui a été dérivé ou chiffré avec la génération précédente (audit M6).
     /// </summary>
@@ -164,6 +171,24 @@ public sealed partial class PluginKeyStore : IPluginKeyStore
             var result = Load(name, corruptPolicy);
             _keys[name] = result;
             return result;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool KeyFileExists(string name)
+    {
+        if (string.IsNullOrEmpty(name) || !KeyNameRegex().IsMatch(name))
+        {
+            throw new ArgumentException("Nom de clé invalide.", nameof(name));
+        }
+
+        try
+        {
+            return File.Exists(Path.Combine(_keysDirectory, name + ".key"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // illisible : par prudence, ne jamais conclure à une absence
         }
     }
 
@@ -308,47 +333,7 @@ public sealed partial class PluginKeyStore : IPluginKeyStore
 
     /// <summary>Écrit un fichier de façon atomique. Faux si <paramref name="overwrite"/> est faux et que la cible existe.</summary>
     private static bool WriteAtomically(string path, byte[] content, bool overwrite)
-    {
-        var directory = Path.GetDirectoryName(path)!;
-        var temp = Path.Combine(directory, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture) + ".tmp");
-        var options = new FileStreamOptions
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-        };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = FileMode600;
-        }
-
-        try
-        {
-            using (var stream = new FileStream(temp, options))
-            {
-                stream.Write(content);
-                stream.Flush(flushToDisk: true);
-            }
-
-            try
-            {
-                File.Move(temp, path, overwrite);
-            }
-            catch (IOException) when (!overwrite && File.Exists(path))
-            {
-                return false;
-            }
-
-            return true;
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                File.Delete(temp);
-            }
-        }
-    }
+        => AtomicFile.Write(path, content, overwrite);
 
     [GeneratedRegex(@"^[a-z0-9-]{1,32}\z", RegexOptions.CultureInvariant)]
     private static partial Regex KeyNameRegex();

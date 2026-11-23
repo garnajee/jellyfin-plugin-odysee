@@ -21,7 +21,7 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 | 0/1 — Audit et faisabilité | TERMINÉE — audit : validé avec réserves (tests clients réels restants) | architecte, expert API Jellyfin, expert Odysee, expert auth |
 | 2 — Architecture | TERMINÉE — ADR amendés (revue sécurité + résultats L0), `docs/architecture/` | architecte, sécurité, auditeur |
 | 3 — Socle du plugin | TERMINÉE — L0 (risques), L1 (socle, CI), L2 (garde financière) ; 476 tests | backend, docker, tests |
-| 4 — Catalogue et recherche | à faire | bibliothèque, backend |
+| 4 — Catalogue et recherche | EN COURS — L3, L4, L6 livrés et testés en conteneur ; L5 (recherche) à faire | bibliothèque, backend |
 | 5 — Authentification | à faire | auth, sécurité |
 | 6 — Lecture | à faire | lecture vidéo |
 | 7 — Interactions | à faire | bibliothèque, auth |
@@ -43,7 +43,7 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 
 ## Réserves de l'audit phase 0 (à intégrer en phase 2)
 
-- [ ] **E1 SSRF des miniatures** — bloque toute installation hors environnement de test
+- [x] **E1 SSRF des miniatures** — fermé côté code (fournisseur d'images + récupérateur anti-SSRF, L4/L6) ; piège réseau en conteneur (V3) encore à jouer
 - [ ] M1 supprimer le jeton relais permanent stocké dans `Path`
 - [ ] M2 supprimer ou restreindre `/Odysee/Play`
 - [ ] M3 jeton client lié à la session, court ; jamais d'identité Odysee via un paramètre d'URL
@@ -58,6 +58,17 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 - [x] Test client Web : la 302 casse les sauts tardifs → relais serveur (Chromium + Firefox, L0.2)
 - [ ] Tests clients Android et Android TV par l'humain (checklist H1–H10 dans `docs/phase3/l0-results.md`)
 - [ ] Vérification sur le NAS : en-têtes ajoutés par le proxy inverse DSM (garde loopback)
+
+## Réserves de la revue sécurité L3/L6 (2026-11-23, commit `aa006b1`)
+
+Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde financière sans contournement.
+
+- [ ] **M1** contrôle DNS « toutes adresses publiques » du `Location` signé (ADR-003 §3c, test V5 quinquies) — **condition de sortie de L7**
+- [ ] **M2** respect de `Retry-After` après un 429 (gel des appels) — **condition de sortie de L7**
+- [ ] F1 `rss_exp` hors bornes → exception non typée ; F2 forcer HTTP/2 max dans le récupérateur d'images (HTTP/3 contourne `ConnectCallback`)
+- [x] F3 plafond d'entrées du cache disque + taille arrondie au bloc ; F5 refuser les liens symboliques dans le dossier de cache
+- [ ] F4 WebP/APNG animés bornés ; F6 corps de réponse Odysee bornés (8 Mio) ; F7 chemin/fragment du `Location`, `ScopeId`
+- [ ] Test permanent du vrai `SocketsHttpHandler` + `ConnectCallback`
 
 ## Note sur les agents
 

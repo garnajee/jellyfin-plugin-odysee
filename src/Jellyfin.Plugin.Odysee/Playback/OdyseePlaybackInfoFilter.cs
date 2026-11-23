@@ -1,4 +1,3 @@
-// PROTOTYPE phase 0
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -56,6 +55,14 @@ public sealed class OdyseePlaybackInfoFilter : IAsyncResultFilter
                 && item.ProviderIds.TryGetValue(ItemIdentity.ProviderKey, out var claimId)
                 && ClaimAccessGuard.IsClaimId(claimId))
             {
+                if (item.Tags.Contains(ContentPolicy.UnavailableTag, StringComparer.Ordinal))
+                {
+                    // Payant, membres, location : élément affiché mais jamais lisible (A5, ADR-002 §6, ADR-003 §7).
+                    MarkUnavailable(response);
+                    await next().ConfigureAwait(false);
+                    return;
+                }
+
                 // ExternalId est désormais un Id à clé secrète (constat M3) : le claim_id vient de ProviderIds.
                 Guid? userId = Guid.TryParse(context.HttpContext.User.FindFirst(UserIdClaimType)?.Value, out var uid) ? uid : null;
                 Rewrite(response, claimId, userId, BuildPublicBaseUrl(request), _pathBuilder);
@@ -63,6 +70,17 @@ public sealed class OdyseePlaybackInfoFilter : IAsyncResultFilter
         }
 
         await next().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Réponse d'un élément indisponible : aucune source, erreur <c>NotAllowed</c> (message explicite côté client).
+    /// </summary>
+    /// <param name="response">Réponse à modifier.</param>
+    public static void MarkUnavailable(PlaybackInfoResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        response.MediaSources = Array.Empty<MediaBrowser.Model.Dto.MediaSourceInfo>();
+        response.ErrorCode = PlaybackErrorCode.NotAllowed;
     }
 
     /// <summary>

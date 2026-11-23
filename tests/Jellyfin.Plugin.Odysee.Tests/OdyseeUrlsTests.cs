@@ -61,8 +61,17 @@ public class OdyseeUrlsTests
     [InlineData("https://user:pass@player.odycdn.com/x.mp4")]
     [InlineData("ftp://player.odycdn.com/x.mp4")]
     [InlineData("https://127.0.0.1/x.mp4")]
+    [InlineData("https://[::1]/x.mp4")]
+    [InlineData("https://[2001:db8::1]/x.mp4")]
+    [InlineData("https://2130706433/x.mp4")] // IPv4 en décimal : littéral
+    [InlineData("https://player.odycdn.com:80/x.mp4")]
+    [InlineData("https://player.odycdn.com/x.mp4\n?a=b")]
     public void Redirect_RejectsOthers(string location)
         => Assert.False(OdyseeUrls.TryValidateSignedRedirect(new Uri(location), out _));
+
+    [Fact]
+    public void Redirect_AcceptsExplicitPort443()
+        => Assert.True(OdyseeUrls.TryValidateSignedRedirect(new Uri("https://player.odycdn.com:443/x.mp4"), out _));
 
     [Fact]
     public void Redirect_RejectsNullAndRelative()

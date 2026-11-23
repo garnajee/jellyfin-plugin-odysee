@@ -1,19 +1,23 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using Jellyfin.Plugin.Odysee.Caching;
 using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
+using Jellyfin.Plugin.Odysee.Images;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Jellyfin.Plugin.Odysee.Playback;
 using Jellyfin.Plugin.Odysee.Security;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee;
 
@@ -32,13 +36,16 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.TryAddSingleton(TimeProvider.System);
 
         // Pas de services.AddMemoryCache() : l'hôte enregistre déjà IMemoryCache (ApplicationHost.cs L503, v12.4) ;
-        // le cache propre et borné du plugin (audit F11, ADR-005 §4) arrive au lot L6.
+        // le catalogue utilise le cache propre et borné du plugin (BoundedMemoryCache, audit F11, ADR-005 §4).
 
         // Configuration, secrets, identité, diagnostics.
         serviceCollection.AddSingleton<IPluginConfigurationAccessor, PluginConfigurationAccessor>();
         serviceCollection.AddSingleton<IOdyseeSettings, PluginOdyseeSettings>();
         serviceCollection.AddSingleton<IPluginKeyStore, PluginKeyStore>();
-        serviceCollection.AddSingleton<IItemIdentityProvider, ItemIdentityProvider>();
+        serviceCollection.AddSingleton<IOdyseeItemCensus, LibraryItemCensus>();
+        serviceCollection.AddSingleton<ItemIdentityProvider>();
+        serviceCollection.AddSingleton<IItemIdentityProvider>(provider => provider.GetRequiredService<ItemIdentityProvider>());
+        serviceCollection.AddSingleton<IItemIdentityVerifier>(provider => provider.GetRequiredService<ItemIdentityProvider>());
         serviceCollection.AddSingleton<PluginMetrics>();
         serviceCollection.AddSingleton<RecentErrors>();
 
@@ -52,12 +59,38 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             .ConfigurePrimaryHttpMessageHandler(CreateNoRedirectHandler)
             .AddHttpMessageHandler<OdyseeThrottleHandler>();
 
-        // Composants du prototype, conservés jusqu'aux lots L3 à L7.
-        serviceCollection.AddSingleton<IOdyseeClient, OdyseeClient>();
+        // Clients Odysee remplaçables, une interface par capacité (ADR-001 §2).
+        serviceCollection.AddSingleton<IOdyseeCatalogApi, SdkProxyClient>();
+        serviceCollection.AddSingleton<IOdyseeTextSearchApi, LighthouseClient>();
+        serviceCollection.AddSingleton<IOdyseeStreamLocator, RssStreamLocator>();
+
+        // Composants du prototype, conservés jusqu'aux lots L4 à L7.
+        serviceCollection.AddSingleton<FolderCatalog>();
         serviceCollection.AddSingleton<IOdyseeStreamResolver, OdyseeStreamResolver>();
         serviceCollection.AddSingleton<PlayTokenService>();
         serviceCollection.AddSingleton<PlayPathBuilder>();
         serviceCollection.AddSingleton<OdyseeItemLookup>();
+
+        // Conservation (ADR-002 §3) : registre, hôte, contenu du dossier et service de fond.
+        serviceCollection.AddSingleton<RetentionRegistry>();
+        serviceCollection.AddSingleton<IRetentionHost, RetentionHost>();
+        serviceCollection.AddSingleton<RetentionCatalog>();
+        serviceCollection.AddHostedService<RetentionService>();
+
+        // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). Le réglage de taille du cache disque
+        // (50 à 500 Mo) viendra de la configuration au lot L8 ; défaut 500 Mo.
+        serviceCollection.AddSingleton(provider => new BoundedMemoryCache(BoundedMemoryCache.DefaultMaxBytes, provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton<ThumbnailUrlCache>();
+        serviceCollection.AddSingleton(provider => new DiskCache(
+            provider.GetRequiredService<IApplicationPaths>(),
+            new DiskCacheOptions(),
+            provider.GetRequiredService<ILogger<DiskCache>>(),
+            provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton<SafeImageFetcher>();
+        serviceCollection.AddSingleton<IOdyseeThumbnailUrlBuilder, OdyseeThumbnailUrlBuilder>();
+
+        // Balayage du cache disque toutes les 5 min ; sa résolution au démarrage instancie le cache (purge des .tmp).
+        serviceCollection.AddHostedService<CacheMaintenanceService>();
 
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
         serviceCollection.AddSingleton<IChannel, OdyseeChannel>();

@@ -82,6 +82,11 @@ internal sealed class FakeKeyStore : IPluginKeyStore
 
     public KeyLoadStatus NextStatus { get; set; } = KeyLoadStatus.Loaded;
 
+    /// <summary>Gets or sets a value indicating whether le fichier de clé « existe » (<see cref="KeyFileExists"/>).</summary>
+    public bool FileExists { get; set; } = true;
+
+    public int CreateCalls { get; private set; }
+
     public List<string> Requested { get; } = new();
 
     public static byte[] KeyFor(string name)
@@ -98,9 +103,12 @@ internal sealed class FakeKeyStore : IPluginKeyStore
     public KeyLoadResult GetOrCreateKey(string name, CorruptKeyPolicy corruptPolicy)
     {
         Requested.Add(name);
+        CreateCalls++;
         var available = NextStatus is KeyLoadStatus.Loaded or KeyLoadStatus.Created or KeyLoadStatus.Regenerated;
         return TestKeys.Result(NextStatus, available ? KeyFor(name) : null);
     }
+
+    public bool KeyFileExists(string name) => FileExists;
 
     public int GetUserGeneration(Guid userId) => _generations.GetValueOrDefault(userId);
 
@@ -166,3 +174,66 @@ internal static class Claims
     public static string ClaimSearchJson(params OdyseeClaim[] claims)
         => JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { items = claims, page = 1, page_size = claims.Length }, id = 1 });
 }
+
+/// <summary>Identité en mémoire, clé de test fixe (octets 0..31).</summary>
+internal sealed class FakeIdentity : Jellyfin.Plugin.Odysee.Catalog.IItemIdentityProvider
+{
+    public bool IsAvailable { get; set; } = true;
+
+    public Guid GetFolderId(string folderName)
+        => IsAvailable
+            ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), folderName)
+            : throw new InvalidOperationException("Clé d'identité indisponible.");
+
+    public string GetItemExternalId(string claimId)
+        => IsAvailable
+            ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), claimId)
+            : throw new InvalidOperationException("Clé d'identité indisponible.");
+}
+
+/// <summary>Configuration en mémoire.</summary>
+internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
+{
+    public PluginConfiguration Current { get; } = new();
+
+    public int Writes { get; private set; }
+
+    public void SetIdentityCheckValue(string value)
+    {
+        Writes++;
+        Current.IdentityCheckValue = value;
+    }
+}
+
+/// <summary>Recensement en mémoire.</summary>
+internal sealed class FakeCensus : Jellyfin.Plugin.Odysee.Catalog.IOdyseeItemCensus
+{
+    public List<Jellyfin.Plugin.Odysee.Catalog.StoredOdyseeItem> Items { get; } = new();
+
+    public bool Throw { get; set; }
+
+    public int Calls { get; private set; }
+
+    public IReadOnlyList<Jellyfin.Plugin.Odysee.Catalog.StoredOdyseeItem> GetStoredItems(int limit)
+    {
+        Calls++;
+        return Throw ? throw new InvalidOperationException("base pas prête") : Items;
+    }
+}
+
+/// <summary>Faux <c>ILibraryManager</c> : seul <c>GetNewItemId</c> est calculé (formule de l'hôte), le reste renvoie la valeur par défaut.</summary>
+#pragma warning disable CA1852 // DispatchProxy génère un sous-type : la classe ne peut pas être scellée.
+internal class LibraryProxy : System.Reflection.DispatchProxy
+{
+    protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+    {
+        if (targetMethod?.Name == "GetNewItemId" && args is { Length: 2 } && args[0] is string key && args[1] is Type type)
+        {
+            return Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeNewItemId(key, type.FullName!);
+        }
+
+        var returnType = targetMethod?.ReturnType;
+        return returnType is { IsValueType: true } && returnType != typeof(void) ? Activator.CreateInstance(returnType) : null;
+    }
+}
+#pragma warning restore CA1852

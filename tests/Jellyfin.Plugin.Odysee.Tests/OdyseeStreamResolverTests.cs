@@ -32,9 +32,16 @@ public class OdyseeStreamResolverTests
                 ? rss(req)
                 : Claims.Json(claim is null ? Claims.ClaimSearchJson() : Claims.ClaimSearchJson(claim)));
         var factory = new FakeHttpClientFactory(handler);
-        var client = new OdyseeClient(factory, cache, NullLogger<OdyseeClient>.Instance, time);
-        return (new OdyseeStreamResolver(client, factory, cache, NullLogger<OdyseeStreamResolver>.Instance, time), handler, time);
+        return (NewResolver(factory, cache, time), handler, time);
     }
+
+    private static OdyseeStreamResolver NewResolver(FakeHttpClientFactory factory, IMemoryCache cache, TimeProvider time)
+        => new(
+            new SdkProxyClient(factory, NullLogger<SdkProxyClient>.Instance, time),
+            new RssStreamLocator(factory, NullLogger<RssStreamLocator>.Instance, time),
+            cache,
+            NullLogger<OdyseeStreamResolver>.Instance,
+            time);
 
     private static HttpResponseMessage Redirect(string location, HttpStatusCode code = HttpStatusCode.Found)
     {
@@ -140,6 +147,30 @@ public class OdyseeStreamResolverTests
     }
 
     [Fact]
+    public async Task RefusedRedirect_IsNotCached()
+    {
+        var exp = Claims.Now.ToUnixTimeSeconds() + 600;
+        var calls = 0;
+        var (resolver, handler, _) = Create(Claims.Free(), _ => ++calls == 1 ? Redirect("https://evil.example/x.mp4") : Redirect(SignedLocation(exp)));
+
+        Assert.Equal(StreamResolveStatus.UpstreamError, (await resolver.ResolveAsync(Claims.FreeId, CancellationToken.None)).Status);
+        Assert.Equal(StreamResolveStatus.Ok, (await resolver.ResolveAsync(Claims.FreeId, CancellationToken.None)).Status);
+        Assert.Equal(2, handler.Requests.Count(r => r.Request.RequestUri!.Host == "odysee.com"));
+    }
+
+    [Fact]
+    public async Task ClaimIsAlwaysFetchedFresh_ForTheGuard()
+    {
+        // La réponse signée expire du cache avant le claim : le claim n'est jamais mis en cache (garde financière).
+        var exp = Claims.Now.ToUnixTimeSeconds() + 120;
+        var (resolver, handler, time) = Create(Claims.Free(), _ => Redirect(SignedLocation(exp)));
+        await resolver.ResolveAsync(Claims.FreeId, CancellationToken.None);
+        time.Now += TimeSpan.FromSeconds(45);
+        await resolver.ResolveAsync(Claims.FreeId, CancellationToken.None);
+        Assert.Equal(2, handler.Requests.Count(r => r.Request.RequestUri!.Host != "odysee.com"));
+    }
+
+    [Fact]
     public async Task Rss200_IsUpstreamError()
     {
         var (resolver, _, _) = Create(Claims.Free(), _ => new HttpResponseMessage(HttpStatusCode.OK));
@@ -160,8 +191,7 @@ public class OdyseeStreamResolverTests
         var cache = new MemoryCache(new MemoryCacheOptions());
         var handler = new FakeHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         var factory = new FakeHttpClientFactory(handler);
-        var client = new OdyseeClient(factory, cache, NullLogger<OdyseeClient>.Instance, time);
-        var resolver = new OdyseeStreamResolver(client, factory, cache, NullLogger<OdyseeStreamResolver>.Instance, time);
+        var resolver = NewResolver(factory, cache, time);
         Assert.Equal(StreamResolveStatus.UpstreamError, (await resolver.ResolveAsync(Claims.FreeId, CancellationToken.None)).Status);
     }
 
@@ -173,8 +203,7 @@ public class OdyseeStreamResolverTests
         var cache = new MemoryCache(new MemoryCacheOptions());
         var handler = new FakeHttpMessageHandler((req, _) => req.RequestUri!.Host == "odysee.com" ? Redirect(SignedLocation(exp)) : Claims.Json(Claims.ClaimSearchJson(Claims.Free())));
         var factory = new FakeHttpClientFactory(handler);
-        var client = new OdyseeClient(factory, cache, NullLogger<OdyseeClient>.Instance, time);
-        var resolver = new OdyseeStreamResolver(client, factory, cache, NullLogger<OdyseeStreamResolver>.Instance, time);
+        var resolver = NewResolver(factory, cache, time);
         await resolver.ResolveAsync(Claims.FreeId, CancellationToken.None);
         Assert.Contains(OdyseeConstants.HttpClientNoRedirectName, factory.CreatedNames);
     }

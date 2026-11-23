@@ -124,5 +124,7 @@ public class PluginConfigurationTests
         public StubAccessor(PluginConfiguration current) => Current = current;
 
         public PluginConfiguration Current { get; }
+
+        public void SetIdentityCheckValue(string value) => Current.IdentityCheckValue = value;
     }
 }

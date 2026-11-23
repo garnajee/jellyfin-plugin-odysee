@@ -1,4 +1,3 @@
-// PROTOTYPE phase 0
 using System;
 using System.Linq;
 using Jellyfin.Plugin.Odysee.Catalog;
@@ -39,21 +38,33 @@ public class ClaimMapperTests
         Assert.Equal(ChannelMediaType.Video, item.MediaType);
         Assert.Equal(ChannelMediaContentType.Clip, item.ContentType);
         Assert.Equal(TimeSpan.FromSeconds(600).Ticks, item.RunTimeTicks);
-        Assert.Equal("https://thumbs.odycdn.com/x.webp", item.ImageUrl);
+        Assert.Null(item.ImageUrl);
+        Assert.Empty(item.People);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1778900000).UtcDateTime, item.PremiereDate);
         Assert.Contains("odysee", item.Tags);
         Assert.DoesNotContain(item.Tags, t => t.StartsWith("c:", StringComparison.Ordinal));
-        Assert.Equal(new[] { "Odysee" }, item.Studios);
+        Assert.Empty(item.Studios);
         Assert.Equal("https://odysee.com/channel-roundup-may-2026:" + Claims.FreeId, item.HomePageUrl);
-        Assert.EndsWith(item.HomePageUrl, item.Overview, StringComparison.Ordinal);
+        Assert.StartsWith(item.HomePageUrl, item.Overview, StringComparison.Ordinal);
+        Assert.EndsWith("Description", item.Overview, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("https://thumbs.odycdn.com/x.webp")]
+    [InlineData("http://insecure/x.jpg")]
+    [InlineData(null)]
+    public void ImageUrl_IsNeverSet_WhateverTheThumbnail(string? thumbnail)
+    {
+        var claim = Claims.Free();
+        claim.Value!.Thumbnail!.Url = thumbnail;
+        Assert.True(string.IsNullOrEmpty(ClaimMapper.ToChannelItem(claim, ExternalId, Path, default).ImageUrl));
     }
 
     [Fact]
-    public void NonHttpsThumbnail_IsDropped()
+    public void Studios_AreFilled_OnlyWhenRequested()
     {
-        var claim = Claims.Free();
-        claim.Value!.Thumbnail!.Url = "http://insecure/x.jpg";
-        Assert.Null(ClaimMapper.ToChannelItem(claim, ExternalId, Path, default).ImageUrl);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, Path, default, includeStudios: true);
+        Assert.Equal(new[] { "Odysee" }, item.Studios);
     }
 
     [Fact]
