@@ -48,6 +48,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ItemIdentityProvider>();
         serviceCollection.AddSingleton<IItemIdentityProvider>(provider => provider.GetRequiredService<ItemIdentityProvider>());
         serviceCollection.AddSingleton<IItemIdentityVerifier>(provider => provider.GetRequiredService<ItemIdentityProvider>());
+        serviceCollection.AddSingleton<IIdentityKeyAdministration>(provider => provider.GetRequiredService<ItemIdentityProvider>());
         serviceCollection.AddSingleton<PluginMetrics>();
         serviceCollection.AddSingleton<RecentErrors>();
 

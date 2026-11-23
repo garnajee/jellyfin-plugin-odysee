@@ -1,0 +1,209 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Jellyfin.Plugin.Odysee.Admin;
+using Jellyfin.Plugin.Odysee.Caching;
+using Jellyfin.Plugin.Odysee.Catalog;
+using Jellyfin.Plugin.Odysee.Diagnostics;
+using Jellyfin.Plugin.Odysee.Playback;
+using Jellyfin.Plugin.Odysee.Security;
+using Jellyfin.Plugin.Odysee.Tests.Playback;
+using MediaBrowser.Common.Api;
+using MediaBrowser.Controller.Library;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.Odysee.Tests.Admin;
+
+/// <summary>ADR-006 V1 (politique), V2 (page statique), V4, V7, V8 au niveau du contrôleur.</summary>
+public sealed class AdminControllerTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "odysee-admin-" + Guid.NewGuid().ToString("N"));
+    private readonly DiskCache _disk;
+    private readonly BoundedMemoryCache _memory = new();
+    private readonly PluginMetrics _metrics = new();
+    private readonly RecentErrors _errors = new();
+    private readonly RateLimiter _limiter = new(new RateLimiterOptions { MaxRelaysPerUser = 1 });
+    private readonly FakeIdentityAdmin _identity = new();
+    private readonly FakeSettings _settings = new();
+
+    public AdminControllerTests()
+    {
+        _disk = new DiskCache(_root, 50_000_000, NullLogger<DiskCache>.Instance, null);
+    }
+
+    public void Dispose()
+    {
+        _disk.Dispose();
+        _memory.Dispose();
+        if (Directory.Exists(_root))
+        {
+            Directory.Delete(_root, true);
+        }
+    }
+
+    [Fact]
+    public void EveryRoute_IsUnderTheElevationPolicy_AndNoActionIsAnonymous()
+    {
+        var type = typeof(AdminController);
+        var policy = Assert.Single(type.GetCustomAttributes<AuthorizeAttribute>());
+        Assert.Equal(Policies.RequiresElevation, policy.Policy);
+        Assert.Empty(type.GetCustomAttributes<AllowAnonymousAttribute>());
+        var actions = type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        Assert.NotEmpty(actions);
+        Assert.All(actions, m => Assert.Empty(m.GetCustomAttributes<AllowAnonymousAttribute>()));
+        Assert.Equal("Odysee/Admin", type.GetCustomAttribute<RouteAttribute>()!.Template);
+    }
+
+    [Fact]
+    public void Stats_AreSerializable_AndCarryNoUserIdNorName_OnlyFingerprints()
+    {
+        var gate = new PlaybackGate(new OdyseeItemLookup(Proxy.Create<ILibraryManager>((_, _) => null)), new TestVerifier());
+        var user = Guid.Parse("9b2f1c3e-aaaa-4bbb-8ccc-1234567890ab");
+        var key = gate.UserKey(user);
+        Assert.Equal(key, gate.UserKey(user)); // stable pour un même utilisateur
+        Assert.Matches("^[0-9a-f]{8}$", key);
+        using var first = _limiter.TryAcquireRelay(key);
+        Assert.Null(_limiter.TryAcquireRelay(key)); // refus ventilé par empreinte
+        _limiter.TryAcquireRelay("Alice Martin"); // clé hors format : jamais exposée telle quelle
+        using var second = _limiter.TryAcquireRelay("Alice Martin");
+        _metrics.RecordCall(OdyseeCapability.Catalog, true, TimeSpan.FromMilliseconds(120));
+
+        var result = Controller().Stats();
+        var json = JsonSerializer.Serialize(result.Value);
+        var stats = Assert.IsType<StatsView>(result.Value);
+        Assert.Contains(stats.Refusals, r => r.Fingerprint == key && r.Refusals == 1);
+        Assert.DoesNotContain("9b2f1c3e", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(user.ToString("N"), json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Alice", json, StringComparison.Ordinal);
+        Assert.All(stats.Refusals, r => Assert.Matches("^([0-9a-f]{8}|other)$", r.Fingerprint));
+        Assert.Equal(120, stats.Capabilities["Catalog"].P50Milliseconds);
+        Assert.Null(stats.Capabilities["Search"].P50Milliseconds);
+        Assert.Equal(_settings.Enabled, stats.Enabled);
+        Assert.Contains("RelayRefused", stats.Counters.Keys);
+    }
+
+    [Fact]
+    public void Errors_AreCleaned_NoSignedUrlNorToken()
+    {
+        _errors.Record(OdyseeCapability.Stream, "Http 503", "rss.head", "GET https://player.odycdn.com/v6/x.mp4?rss_sig=SECRETSIG&rss_exp=1 failed, Authorization: Bearer abc.def.ghi token=hunter2");
+        var list = Assert.IsAssignableFrom<System.Collections.Generic.IReadOnlyList<ErrorView>>(Controller().Errors().Value);
+        var entry = Assert.Single(list);
+        var json = JsonSerializer.Serialize(list);
+        Assert.DoesNotContain("SECRETSIG", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc.def.ghi", json, StringComparison.Ordinal);
+        Assert.Equal("Stream", entry.Capability);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ClearCache_EmptiesTheDiskAndMemoryCaches()
+    {
+        await _disk.SetAsync(CacheNamespace.Images, "k", new byte[100], "image/png", TimeSpan.FromHours(1), default);
+        _memory.Set("m", "value", 100, TimeSpan.FromHours(1));
+        Assert.IsType<NoContentResult>(Controller().ClearCache());
+        Assert.Equal(0, _disk.Stats().Entries);
+        Assert.Equal(0, _memory.Stats().Entries);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("yes")]
+    [InlineData("accept_new_identity_key")]
+    public void IdentityReset_WithoutTheExactConfirmation_IsABadRequest_AndDoesNothing(string? confirm)
+    {
+        _identity.Available = false;
+        Assert.IsType<BadRequestObjectResult>(Controller().ResetIdentityKey(new IdentityResetRequest { Confirm = confirm }));
+        Assert.IsType<BadRequestObjectResult>(Controller().ResetIdentityKey(null));
+        Assert.Equal(0, _identity.AcceptCalls);
+    }
+
+    [Fact]
+    public void IdentityReset_WhenTheKeyIsHealthy_OrNotReady_IsAConflict()
+    {
+        var request = new IdentityResetRequest { Confirm = AdminController.ResetConfirmation };
+        Assert.IsType<ConflictObjectResult>(Controller().ResetIdentityKey(request));
+        _identity.Available = false;
+        _identity.Pending = true;
+        Assert.IsType<ConflictObjectResult>(Controller().ResetIdentityKey(request));
+        Assert.Equal(0, _identity.AcceptedCount);
+    }
+
+    [Fact]
+    public void IdentityReset_WhenDisabled_WithTheConfirmation_IsAccepted()
+    {
+        _identity.Available = false;
+        _identity.Reason = "clé d'identité absente";
+        var controller = Controller();
+        Assert.False(controller.Stats().Value!.IdentityAvailable);
+        Assert.Equal("clé d'identité absente", controller.Stats().Value!.IdentityReason);
+        Assert.IsType<NoContentResult>(controller.ResetIdentityKey(new IdentityResetRequest { Confirm = AdminController.ResetConfirmation }));
+        Assert.True(controller.Stats().Value!.IdentityAvailable);
+    }
+
+    [Fact]
+    public void AdminPage_IsAnEmbeddedStaticResource_WithoutAnyEmbeddedData()
+    {
+        var plugin = typeof(Plugin);
+        var page = Assert.Single(((MediaBrowser.Model.Plugins.IHasWebPages)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plugin))).GetPages());
+        Assert.Equal("Odysee", page.Name);
+        Assert.Equal("Jellyfin.Plugin.Odysee.Configuration.configPage.html", page.EmbeddedResourcePath);
+        using var stream = plugin.Assembly.GetManifestResourceStream(page.EmbeddedResourcePath!);
+        Assert.NotNull(stream);
+        var html = new StreamReader(stream).ReadToEnd();
+        Assert.Contains("OdyseeConfigPage", html, StringComparison.Ordinal);
+        Assert.Contains("Odysee/Admin/Stats", html, StringComparison.Ordinal);
+        Assert.Contains("PathApiKey", html, StringComparison.Ordinal);
+
+        // V2 : aucune donnée intégrée (la ressource est servie sans authentification) : ni jeton, ni clé, ni Id d'utilisateur.
+        Assert.DoesNotMatch(new Regex("[0-9a-f]{32,}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
+        Assert.DoesNotMatch(new Regex(@"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
+        Assert.DoesNotContain("innerHTML", html, StringComparison.Ordinal);
+    }
+
+    private AdminController Controller()
+        => new(_disk, _memory, _metrics, _errors, _limiter, _identity, _settings)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+    private sealed class FakeIdentityAdmin : IIdentityKeyAdministration
+    {
+        public bool Available { get; set; } = true;
+
+        public bool Pending { get; set; }
+
+        public string? Reason { get; set; }
+
+        public int AcceptCalls { get; private set; }
+
+        public int AcceptedCount { get; private set; }
+
+        public IdentityKeyStatus GetStatus() => new(Available, Pending, Reason);
+
+        public IdentityResetOutcome AcceptNewKey()
+        {
+            AcceptCalls++;
+            if (Available)
+            {
+                return IdentityResetOutcome.NotNeeded;
+            }
+
+            if (Pending)
+            {
+                return IdentityResetOutcome.NotReady;
+            }
+
+            AcceptedCount++;
+            Available = true;
+            Reason = null;
+            return IdentityResetOutcome.Accepted;
+        }
+    }
+}

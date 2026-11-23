@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Jellyfin.Plugin.Odysee.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
@@ -14,7 +15,7 @@ namespace Jellyfin.Plugin.Odysee;
 /// Constructeur inchangé depuis le prototype (seule signature prouvée en conteneur 12.4). Aucun secret n'est créé ni
 /// stocké ici : voir <see cref="Security.IPluginKeyStore"/>.
 /// </remarks>
-public class Plugin : BasePlugin<PluginConfiguration>
+public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="Plugin"/> class.
@@ -42,6 +43,23 @@ public class Plugin : BasePlugin<PluginConfiguration>
 
     /// <inheritdoc />
     public override string Description => "Vidéos gratuites d'Odysee dans Jellyfin, lecture directe sans transcodage.";
+
+    /// <summary>
+    /// Page d'administration, statique (la ressource est servie sans authentification : aucune donnée intégrée).
+    /// </summary>
+    /// <returns>La page.</returns>
+    public IEnumerable<PluginPageInfo> GetPages()
+    {
+        yield return new PluginPageInfo
+        {
+            Name = "Odysee",
+            DisplayName = "Odysee",
+            EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.html",
+            EnableInMainMenu = true,
+            MenuSection = "server",
+            MenuIcon = "ondemand_video",
+        };
+    }
 
     /// <inheritdoc />
     public override void UpdateConfiguration(BasePluginConfiguration configuration)
