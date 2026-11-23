@@ -228,7 +228,7 @@
                 parent.appendChild(node);
                 return node;
             }
-            function kb(bytes) { return (Math.round(bytes / 1048576 * 10) / 10) + ' MiB'; }
+            function kb(bytes) { return (Math.round(bytes / 100000) / 10) + ' MB'; }
 
             function showPathWarning() { el('odyPathWarning').style.display = el('odyPathMode').value === 'PathApiKey' ? 'block' : 'none'; }
 
