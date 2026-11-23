@@ -106,6 +106,56 @@ public class OdyseeCallExecutorTests
     }
 
     [Fact]
+    public async Task RateLimited_FreezesTheCapabilityUntilRetryAfter_ThenAllowsAProbe()
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var executor = Create(time, out _);
+        await Assert.ThrowsAsync<OdyseeApiException>(() => Fails(executor, () => OdyseeHttpErrors.RateLimited("claim_search", TimeSpan.FromSeconds(30)), true, out _));
+        Assert.True(executor.IsOpen);
+
+        var calls = 0;
+        Func<CancellationToken, Task<int>> ok = _ =>
+        {
+            calls++;
+            return Task.FromResult(1);
+        };
+        time.Now = Claims.Now.AddSeconds(29);
+        var frozen = await Assert.ThrowsAsync<OdyseeApiException>(() => executor.ExecuteAsync("claim_search", true, ok, CancellationToken.None));
+        Assert.Equal(OdyseeApiErrorKind.CircuitOpen, frozen.Kind);
+        Assert.Equal(0, calls);
+
+        time.Now = Claims.Now.AddSeconds(31);
+        Assert.Equal(1, await executor.ExecuteAsync("claim_search", true, ok, CancellationToken.None));
+        Assert.Equal(1, calls);
+        Assert.False(executor.IsOpen);
+    }
+
+    [Fact]
+    public async Task RateLimited_WithoutRetryAfter_FreezesForDefault120Seconds()
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var executor = Create(time, out _);
+        await Assert.ThrowsAsync<OdyseeApiException>(() => Fails(
+            executor,
+            () => new OdyseeApiException(OdyseeApiErrorKind.RateLimited, "x"),
+            true,
+            out _));
+
+        var calls = 0;
+        Func<CancellationToken, Task<int>> ok = _ =>
+        {
+            calls++;
+            return Task.FromResult(1);
+        };
+        time.Now = Claims.Now.AddSeconds(119);
+        await Assert.ThrowsAsync<OdyseeApiException>(() => executor.ExecuteAsync("claim_search", true, ok, CancellationToken.None));
+        Assert.Equal(0, calls);
+        time.Now = Claims.Now.AddSeconds(121);
+        await executor.ExecuteAsync("claim_search", true, ok, CancellationToken.None);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public async Task NonRetryableCall_IsNeverRetried()
     {
         var executor = Create(new FixedTimeProvider(Claims.Now), out _);
@@ -238,13 +288,12 @@ public class OdyseeCallExecutorTests
     }
 
     [Fact]
-    public async Task ApplicationRefusals_DoNotOpenTheCircuit()
+    public async Task ApplicationRefusals_Other_Than_429_DoNotOpenTheCircuit()
     {
         var executor = Create(new FixedTimeProvider(Claims.Now), out _);
         for (var i = 0; i < OdyseeCallExecutor.FailureThreshold * 2; i++)
         {
             await Assert.ThrowsAsync<OdyseeApiException>(() => Fails(executor, () => OdyseeHttpErrors.Status("claim_search", 404), false, out _));
-            await Assert.ThrowsAsync<OdyseeApiException>(() => Fails(executor, () => OdyseeHttpErrors.RateLimited("claim_search", TimeSpan.FromSeconds(1)), false, out _));
         }
 
         Assert.False(executor.IsOpen);
