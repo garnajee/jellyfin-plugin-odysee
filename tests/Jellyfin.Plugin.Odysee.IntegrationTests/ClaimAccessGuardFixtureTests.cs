@@ -103,11 +103,18 @@ public class ClaimAccessGuardFixtureTests
     /// Cas sans capture réelle (location, non répertorié, programmé) : DÉRIVÉS EN MÉMOIRE de la fixture réelle d'un
     /// claim gratuit, dont on ne change que les tags ou la date (étiquetés « dérivés », pas capturés).
     /// </summary>
-    public static TheoryData<string> DerivedProtectedCases() => new() { "rental", "rental-legacy", "unlisted", "scheduled-future", "scheduled-unreadable" };
+    public static TheoryData<string, ClaimAccessReason> DerivedProtectedCases() => new()
+    {
+        { "rental", ClaimAccessReason.Rental },
+        { "rental-legacy", ClaimAccessReason.Rental },
+        { "unlisted", ClaimAccessReason.Unlisted },
+        { "scheduled-future", ClaimAccessReason.Scheduled },
+        { "scheduled-unreadable", ClaimAccessReason.Invalid },
+    };
 
     [Theory]
     [MemberData(nameof(DerivedProtectedCases))]
-    public async Task DerivedProtectedClaims_NeverTriggerRssOrGet(string kind)
+    public async Task DerivedProtectedClaims_NeverTriggerRssOrGet(string kind, ClaimAccessReason reason)
     {
         var claim = Fixtures.SingleClaim("claim_search.free.json");
         switch (kind)
@@ -134,12 +141,27 @@ public class ClaimAccessGuardFixtureTests
 
         var result = await resolver.ResolveAsync(claim.ClaimId!, CancellationToken.None);
 
+        // La raison exacte exclut un refus pour une cause étrangère (aller-retour JSON du claim dérivé).
+        Assert.Equal(reason, result.Reason);
         Assert.NotEqual(StreamResolveStatus.Ok, result.Status);
         Assert.Null(result.SignedUrl);
         var request = Assert.Single(spy.Requests);
         Assert.Equal("api.na-backend.odysee.com", request.Uri.Host);
         Assert.Contains("\"method\":\"claim_search\"", request.Body ?? string.Empty, StringComparison.Ordinal);
         Assert.DoesNotContain("\"method\":\"get\"", request.Body ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DerivedControl_UnmodifiedFreeClaim_ThroughTheSameRoundTrip_IsPlayable()
+    {
+        var claim = Fixtures.SingleClaim("claim_search.free.json");
+        var json = JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { items = new[] { claim } }, id = 1 });
+        var (resolver, spy) = CreateResolverFromJson(json);
+
+        var result = await resolver.ResolveAsync(claim.ClaimId!, CancellationToken.None);
+
+        Assert.Equal(StreamResolveStatus.Ok, result.Status);
+        Assert.Single(spy.Requests, r => r.Uri.AbsoluteUri.Contains("/$/rss/media/", StringComparison.Ordinal));
     }
 
     [Fact]
