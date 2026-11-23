@@ -44,7 +44,9 @@ Source : `/etc/s6-overlay/s6-rc.d/svc-jellyfin/run` de l'image, journaux réels 
 | Journaux (`JELLYFIN_LOG_DIR`) | `/config/log` |
 | Plugins (constaté : dossier existant) | `/config/data/plugins` |
 
-Montage du plugin : `artifacts/plugin/` (dépôt) -> `/config/data/plugins/Odysee_0.0.1.0` en lecture seule.
+Montage du plugin : `artifacts/plugin/` (dépôt) -> `/config/data/plugins/Odysee_0.0.1.0` en lecture-écriture,
+comme une installation réelle : Jellyfin réécrit `meta.json` au chargement, et un montage en lecture seule fait
+échouer le plugin (`docker/test/compose.yml`, commit `3f6764e`).
 `PluginManager` (v12.4) ne scanne que les sous-dossiers de nom `*.*` (donc avec un point) et lit la version
 après le dernier `_` ; `artifacts/plugin/` doit contenir la DLL et idéalement `meta.json`. Le nom du dossier
 se change via `PLUGIN_DIR` dans `.env`. Un changement de plugin demande `scripts/test-env.sh down && up`.
