@@ -159,3 +159,21 @@ suivantes au code du lot L7.
 - **Bug de l'hôte** : `POST /Items/{id}/PlaybackInfo` appelé avec une clé API (Guid utilisateur vide) et un profil
   client renvoie 500 (`GetUserById(Guid.Empty)` côté Jellyfin). Corps générique, aucune donnée ne fuit ; masque le test
   V8 ter par clé API.
+
+## Limites et risques résiduels
+
+Corrigés après la revue de sécurité L7 (voir `docs/PLAN.md`) : une sonde sans 206 retire la source lisible et le 302
+pendant 10 min (F1) ; plafond global de 6 résolutions RSS par 120 s même pour un claim actif, 3 claims engagés par
+utilisateur, cache négatif de 60 s (F2) ; garde financière réévaluée même quand l'URL signée vient du cache (F3) ;
+visibilité vérifiée avant la réservation de budget de `PlaybackInfo`, compteur global pour les appels sans utilisateur
+(F4). Les valeurs sont regroupées dans `RateLimiterOptions` (réglables au lot L8).
+
+Restent ouverts, à régler au lot L8 :
+
+- **F5, épuisement des relais** : un compte authentifié (ou plusieurs) peut occuper les 4 relais globaux
+  (2 par utilisateur) et priver les autres de lecture. Pas de priorité ni de quota par foyer au-delà de ces plafonds.
+- **F6, tickets liés au claim seulement** : un ticket à usage unique est lié au claim, pas à l'utilisateur ni à la
+  requête de flux qui l'a déposé ; une requête loopback portant le marqueur du claim peut le consommer.
+- **F7, mode `PathApiKey`** : le jeton de l'utilisateur figure dans le chemin du média (`ApiKey=` dans l'URL de la
+  source) ; il peut apparaître dans les journaux du proxy inverse ou de l'hôte. Mode non recommandé par défaut.
+- **F8, oracle temporel** : voir « Constats complémentaires » ci-dessus (~8,8 ms contre ~3,8 ms).
