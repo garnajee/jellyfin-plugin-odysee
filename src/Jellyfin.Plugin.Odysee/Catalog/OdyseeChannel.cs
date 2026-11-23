@@ -97,13 +97,19 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequi
 
     /// <inheritdoc />
     /// <remarks>Faux tant que la clé d'identité est indisponible (jamais régénérée silencieusement).</remarks>
-    public bool IsEnabledFor(string userId) => _identity.IsAvailable;
+    public bool IsEnabledFor(string userId) => _settings.Enabled && _identity.IsAvailable;
 
     /// <inheritdoc />
     public async Task<ChannelItemResult> GetChannelItems(InternalChannelItemQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var folderId = query.FolderId;
+
+        if (!_settings.Enabled)
+        {
+            // Interrupteur général coupé (ADR-006 §1) : exception plutôt que liste vide (qui ferait purger les éléments).
+            throw new InvalidOperationException("Plugin Odysee désactivé par l'administrateur.");
+        }
 
         if (!_identity.IsAvailable)
         {

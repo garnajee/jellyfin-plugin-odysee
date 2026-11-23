@@ -165,6 +165,32 @@ public class RateLimiterTests
     }
 
     [Fact]
+    public void RelayLease_OlderThanTheMaximumAge_IsReclaimed_ExactlyOnce()
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var options = new RateLimiterOptions { MaxRelaysPerUser = 2, MaxRelaysGlobal = 2, RelayLeaseMaxAge = TimeSpan.FromHours(1) };
+        var limiter = new RateLimiter(options, time);
+        var stuck1 = limiter.TryAcquireRelay(A);
+        var stuck2 = limiter.TryAcquireRelay(B);
+        Assert.Null(limiter.TryAcquireRelay(C)); // plafond atteint : F5, des baux jamais rendus épuiseraient les relais
+
+        time.Now += TimeSpan.FromMinutes(59);
+        Assert.Null(limiter.TryAcquireRelay(C));
+        time.Now += TimeSpan.FromMinutes(2);
+        var fresh = limiter.TryAcquireRelay(C);
+        Assert.NotNull(fresh);
+        Assert.Equal(1, limiter.ActiveRelays);
+
+        // La fin tardive de la réponse d'origine ne rend rien une seconde fois.
+        stuck1!.Dispose();
+        stuck2!.Dispose();
+        Assert.Equal(1, limiter.ActiveRelays);
+        Assert.Equal(0, limiter.ReapExpiredRelays());
+        fresh!.Dispose();
+        Assert.Equal(0, limiter.ActiveRelays);
+    }
+
+    [Fact]
     public void Relays_TwoPerUser_AndAGlobalCeiling()
     {
         var time = new FixedTimeProvider(Claims.Now);

@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using Jellyfin.Plugin.Odysee.Admin;
 using Jellyfin.Plugin.Odysee.Caching;
 using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
@@ -69,7 +70,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<OdyseeItemLookup>();
 
         // Lecture (lot L7, ADR-003) : source dynamique, relais natif vers le point loopback, budget partagé.
-        serviceCollection.AddSingleton(provider => new RateLimiter(new RateLimiterOptions(), provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton(provider =>
+        {
+            var options = new RateLimiterOptions();
+            RuntimeSettingsService.ApplyTo(provider.GetRequiredService<IPluginConfigurationAccessor>().Current, options);
+            return new RateLimiter(options, provider.GetRequiredService<TimeProvider>());
+        });
         serviceCollection.AddSingleton(provider => new RelayMarker(provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton(provider => new RelayTicketStore(provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton<RelayAddress>();
@@ -101,13 +107,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SearchMaterializer>();
         serviceCollection.AddHostedService<SearchPurgeService>();
 
-        // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). Le réglage de taille du cache disque
-        // (50 à 500 Mo) viendra de la configuration au lot L8 ; défaut 500 Mo.
+        // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). La taille du cache disque
+        // (50 à 500 Mo) vient de la configuration (lot L8) et s'applique à chaud (RuntimeSettingsService).
         serviceCollection.AddSingleton(provider => new BoundedMemoryCache(BoundedMemoryCache.DefaultMaxBytes, provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton<ThumbnailUrlCache>();
         serviceCollection.AddSingleton(provider => new DiskCache(
             provider.GetRequiredService<IApplicationPaths>(),
-            new DiskCacheOptions(),
+            new DiskCacheOptions { MaxMegabytes = provider.GetRequiredService<IPluginConfigurationAccessor>().Current.DiskCacheMaxMegabytes },
             provider.GetRequiredService<ILogger<DiskCache>>(),
             provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton<SafeImageFetcher>();
@@ -115,6 +121,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // Balayage du cache disque toutes les 5 min ; sa résolution au démarrage instancie le cache (purge des .tmp).
         serviceCollection.AddHostedService<CacheMaintenanceService>();
+
+        // Réglages d'administration appliqués à chaud (budget de débit, relais, taille du cache disque ; ADR-006 §2).
+        serviceCollection.AddHostedService<RuntimeSettingsService>();
 
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
         serviceCollection.AddSingleton<IChannel, OdyseeChannel>();

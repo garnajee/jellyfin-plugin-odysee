@@ -76,6 +76,9 @@ public enum PluginCounter
 
     /// <summary>Sources construites avec le repli h264/aac non vérifié.</summary>
     CodecUnverified,
+
+    /// <summary>Lectures refusées parce que le codec n'a pas pu être vérifié (option d'administration, ADR-003 §5).</summary>
+    CodecRefusedUnverified,
 }
 
 /// <summary>Instantané immuable des statistiques.</summary>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Controller.Library;
@@ -42,6 +43,7 @@ public sealed class RetentionService : BackgroundService
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
     private int _pending;
+    private IOdyseeSettings? _settings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionService"/> class.
@@ -56,6 +58,7 @@ public sealed class RetentionService : BackgroundService
     /// <param name="errors">Erreurs récentes.</param>
     /// <param name="logger">Journal.</param>
     /// <param name="time">Horloge.</param>
+    /// <param name="settings">Réglages (interrupteur général : plus de rafraîchissement quand il est coupé).</param>
     public RetentionService(
         RetentionRegistry registry,
         IRetentionHost host,
@@ -66,9 +69,11 @@ public sealed class RetentionService : BackgroundService
         OdyseeItemLookup lookup,
         RecentErrors errors,
         ILogger<RetentionService> logger,
-        TimeProvider time)
-        : this(registry, host, identity, verifier, libraryManager, userDataManager, lookup, errors, logger, time, null)
+        TimeProvider time,
+        IOdyseeSettings? settings = null)
+        : this(registry, host, identity, verifier, libraryManager, userDataManager, lookup, errors, logger, time, (Func<TimeSpan, CancellationToken, Task>?)null)
     {
+        _settings = settings;
     }
 
     internal RetentionService(
@@ -231,6 +236,11 @@ public sealed class RetentionService : BackgroundService
     /// <returns>Une tâche.</returns>
     public async Task PruneAndRefreshAsync(CancellationToken cancellationToken)
     {
+        if (_settings is { Enabled: false })
+        {
+            return;
+        }
+
         if (_identity.IsAvailable)
         {
             var now = _time.GetUtcNow();

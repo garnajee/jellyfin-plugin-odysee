@@ -48,6 +48,9 @@ public sealed class RateLimiterOptions
     /// <summary>Gets or sets le nombre de <c>PlaybackInfo</c> par minute pour les appels sans utilisateur (clé API, autre utilisateur, élément invisible).</summary>
     public int PlaybackInfoAnonymousPerMinute { get; set; } = 60;
 
+    /// <summary>Gets or sets la durée de vie maximale d'un relais : un bail plus ancien est rendu au prochain accès (revue L7, F5).</summary>
+    public TimeSpan RelayLeaseMaxAge { get; set; } = TimeSpan.FromHours(4);
+
     /// <summary>Gets la taille du seau par utilisateur : max(1, global − 1).</summary>
     public int UserBucket => Math.Max(1, GlobalNewClaimsPerWindow - 1);
 }
@@ -89,6 +92,7 @@ public sealed class RateLimiter
     private readonly Dictionary<string, Queue<DateTimeOffset>> _streamRequests = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _relaysByUser = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _refusalsByUser = new(StringComparer.Ordinal);
+    private readonly List<RelayLease> _leases = new();
     private int _relaysGlobal;
     private DateTimeOffset _frozenUntil = DateTimeOffset.MinValue;
 
@@ -309,6 +313,7 @@ public sealed class RateLimiter
     {
         lock (_lock)
         {
+            ReapExpiredLeasesLocked(_time.GetUtcNow());
             var mine = _relaysByUser.GetValueOrDefault(userKey);
             if (mine >= _options.MaxRelaysPerUser || _relaysGlobal >= _options.MaxRelaysGlobal)
             {
@@ -318,8 +323,39 @@ public sealed class RateLimiter
 
             _relaysByUser[userKey] = mine + 1;
             _relaysGlobal++;
-            return new RelayLease(this, userKey);
+            var lease = new RelayLease(this, userKey, _time.GetUtcNow());
+            _leases.Add(lease);
+            return lease;
         }
+    }
+
+    /// <summary>
+    /// Rend les baux de relais plus anciens que <see cref="RateLimiterOptions.RelayLeaseMaxAge"/> : une connexion qui ne
+    /// se termine jamais ne peut pas occuper un relais indéfiniment (revue L7, F5). Même échange atomique que
+    /// <see cref="RelayLease.Dispose"/> : jamais de double restitution.
+    /// </summary>
+    /// <returns>Le nombre de baux rendus.</returns>
+    public int ReapExpiredRelays()
+    {
+        lock (_lock)
+        {
+            return ReapExpiredLeasesLocked(_time.GetUtcNow());
+        }
+    }
+
+    private int ReapExpiredLeasesLocked(DateTimeOffset now)
+    {
+        var reaped = 0;
+        for (var i = _leases.Count - 1; i >= 0; i--)
+        {
+            var lease = _leases[i];
+            if (now - lease.AcquiredAt >= _options.RelayLeaseMaxAge && lease.Expire())
+            {
+                reaped++;
+            }
+        }
+
+        return reaped;
     }
 
     /// <summary>Refus par clé d'utilisateur (empreinte), pour les statistiques (ADR-003 §8).</summary>
@@ -418,10 +454,11 @@ public sealed class RateLimiter
         }
     }
 
-    private void Release(string userKey)
+    private void Release(RelayLease lease, string userKey)
     {
         lock (_lock)
         {
+            _leases.Remove(lease);
             var mine = _relaysByUser.GetValueOrDefault(userKey);
             if (mine <= 1)
             {
@@ -459,13 +496,28 @@ public sealed class RateLimiter
         private readonly string _userKey;
         private RateLimiter? _owner;
 
-        public RelayLease(RateLimiter owner, string userKey)
+        public RelayLease(RateLimiter owner, string userKey, DateTimeOffset acquiredAt)
         {
             _owner = owner;
             _userKey = userKey;
+            AcquiredAt = acquiredAt;
         }
 
-        public void Dispose()
-            => Interlocked.Exchange(ref _owner, null)?.Release(_userKey);
+        public DateTimeOffset AcquiredAt { get; }
+
+        /// <summary>Rend le bail (appelé sous le verrou du limiteur). Faux s'il était déjà rendu.</summary>
+        public bool Expire()
+        {
+            var owner = Interlocked.Exchange(ref _owner, null);
+            if (owner is null)
+            {
+                return false;
+            }
+
+            owner.Release(this, _userKey);
+            return true;
+        }
+
+        public void Dispose() => Expire();
     }
 }

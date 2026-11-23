@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Security;
@@ -30,6 +31,7 @@ public sealed class RelayController : ControllerBase
     private readonly CodecStore _codecs;
     private readonly PluginMetrics? _metrics;
     private readonly ILogger<RelayController> _logger;
+    private readonly IOdyseeSettings? _settings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RelayController"/> class.
@@ -41,6 +43,7 @@ public sealed class RelayController : ControllerBase
     /// <param name="codecs">Codecs connus (invalidés si le fichier a changé).</param>
     /// <param name="logger">Journal.</param>
     /// <param name="metrics">Compteurs (optionnel).</param>
+    /// <param name="settings">Réglages (interrupteur général).</param>
     public RelayController(
         RelayAddress address,
         RelayMarker marker,
@@ -48,8 +51,10 @@ public sealed class RelayController : ControllerBase
         SignedUrlResolver resolver,
         CodecStore codecs,
         ILogger<RelayController> logger,
-        PluginMetrics? metrics = null)
+        PluginMetrics? metrics = null,
+        IOdyseeSettings? settings = null)
     {
+        _settings = settings;
         _address = address;
         _marker = marker;
         _tickets = tickets;
@@ -72,6 +77,11 @@ public sealed class RelayController : ControllerBase
     public async Task<ActionResult> Relay([FromRoute] string claimId, CancellationToken cancellationToken)
     {
         Response.Headers[HeaderNames.CacheControl] = "no-store";
+        if (_settings is { Enabled: false })
+        {
+            return Refuse("disabled");
+        }
+
         if (!ClaimAccessGuard.IsClaimId(claimId))
         {
             return Refuse("claim");

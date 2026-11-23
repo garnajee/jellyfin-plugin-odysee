@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Odysee.Catalog;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Configuration;
@@ -43,6 +44,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     private readonly ILogger<OdyseeSearchProvider> _logger;
     private readonly TimeProvider _time;
     private readonly TimeSpan _wait;
+    private readonly IOdyseeSettings? _settings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeSearchProvider"/> class.
@@ -56,6 +58,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     /// <param name="metrics">Compteurs.</param>
     /// <param name="logger">Journal.</param>
     /// <param name="time">Horloge.</param>
+    /// <param name="settings">Réglages (interrupteur général).</param>
     [ActivatorUtilitiesConstructor]
     public OdyseeSearchProvider(
         SearchFolderStore store,
@@ -66,8 +69,9 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         OdyseeItemLookup lookup,
         PluginMetrics metrics,
         ILogger<OdyseeSearchProvider> logger,
-        TimeProvider time)
-        : this(store, materializer, host, principal, identity, lookup, metrics, logger, time, DefaultWait)
+        TimeProvider time,
+        IOdyseeSettings? settings = null)
+        : this(store, materializer, host, principal, identity, lookup, metrics, logger, time, DefaultWait, settings)
     {
     }
 
@@ -81,8 +85,10 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         PluginMetrics metrics,
         ILogger<OdyseeSearchProvider> logger,
         TimeProvider time,
-        TimeSpan wait)
+        TimeSpan wait,
+        IOdyseeSettings? settings = null)
     {
+        _settings = settings;
         _store = store;
         _materializer = materializer;
         _host = host;
@@ -95,6 +101,8 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         _wait = wait;
     }
 
+    private bool IsActive => _settings?.Enabled ?? true;
+
     /// <inheritdoc />
     public string Name => "Odysee";
 
@@ -105,7 +113,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     public int Priority => 200; // après SqlSearchProvider (100)
 
     /// <inheritdoc />
-    public bool CanSearch(SearchProviderQuery query) => _identity.IsAvailable && IsEligible(query, _lookup.ChannelId);
+    public bool CanSearch(SearchProviderQuery query) => IsActive && _identity.IsAvailable && IsEligible(query, _lookup.ChannelId);
 
     /// <summary>
     /// Filtre strict : le web lance ~7 requêtes /Items?searchTerm= en parallèle et Android TV ~15 ; on ne répond
@@ -194,7 +202,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         SearchEntry? entry = null;
         try
         {
-            if (query is null || NormalizeTerm(query.SearchTerm) is not { } term || LookupTerm(query.SearchTerm) is not { } lookup || query.UserId is not Guid requested || requested == Guid.Empty || !_identity.IsAvailable)
+            if (query is null || NormalizeTerm(query.SearchTerm) is not { } term || LookupTerm(query.SearchTerm) is not { } lookup || query.UserId is not Guid requested || requested == Guid.Empty || !IsActive || !_identity.IsAvailable)
             {
                 return Array.Empty<SearchResult>();
             }

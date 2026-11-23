@@ -34,9 +34,6 @@ public class Plugin : BasePlugin<PluginConfiguration>
     /// </summary>
     public static Plugin? Instance { get; private set; }
 
-    /// <summary>Levé après chaque enregistrement de la configuration par l'administrateur (applique les réglages à chaud).</summary>
-    public static event EventHandler? ConfigurationApplied;
-
     /// <inheritdoc />
     public override string Name => OdyseeConstants.ChannelName;
 
@@ -63,7 +60,7 @@ public class Plugin : BasePlugin<PluginConfiguration>
         }
 
         base.UpdateConfiguration(configuration);
-        ConfigurationApplied?.Invoke(null, EventArgs.Empty);
+        ConfigurationEvents.NotifyApplied();
     }
 
     /// <summary>

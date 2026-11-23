@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -22,6 +23,7 @@ public sealed class SearchPurgeService : BackgroundService
     private readonly ISearchHost _host;
     private readonly ILogger<SearchPurgeService> _logger;
     private readonly TimeProvider _time;
+    private readonly IOdyseeSettings? _settings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchPurgeService"/> class.
@@ -30,8 +32,10 @@ public sealed class SearchPurgeService : BackgroundService
     /// <param name="host">Opérations de l'hôte.</param>
     /// <param name="logger">Journal.</param>
     /// <param name="time">Horloge.</param>
-    public SearchPurgeService(SearchFolderStore store, ISearchHost host, ILogger<SearchPurgeService> logger, TimeProvider time)
+    /// <param name="settings">Réglages (interrupteur général).</param>
+    public SearchPurgeService(SearchFolderStore store, ISearchHost host, ILogger<SearchPurgeService> logger, TimeProvider time, IOdyseeSettings? settings = null)
     {
+        _settings = settings;
         _store = store;
         _host = host;
         _logger = logger;
@@ -43,6 +47,11 @@ public sealed class SearchPurgeService : BackgroundService
     public int PurgeOnce()
     {
         var removed = 0;
+        if (_settings is { Enabled: false })
+        {
+            return removed;
+        }
+
         try
         {
             var live = _store.LiveExternalIds();

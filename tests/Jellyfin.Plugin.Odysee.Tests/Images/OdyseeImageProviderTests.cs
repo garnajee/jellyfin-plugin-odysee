@@ -60,7 +60,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
         }
     }
 
-    private OdyseeImageProvider Create()
+    private OdyseeImageProvider Create(Jellyfin.Plugin.Odysee.Configuration.IOdyseeSettings? settings = null)
     {
         var handler = new FakeHttpMessageHandler((request, _) =>
         {
@@ -75,7 +75,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
             claim.Value!.Thumbnail!.Url = "https://" + OriginHost + "/fallback.png";
             return [claim];
         });
-        return new OdyseeImageProvider(_library, _identity, _thumbnails, catalog, new OdyseeThumbnailUrlBuilder(), _fetcher, _disk, NullLogger<OdyseeImageProvider>.Instance);
+        return new OdyseeImageProvider(_library, _identity, _thumbnails, catalog, new OdyseeThumbnailUrlBuilder(), _fetcher, _disk, NullLogger<OdyseeImageProvider>.Instance, settings);
     }
 
     private Video Item(string? claimId = Claims.FreeId, string? externalId = null, Guid? channel = null)
@@ -131,6 +131,23 @@ public sealed class OdyseeImageProviderTests : IDisposable
         _thumbnails.Remember(Claims.FreeId, "https://" + OriginHost + "/a.png");
         await provider.GetImage(Item(), ImageType.Primary, CancellationToken.None);
         Assert.Equal(2, _requested.Count);
+    }
+
+    [Fact]
+    public async Task ConfiguredThumbnailDuration_IsUsed_AndMasterSwitchOffHidesTheImages()
+    {
+        _thumbnails.Remember(Claims.FreeId, "https://" + OriginHost + "/a.png");
+        _respond = _ => Image(ImageBuilders.Png(390, 220));
+        var settings = new FakeSettings { ThumbnailTtl = TimeSpan.FromMinutes(2) };
+        var provider = Create(settings);
+        await provider.GetImage(Item(), ImageType.Primary, CancellationToken.None);
+        _time.Now += TimeSpan.FromMinutes(3);
+        _thumbnails.Remember(Claims.FreeId, "https://" + OriginHost + "/a.png");
+        await provider.GetImage(Item(), ImageType.Primary, CancellationToken.None);
+        Assert.Equal(2, _requested.Count);
+
+        settings.Enabled = false;
+        Assert.False(provider.Supports(Item()));
     }
 
     [Fact]
