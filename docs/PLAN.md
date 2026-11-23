@@ -59,6 +59,17 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 - [ ] Tests clients Android et Android TV par l'humain (checklist H1–H10 dans `docs/phase3/l0-results.md`)
 - [ ] Vérification sur le NAS : en-têtes ajoutés par le proxy inverse DSM (garde loopback)
 
+## Réserves de la revue sécurité L3/L6 (2026-11-23, commit `aa006b1`)
+
+Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde financière sans contournement.
+
+- [ ] **M1** contrôle DNS « toutes adresses publiques » du `Location` signé (ADR-003 §3c, test V5 quinquies) — **condition de sortie de L7**
+- [ ] **M2** respect de `Retry-After` après un 429 (gel des appels) — **condition de sortie de L7**
+- [ ] F1 `rss_exp` hors bornes → exception non typée ; F2 forcer HTTP/2 max dans le récupérateur d'images (HTTP/3 contourne `ConnectCallback`)
+- [ ] F3 plafond d'entrées du cache disque + taille arrondie au bloc ; F5 refuser les liens symboliques dans le dossier de cache
+- [ ] F4 WebP/APNG animés bornés ; F6 corps de réponse Odysee bornés (8 Mio) ; F7 chemin/fragment du `Location`, `ScopeId`
+- [ ] Test permanent du vrai `SocketsHttpHandler` + `ConnectCallback`
+
 ## Note sur les agents
 
 Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).
