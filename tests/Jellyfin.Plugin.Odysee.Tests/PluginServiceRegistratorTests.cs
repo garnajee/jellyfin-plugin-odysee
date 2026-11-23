@@ -49,7 +49,7 @@ public class PluginServiceRegistratorTests
         Assert.IsType<SdkProxyClient>(provider.GetRequiredService<IOdyseeCatalogApi>());
         Assert.IsType<LighthouseClient>(provider.GetRequiredService<IOdyseeTextSearchApi>());
         Assert.IsType<RssStreamLocator>(provider.GetRequiredService<IOdyseeStreamLocator>());
-        Assert.NotNull(provider.GetRequiredService<CatalogListing>());
+        Assert.NotNull(provider.GetRequiredService<FolderCatalog>());
         Assert.NotNull(provider.GetRequiredService<IOdyseeStreamResolver>());
     }
 

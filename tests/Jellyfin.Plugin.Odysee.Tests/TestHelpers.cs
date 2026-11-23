@@ -166,3 +166,14 @@ internal static class Claims
     public static string ClaimSearchJson(params OdyseeClaim[] claims)
         => JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { items = claims, page = 1, page_size = claims.Length }, id = 1 });
 }
+
+/// <summary>Identité en mémoire, clé de test fixe (octets 0..31).</summary>
+internal sealed class FakeIdentity : Jellyfin.Plugin.Odysee.Catalog.IItemIdentityProvider
+{
+    public bool IsAvailable { get; set; } = true;
+
+    public string GetItemExternalId(string claimId)
+        => IsAvailable
+            ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), claimId)
+            : throw new InvalidOperationException("Clé d'identité indisponible.");
+}

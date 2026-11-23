@@ -36,7 +36,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.TryAddSingleton(TimeProvider.System);
 
         // Pas de services.AddMemoryCache() : l'hôte enregistre déjà IMemoryCache (ApplicationHost.cs L503, v12.4) ;
-        // le cache propre et borné du plugin (audit F11, ADR-005 §4) arrive au lot L6.
+        // le catalogue utilise le cache propre et borné du plugin (BoundedMemoryCache, audit F11, ADR-005 §4).
 
         // Configuration, secrets, identité, diagnostics.
         serviceCollection.AddSingleton<IPluginConfigurationAccessor, PluginConfigurationAccessor>();
@@ -62,7 +62,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IOdyseeStreamLocator, RssStreamLocator>();
 
         // Composants du prototype, conservés jusqu'aux lots L4 à L7.
-        serviceCollection.AddSingleton<CatalogListing>();
+        serviceCollection.AddSingleton<FolderCatalog>();
         serviceCollection.AddSingleton<IOdyseeStreamResolver, OdyseeStreamResolver>();
         serviceCollection.AddSingleton<PlayTokenService>();
         serviceCollection.AddSingleton<PlayPathBuilder>();
@@ -70,7 +70,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). Le réglage de taille du cache disque
         // (50 à 500 Mo) viendra de la configuration au lot L8 ; défaut 500 Mo.
-        serviceCollection.AddSingleton(_ => new BoundedMemoryCache());
+        serviceCollection.AddSingleton(provider => new BoundedMemoryCache(BoundedMemoryCache.DefaultMaxBytes, provider.GetRequiredService<TimeProvider>()));
+        serviceCollection.AddSingleton<ThumbnailUrlCache>();
         serviceCollection.AddSingleton(provider => new DiskCache(
             provider.GetRequiredService<IApplicationPaths>(),
             new DiskCacheOptions(),

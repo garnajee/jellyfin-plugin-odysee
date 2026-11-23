@@ -1,13 +1,10 @@
-// PROTOTYPE phase 0
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
-using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 using Jellyfin.Plugin.Odysee.Playback;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
@@ -19,9 +16,12 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Canal « Odysee » : dossiers Tendances et Récents ; dossiers cachés « search:&lt;terme&gt; » pour la recherche.
+/// Canal « Odysee » : dossiers Tendances et Récents ; dossiers cachés « search:&lt;terme&gt; » (recherche, lot L5) et
+/// « retention:&lt;n&gt; » (conservation). Il implémente <see cref="IDisableMediaSourceDisplay"/> : sans lui l'hôte
+/// n'appelle pas le fournisseur d'images dynamique pour les éléments du canal (ADR-005 §1, VÉRIFIÉ L0.5). Il
+/// n'implémente jamais <c>ISupportsMediaProbe</c> (ffprobe distant, ADR-002 §6 bis).
 /// </summary>
-public sealed class OdyseeChannel : IChannel
+public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay
 {
     /// <summary>Identifiant du dossier Tendances.</summary>
     public const string TrendingFolderId = ItemIdentity.TrendingFolderId;
@@ -32,9 +32,9 @@ public sealed class OdyseeChannel : IChannel
     /// <summary>Préfixe des dossiers de recherche (jamais listés à la racine).</summary>
     public const string SearchFolderPrefix = ItemIdentity.SearchFolderPrefix;
 
-    private readonly CatalogListing _listing;
+    private readonly FolderCatalog _catalog;
     private readonly IServerApplicationHost _appHost;
-    private readonly PlayPathBuilder _pathBuilder;
+    private readonly CatalogItemMapper _mapper;
     private readonly IOdyseeSettings _settings;
     private readonly IItemIdentityProvider _identity;
     private readonly ILogger<OdyseeChannel> _logger;
@@ -42,19 +42,20 @@ public sealed class OdyseeChannel : IChannel
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeChannel"/> class.
     /// </summary>
-    /// <param name="listing">Listes du canal (tendances, récents, recherche).</param>
+    /// <param name="catalog">Contenu des dossiers (tendances, récents, recherche, conservation).</param>
     /// <param name="appHost">Hôte serveur (adresse locale).</param>
     /// <param name="pathBuilder">Constructeur d'URL.</param>
     /// <param name="settings">Réglages.</param>
     /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
     /// <param name="logger">Journal.</param>
-    public OdyseeChannel(CatalogListing listing, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger)
+    /// <param name="timeProvider">Horloge (null = système).</param>
+    public OdyseeChannel(FolderCatalog catalog, IServerApplicationHost appHost, PlayPathBuilder pathBuilder, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger, TimeProvider? timeProvider = null)
     {
         _identity = identity;
-        _listing = listing;
+        _catalog = catalog;
         _appHost = appHost;
-        _pathBuilder = pathBuilder;
         _settings = settings;
+        _mapper = new CatalogItemMapper(identity, pathBuilder, settings, timeProvider);
         _logger = logger;
     }
 
@@ -62,14 +63,15 @@ public sealed class OdyseeChannel : IChannel
     public string Name => OdyseeConstants.ChannelName;
 
     /// <inheritdoc />
-    public string Description => "Vidéos gratuites d'Odysee (prototype phase 0).";
+    public string Description => "Vidéos gratuites d'Odysee, lecture directe sans transcodage.";
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager quand les codecs déclarés changent. Préfixe « 2- » :
-    /// passage aux Id externes à clé secrète (constat M3), pour ne pas servir un listage en cache de l'ancien format.
+    /// Change le chemin du cache fichier de 3 h de ChannelManager quand les codecs déclarés changent. Préfixe « 3- » :
+    /// champs nettoyés, plus d'ImageUrl, éléments indisponibles (lot L4), pour ne pas servir un listage en cache de
+    /// l'ancien format. Préfixe « 2- » : Id externes à clé secrète (constat M3).
     /// </remarks>
-    public string DataVersion => "2-r" + _settings.MediaSourceRevision.ToString(CultureInfo.InvariantCulture);
+    public string DataVersion => "3-r" + _settings.MediaSourceRevision.ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
@@ -109,18 +111,18 @@ public sealed class OdyseeChannel : IChannel
             return RootFolders();
         }
 
-        IReadOnlyList<OdyseeClaim> claims;
+        IReadOnlyList<CatalogEntry> claims;
         if (string.Equals(folderId, TrendingFolderId, StringComparison.Ordinal))
         {
-            claims = await _listing.GetTrendingAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+            claims = await _catalog.GetTrendingAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
         }
         else if (string.Equals(folderId, RecentFolderId, StringComparison.Ordinal))
         {
-            claims = await _listing.GetRecentAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+            claims = await _catalog.GetRecentAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
         }
         else if (folderId.StartsWith(SearchFolderPrefix, StringComparison.Ordinal) && folderId.Length > SearchFolderPrefix.Length)
         {
-            claims = await _listing.SearchAsync(folderId[SearchFolderPrefix.Length..], OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+            claims = await _catalog.SearchAsync(folderId[SearchFolderPrefix.Length..], OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -141,25 +143,8 @@ public sealed class OdyseeChannel : IChannel
     /// <inheritdoc />
     public IEnumerable<ImageType> GetSupportedChannelImages() => Array.Empty<ImageType>();
 
-    internal List<ChannelItemInfo> MapClaims(IReadOnlyList<OdyseeClaim> claims)
-    {
-        var localBase = _appHost.GetLocalApiUrl("127.0.0.1", Uri.UriSchemeHttp, _appHost.HttpPort);
-        var codecs = new DeclaredCodecs(_settings.AssumedVideoCodec, _settings.AssumedAudioCodec);
-        var revision = _settings.MediaSourceRevision;
-        var rating = _settings.OfficialRating;
-        var now = DateTimeOffset.UtcNow;
-
-        return claims
-            .Where(c => ClaimAccessGuard.Evaluate(c, now).IsAllowed) // défense en profondeur
-            .Select(c => ClaimMapper.ToChannelItem(
-                c,
-                _identity.GetItemExternalId(c.ClaimId!),
-                _pathBuilder.BuildRelayPath(localBase, c.ClaimId!),
-                codecs,
-                revision,
-                rating))
-            .ToList();
-    }
+    internal List<ChannelItemInfo> MapClaims(IReadOnlyList<CatalogEntry> entries)
+        => _mapper.Map(entries, _appHost.GetLocalApiUrl("127.0.0.1", Uri.UriSchemeHttp, _appHost.HttpPort));
 
     /// <summary>
     /// Classification du canal correspondant à la classification des éléments (ADR-002 §5).
