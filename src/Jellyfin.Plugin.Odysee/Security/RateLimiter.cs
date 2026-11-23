@@ -33,6 +33,21 @@ public sealed class RateLimiterOptions
     /// <summary>Gets or sets le nombre de requêtes de flux par (utilisateur, claim) et par minute.</summary>
     public int StreamRequestsPerUserClaimPerMinute { get; set; } = 120;
 
+    /// <summary>Gets or sets le plafond global de résolutions RSS par fenêtre, claims actifs compris (revue L7, F2).</summary>
+    public int GlobalRssResolutionsPerWindow { get; set; } = 6;
+
+    /// <summary>Gets or sets le nombre maximal de claims engagés simultanément par utilisateur (revue L7, F2).</summary>
+    public int MaxEngagedClaimsPerUser { get; set; } = 3;
+
+    /// <summary>Gets or sets la durée du cache négatif d'un claim dont la résolution a échoué (revue L7, F2).</summary>
+    public TimeSpan NegativeCacheDuration { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Gets or sets la mémoire d'une sonde sans 206 : pas de source lisible ni de 302 pendant ce délai (revue L7, F1).</summary>
+    public TimeSpan ProbeFailureMemory { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gets or sets le nombre de <c>PlaybackInfo</c> par minute pour les appels sans utilisateur (clé API, autre utilisateur, élément invisible).</summary>
+    public int PlaybackInfoAnonymousPerMinute { get; set; } = 60;
+
     /// <summary>Gets la taille du seau par utilisateur : max(1, global − 1).</summary>
     public int UserBucket => Math.Max(1, GlobalNewClaimsPerWindow - 1);
 }
@@ -68,6 +83,8 @@ public sealed class RateLimiter
     private readonly object _lock = new();
     private readonly List<Entry> _entries = new();
     private readonly Dictionary<string, DateTimeOffset> _engaged = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _engagedByUser = new(StringComparer.Ordinal);
+    private readonly Queue<DateTimeOffset> _rssResolutions = new();
     private readonly Dictionary<string, Queue<DateTimeOffset>> _playbackInfo = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Queue<DateTimeOffset>> _streamRequests = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _relaysByUser = new(StringComparer.Ordinal);
@@ -97,6 +114,18 @@ public sealed class RateLimiter
             lock (_lock)
             {
                 return _time.GetUtcNow() < _frozenUntil;
+            }
+        }
+    }
+
+    /// <summary>Gets a value indicating whether le plafond global de résolutions RSS de la fenêtre est atteint.</summary>
+    public bool IsRssCapped
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return RssCappedLocked(_time.GetUtcNow());
             }
         }
     }
@@ -177,7 +206,23 @@ public sealed class RateLimiter
                 }
             }
 
-            _engaged[claimId] = now;
+            // Plafond par utilisateur : au-delà, le claim n'est pas engagé (pas de re-résolution gratuite après la fenêtre).
+            if (!_engagedByUser.TryGetValue(userKey, out var mine))
+            {
+                mine = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
+                _engagedByUser[userKey] = mine;
+            }
+
+            foreach (var key in mine.Where(p => now - p.Value >= _options.EngagedFor).Select(p => p.Key).ToList())
+            {
+                mine.Remove(key);
+            }
+
+            if (mine.ContainsKey(claimId) || mine.Count < _options.MaxEngagedClaimsPerUser)
+            {
+                mine[claimId] = now;
+                _engaged[claimId] = now;
+            }
         }
     }
 
@@ -193,7 +238,7 @@ public sealed class RateLimiter
         {
             var now = _time.GetUtcNow();
             Prune(now);
-            return now >= _frozenUntil && IsActiveLocked(claimId, now);
+            return now >= _frozenUntil && !RssCappedLocked(now) && IsActiveLocked(claimId, now);
         }
     }
 
@@ -208,6 +253,7 @@ public sealed class RateLimiter
         {
             var now = _time.GetUtcNow();
             Prune(now);
+            _rssResolutions.Enqueue(now);
             var found = false;
             foreach (var entry in _entries)
             {
@@ -237,6 +283,11 @@ public sealed class RateLimiter
             }
         }
     }
+
+    /// <summary>Compte un <c>PlaybackInfo</c> sans utilisateur authentifié identifiable (compteur global).</summary>
+    /// <returns>Faux si la limite est atteinte.</returns>
+    public bool TryCountAnonymousPlaybackInfo()
+        => TryCount(_playbackInfo, "\0anonymous", _options.PlaybackInfoAnonymousPerMinute, "anonymous");
 
     /// <summary>Compte un <c>PlaybackInfo</c> (limite par utilisateur et par minute).</summary>
     /// <param name="userKey">Clé opaque de l'utilisateur.</param>
@@ -286,6 +337,16 @@ public sealed class RateLimiter
 
     private bool Counts(Entry entry, DateTimeOffset now) => Counts(entry, now, _options.Window, _options.ReservationHold);
 
+    private bool RssCappedLocked(DateTimeOffset now)
+    {
+        while (_rssResolutions.Count > 0 && now - _rssResolutions.Peek() >= _options.Window)
+        {
+            _rssResolutions.Dequeue();
+        }
+
+        return _rssResolutions.Count >= _options.GlobalRssResolutionsPerWindow;
+    }
+
     private int DistinctGlobalLocked(DateTimeOffset now)
         => _entries.Where(e => Counts(e, now)).Select(e => e.ClaimId).Distinct(StringComparer.Ordinal).Count();
 
@@ -332,6 +393,14 @@ public sealed class RateLimiter
     private void Prune(DateTimeOffset now)
     {
         _entries.RemoveAll(e => !Counts(e, now));
+        if (_engagedByUser.Count > 256)
+        {
+            foreach (var user in _engagedByUser.Where(p => p.Value.Values.All(at => now - at >= _options.EngagedFor)).Select(p => p.Key).ToList())
+            {
+                _engagedByUser.Remove(user);
+            }
+        }
+
         if (_engaged.Count > 256)
         {
             foreach (var key in _engaged.Where(p => now - p.Value >= _options.EngagedFor).Select(p => p.Key).ToList())
