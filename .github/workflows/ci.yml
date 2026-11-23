@@ -56,14 +56,14 @@ jobs:
           fi
           scripts/package.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-results
           path: TestResults/
 
       # Seulement si toutes les étapes précédentes ont réussi (if: success() implicite) : pas d'artefact si un test casse.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: plugin
           path: |
