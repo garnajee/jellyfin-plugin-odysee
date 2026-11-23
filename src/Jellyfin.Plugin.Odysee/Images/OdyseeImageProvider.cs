@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Caching;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Controller.Channels;
@@ -40,6 +41,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     private readonly SafeImageFetcher _fetcher;
     private readonly DiskCache _cache;
     private readonly ILogger<OdyseeImageProvider> _logger;
+    private readonly IOdyseeSettings? _settings;
     private Guid? _channelId;
 
     /// <summary>
@@ -53,6 +55,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     /// <param name="fetcher">Récupérateur d'images anti-SSRF.</param>
     /// <param name="cache">Cache disque.</param>
     /// <param name="logger">Journal.</param>
+    /// <param name="settings">Réglages (interrupteur général, durée des miniatures).</param>
     public OdyseeImageProvider(
         ILibraryManager libraryManager,
         IItemIdentityVerifier verifier,
@@ -61,8 +64,10 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
         IOdyseeThumbnailUrlBuilder urlBuilder,
         SafeImageFetcher fetcher,
         DiskCache cache,
-        ILogger<OdyseeImageProvider> logger)
+        ILogger<OdyseeImageProvider> logger,
+        IOdyseeSettings? settings = null)
     {
+        _settings = settings;
         _libraryManager = libraryManager;
         _verifier = verifier;
         _thumbnails = thumbnails;
@@ -82,6 +87,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     /// <remarks>Aucune entrée-sortie : élément du canal, non dossier, dont l'Id externe est authentique (HMAC).</remarks>
     public bool Supports(BaseItem item)
         => item is not null
+           && (_settings?.Enabled ?? true)
            && !item.IsFolder
            && item.ChannelId.Equals(ChannelId)
            && item.ProviderIds.TryGetValue(OdyseeConstants.ChannelName, out var claimId)
@@ -109,7 +115,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
                 CacheNamespace.Images,
                 key,
                 ct => FetchAsync(claimId!, ct),
-                DiskCache.ThumbnailTtl,
+                _settings?.ThumbnailTtl ?? DiskCache.ThumbnailTtl,
                 cancellationToken).ConfigureAwait(false);
             if (entry is null)
             {

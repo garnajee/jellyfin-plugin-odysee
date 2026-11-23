@@ -76,9 +76,9 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
 - [x] **F2** plafond global de 6 résolutions RSS / 120 s, 3 claims engagés par utilisateur, cache négatif de 60 s (`RateLimiterOptions`)
 - [x] **F3** garde financière réévaluée sur le claim relu même si l'URL signée vient du cache
 - [x] **F4** visibilité de l'élément avant la réservation de budget de `PlaybackInfo` ; compteur global sans utilisateur
-- [ ] **F5** épuisement des relais par des comptes authentifiés (lot L8)
+- [x] **F5** épuisement des relais : plafond global réglable (1 à 16) et durée de vie maximale d'un bail (15 à 720 min, défaut 240), `RateLimiter.ReapExpiredRelays` (lot L8)
 - [ ] **F6** tickets liés au claim seulement (lot L8)
-- [ ] **F7** risque du mode `PathApiKey` (lot L8)
+- [x] **F7** risque du mode `PathApiKey` : avertissement affiché dans la page d'administration ; `PublishedServerUrl` non implémenté (lot L8)
 - [ ] **F8** oracle temporel résiduel (lot L8)
 - [x] I1 test de non-régression : boîte MP4 64 bits proche de `long.MaxValue`
 

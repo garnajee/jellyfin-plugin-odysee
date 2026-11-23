@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Odysee</title>
+</head>
+<body>
+<!-- Static page: no data is embedded here (this resource is served without authentication, ADR-006 §1).
+     Everything is loaded at run time through the administrator session (ApiClient). -->
+<div id="OdyseeConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h2 class="sectionTitle" data-t="title"></h2>
+            <p data-t="intro"></p>
+
+            <div id="odyIdentityAlert" class="paperList" style="display:none; padding:1em; margin:1em 0; border:2px solid #cc3333;">
+                <h3 data-t="idAlertTitle"></h3>
+                <p id="odyIdentityReason"></p>
+                <p data-t="idAlertHelp"></p>
+                <button is="emby-button" type="button" id="odyIdentityReset" class="raised button-cancel block"><span data-t="idReset"></span></button>
+            </div>
+
+            <form id="OdyseeConfigForm">
+                <h3 data-t="secGeneral"></h3>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyEnabled" /><span data-t="enabled"></span></label>
+                    <div class="fieldDescription checkboxFieldDescription" data-t="enabledD"></div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyRating" data-t="rating"></label>
+                    <input is="emby-input" type="text" id="odyRating" maxlength="32" />
+                    <div class="fieldDescription" data-t="ratingD"></div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyRestricted" /><span data-t="restricted"></span></label>
+                    <div class="fieldDescription checkboxFieldDescription" data-t="restrictedD"></div>
+                </div>
+                <div class="selectContainer">
+                    <label class="selectLabel" for="odyPathMode" data-t="pathMode"></label>
+                    <select is="emby-select" id="odyPathMode">
+                        <option value="Flags">Flags</option>
+                        <option value="PathApiKey">PathApiKey</option>
+                    </select>
+                    <div class="fieldDescription" data-t="pathModeD"></div>
+                </div>
+                <div id="odyPathWarning" class="fieldDescription" style="display:none; color:#e8a000; font-weight:bold;" data-t="pathWarning"></div>
+
+                <h3 data-t="secCache"></h3>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyDiskMb" data-t="diskMb"></label>
+                    <input is="emby-input" type="number" id="odyDiskMb" min="50" max="500" step="1" />
+                    <div class="fieldDescription" data-t="diskMbD"></div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyThumbMin" data-t="thumbMin"></label>
+                    <input is="emby-input" type="number" id="odyThumbMin" min="1" max="60" step="1" />
+                    <div class="fieldDescription" data-t="thumbMinD"></div>
+                </div>
+
+                <h3 data-t="secPlayback"></h3>
+                <p data-t="playbackIntro"></p>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyClaims" data-t="claims"></label>
+                    <input is="emby-input" type="number" id="odyClaims" min="1" max="10" step="1" />
+                    <div class="fieldDescription" data-t="claimsD"></div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyWindow" data-t="window"></label>
+                    <input is="emby-input" type="number" id="odyWindow" min="30" max="600" step="1" />
+                    <div class="fieldDescription" data-t="windowD"></div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyRelays" data-t="relays"></label>
+                    <input is="emby-input" type="number" id="odyRelays" min="1" max="16" step="1" />
+                    <div class="fieldDescription" data-t="relaysD"></div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyRss" data-t="rss"></label>
+                    <input is="emby-input" type="number" id="odyRss" min="2" max="30" step="1" />
+                    <div class="fieldDescription" data-t="rssD"></div>
+                </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyLease" data-t="lease"></label>
+                    <input is="emby-input" type="number" id="odyLease" min="15" max="720" step="1" />
+                    <div class="fieldDescription" data-t="leaseD"></div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyRefuseCodec" /><span data-t="refuseCodec"></span></label>
+                    <div class="fieldDescription checkboxFieldDescription" data-t="refuseCodecD"></div>
+                </div>
+
+                <div>
+                    <button is="emby-button" type="submit" class="raised button-submit block"><span data-t="save"></span></button>
+                </div>
+            </form>
+
+            <h3 data-t="secStats"></h3>
+            <p class="fieldDescription" data-t="statsD"></p>
+            <div>
+                <button is="emby-button" type="button" id="odyRefresh" class="raised block"><span data-t="refresh"></span></button>
+                <button is="emby-button" type="button" id="odyClear" class="raised block"><span data-t="clear"></span></button>
+            </div>
+            <div id="odyStats"></div>
+
+            <h3 data-t="secErrors"></h3>
+            <p class="fieldDescription" data-t="errorsD"></p>
+            <div id="odyErrors"></div>
+
+            <h3 data-t="secHelp"></h3>
+            <p data-t="help1"></p>
+            <p data-t="help2"></p>
+            <p data-t="help3"></p>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var pluginId = '06d7b1df-69e7-40e5-af4c-ee7cc61b99a2';
+            var RESET_CONFIRMATION = 'ACCEPT_NEW_IDENTITY_KEY';
+            var page = document.querySelector('#OdyseeConfigPage');
+
+            var TEXTS = {
+                en: {
+                    title: 'Odysee', intro: 'Free Odysee videos in Jellyfin, direct play only. This page is for administrators; all values are loaded after sign-in and nothing here is stored in the page itself.',
+                    idAlertTitle: 'Identity key problem: the Odysee channel is disabled',
+                    idAlertHelp: 'Restore the original key file (identity.key in the plugin data folder, then restart Jellyfin), or accept a NEW key below. Accepting a new key re-enables the channel but permanently loses the Odysee resume positions of existing items, which are re-created.',
+                    idReset: 'Accept a new identity key',
+                    idConfirm: 'Accept a new identity key?\n\nThis re-enables the channel but PERMANENTLY loses the Odysee resume positions of existing items. The old key file is kept next to the new one.',
+                    secGeneral: 'General', enabled: 'Enable the plugin', enabledD: 'Master switch. When off, the channel is hidden, search and playback stop and images are no longer provided. No restart needed.',
+                    rating: 'Default parental rating', ratingD: 'Rating applied to every Odysee video and to the channel (default PG-13).',
+                    restricted: 'Show paid and members-only videos as unavailable', restrictedD: 'They are never playable. Off: they are left out of the lists instead.',
+                    pathMode: 'Playback mode', pathModeD: 'Flags (default, verified on Jellyfin Web). PathApiKey is a fallback to try only if Android or Android TV refuse Flags.',
+                    pathWarning: 'Warning: with PathApiKey the user access token appears in the media URL path, so it can end up in server, proxy and browser logs and history. Keep this server behind HTTPS, do not share logs, and prefer Flags.',
+                    secCache: 'Cache', diskMb: 'Disk cache size (MB, 50 to 500)', diskMbD: 'Thumbnails and codec results only; never any video. Applied immediately; shrinking it evicts the oldest entries.',
+                    thumbMin: 'Thumbnail cache duration (minutes, 1 to 60)', thumbMinD: 'Default 15.',
+                    secPlayback: 'Playback budget', playbackIntro: 'Odysee rate-limits by IP address, and the real production values are not verified: lower these values if you see "rate limit" errors. Values are kept inside safe bounds.',
+                    claims: 'New distinct videos per window (1 to 10)', claimsD: 'Default 2. Each user gets at most this value minus 1 (never less than 1).',
+                    window: 'Window length (seconds, 30 to 600)', windowD: 'Default 120.',
+                    relays: 'Simultaneous relays, whole server (1 to 16)', relaysD: 'Default 4; each user is limited to 2. Each relay carries one video stream through this server.',
+                    rss: 'Resolution cap per window (2 to 30)', rssD: 'Default 6; never below the number of new videos. Counts re-resolutions of videos already being watched.',
+                    lease: 'Relay maximum lifetime (minutes, 15 to 720)', leaseD: 'Default 240. A relay slot not released after this time is taken back, so stuck connections cannot exhaust the relays. Set it above your longest video.',
+                    refuseCodec: 'Refuse playback if the codec could not be verified', refuseCodecD: 'Off by default. On: a video whose codecs could not be read is refused (explicit error) instead of tried with assumed H.264/AAC. The refusal can be remembered by Jellyfin for about 5 minutes.',
+                    save: 'Save', saved: 'Settings saved.', saveFailed: 'Could not save the settings.',
+                    secStats: 'Statistics', statsD: 'In memory only: reset at every restart. Refusals are listed by an anonymous fingerprint of the user (8 characters, changes at each restart), never by name or Id.',
+                    refresh: 'Refresh', clear: 'Clear the plugin cache', clearConfirm: 'Clear the plugin disk and memory caches?', cleared: 'Cache cleared.',
+                    secErrors: 'Latest API errors', errorsD: 'The last 50, cleaned of any URL, token or search term.', noErrors: 'No error recorded since the last restart.',
+                    secHelp: 'Help',
+                    help1: 'Recommended user setting: in each user profile, playback, turn off transcoding and allow direct play (no transcoding or remux is ever performed by this plugin).',
+                    help2: 'Bandwidth: playback goes through this server, so each active stream uses the same bandwidth as the video bitrate, in and out. Keep the relay limit in line with your connection.',
+                    help3: 'Limits: there is no settings page for non-administrators (not possible in Jellyfin 12), and Odysee sign-in is not available yet.',
+                    kStarted: 'Counters since', kIdentity: 'Identity key', kIdentityOk: 'OK', kIdentityPending: 'checks pending', kEnabled: 'Plugin enabled',
+                    kDisk: 'Disk cache', kMemory: 'Memory cache', kRelays: 'Active relays', kFrozen: 'Budget frozen by an Odysee 429', yes: 'yes', no: 'no',
+                    kEntries: 'entries', kHits: 'hits', kMisses: 'misses', kEvictions: 'evictions', kCalls: 'Odysee calls', kFail: 'failures', kLatency: 'p50 / p95 (last hour)', kNone: 'not measured',
+                    kCounters: 'Counters', kRefusals: 'Rate-limit refusals by user fingerprint', kNoRefusals: 'none'
+                },
+                fr: {
+                    title: 'Odysee', intro: 'Vidéos gratuites d\'Odysee dans Jellyfin, lecture directe seulement. Cette page est réservée aux administrateurs ; toutes les valeurs sont chargées après connexion et rien n\'est intégré dans la page elle-même.',
+                    idAlertTitle: 'Problème de clé d\'identité : le canal Odysee est désactivé',
+                    idAlertHelp: 'Restaurez le fichier de clé d\'origine (identity.key dans le dossier de données du plugin, puis redémarrez Jellyfin), ou acceptez une NOUVELLE clé ci-dessous. Accepter une nouvelle clé réactive le canal mais fait perdre définitivement les reprises de lecture Odysee des éléments existants, qui sont recréés.',
+                    idReset: 'Accepter une nouvelle clé d\'identité',
+                    idConfirm: 'Accepter une nouvelle clé d\'identité ?\n\nLe canal est réactivé mais les reprises de lecture Odysee des éléments existants sont PERDUES définitivement. L\'ancien fichier de clé est conservé à côté du nouveau.',
+                    secGeneral: 'Général', enabled: 'Activer le plugin', enabledD: 'Interrupteur général. Désactivé : le canal est masqué, la recherche et la lecture s\'arrêtent, les images ne sont plus fournies. Aucun redémarrage nécessaire.',
+                    rating: 'Classification par défaut', ratingD: 'Appliquée à chaque vidéo Odysee et au canal (défaut PG-13).',
+                    restricted: 'Afficher les vidéos payantes et réservées aux membres comme indisponibles', restrictedD: 'Elles ne sont jamais lisibles. Désactivé : elles sont écartées des listes.',
+                    pathMode: 'Mode de lecture', pathModeD: 'Flags (défaut, vérifié sur Jellyfin Web). PathApiKey est un repli à n\'essayer que si Android ou Android TV refusent Flags.',
+                    pathWarning: 'Attention : avec PathApiKey, le jeton d\'accès de l\'utilisateur figure dans le chemin de l\'URL du média ; il peut donc se retrouver dans les journaux du serveur, d\'un proxy et du navigateur, et dans l\'historique. Gardez ce serveur derrière HTTPS, ne partagez pas les journaux et préférez Flags.',
+                    secCache: 'Cache', diskMb: 'Taille du cache disque (Mo, 50 à 500)', diskMbD: 'Miniatures et résultats de codecs seulement, jamais de vidéo. Appliqué immédiatement ; une réduction évince les entrées les plus anciennes.',
+                    thumbMin: 'Durée du cache des miniatures (minutes, 1 à 60)', thumbMinD: 'Défaut 15.',
+                    secPlayback: 'Budget de lecture', playbackIntro: 'Odysee limite le débit par adresse IP et les valeurs réelles de production ne sont pas vérifiées : baissez ces valeurs si vous voyez des erreurs de limite. Les valeurs sont maintenues dans des bornes sûres.',
+                    claims: 'Nouvelles vidéos distinctes par fenêtre (1 à 10)', claimsD: 'Défaut 2. Chaque utilisateur dispose au plus de cette valeur moins 1 (jamais moins de 1).',
+                    window: 'Durée de la fenêtre (secondes, 30 à 600)', windowD: 'Défaut 120.',
+                    relays: 'Relais simultanés, tout le serveur (1 à 16)', relaysD: 'Défaut 4 ; chaque utilisateur est limité à 2. Un relais fait transiter un flux vidéo par ce serveur.',
+                    rss: 'Plafond de résolutions par fenêtre (2 à 30)', rssD: 'Défaut 6 ; jamais inférieur au nombre de nouvelles vidéos. Compte aussi les résolutions répétées des vidéos déjà en cours de lecture.',
+                    lease: 'Durée de vie maximale d\'un relais (minutes, 15 à 720)', leaseD: 'Défaut 240. Un relais non rendu après ce délai est repris : des connexions bloquées ne peuvent pas épuiser les relais. Réglez-le au-dessus de votre vidéo la plus longue.',
+                    refuseCodec: 'Refuser la lecture si le codec n\'a pas pu être vérifié', refuseCodecD: 'Désactivé par défaut. Activé : une vidéo dont les codecs n\'ont pas pu être lus est refusée (erreur explicite) au lieu d\'être tentée en H.264/AAC supposés. Jellyfin peut mémoriser ce refus environ 5 minutes.',
+                    save: 'Enregistrer', saved: 'Réglages enregistrés.', saveFailed: 'Impossible d\'enregistrer les réglages.',
+                    secStats: 'Statistiques', statsD: 'En mémoire seulement : remises à zéro à chaque redémarrage. Les refus sont listés par une empreinte anonyme de l\'utilisateur (8 caractères, change à chaque redémarrage), jamais par nom ni Id.',
+                    refresh: 'Actualiser', clear: 'Vider le cache du plugin', clearConfirm: 'Vider les caches disque et mémoire du plugin ?', cleared: 'Cache vidé.',
+                    secErrors: 'Dernières erreurs API', errorsD: 'Les 50 dernières, nettoyées de toute URL, jeton ou terme de recherche.', noErrors: 'Aucune erreur enregistrée depuis le dernier redémarrage.',
+                    secHelp: 'Aide',
+                    help1: 'Réglage utilisateur recommandé : dans chaque profil, lecture, désactivez le transcodage et autorisez la lecture directe (ce plugin n\'effectue jamais de transcodage ni de remux).',
+                    help2: 'Bande passante : la lecture passe par ce serveur ; chaque flux actif consomme le débit de la vidéo, en entrée et en sortie. Adaptez la limite de relais à votre connexion.',
+                    help3: 'Limites : il n\'existe pas de page de réglages pour les non-administrateurs (impossible dans Jellyfin 12) et la connexion à Odysee n\'est pas encore disponible.',
+                    kStarted: 'Compteurs depuis', kIdentity: 'Clé d\'identité', kIdentityOk: 'OK', kIdentityPending: 'contrôles en attente', kEnabled: 'Plugin activé',
+                    kDisk: 'Cache disque', kMemory: 'Cache mémoire', kRelays: 'Relais actifs', kFrozen: 'Budget gelé par un 429 d\'Odysee', yes: 'oui', no: 'non',
+                    kEntries: 'entrées', kHits: 'succès', kMisses: 'défauts', kEvictions: 'évictions', kCalls: 'Appels Odysee', kFail: 'échecs', kLatency: 'p50 / p95 (dernière heure)', kNone: 'non mesuré',
+                    kCounters: 'Compteurs', kRefusals: 'Refus de débit par empreinte d\'utilisateur', kNoRefusals: 'aucun'
+                }
+            };
+            var lang = (navigator.language || 'en').toLowerCase().indexOf('fr') === 0 ? 'fr' : 'en';
+            var T = TEXTS[lang];
+
+            function applyTexts() {
+                var nodes = page.querySelectorAll('[data-t]');
+                for (var i = 0; i < nodes.length; i++) {
+                    var key = nodes[i].getAttribute('data-t');
+                    if (T[key] !== undefined) { nodes[i].textContent = T[key]; }
+                }
+            }
+
+            // Server JSON may use PascalCase or camelCase: read and write whichever form exists.
+            function keyOf(obj, name) {
+                var camel = name.charAt(0).toLowerCase() + name.slice(1);
+                if (obj && Object.prototype.hasOwnProperty.call(obj, name)) { return name; }
+                if (obj && Object.prototype.hasOwnProperty.call(obj, camel)) { return camel; }
+                return name;
+            }
+            function get(obj, name) { return obj ? obj[keyOf(obj, name)] : undefined; }
+            function set(obj, name, value) { obj[keyOf(obj, name)] = value; }
+
+            function el(id) { return page.querySelector('#' + id); }
+            function toast(message) { if (window.Dashboard && Dashboard.alert) { Dashboard.alert(message); } else { window.alert(message); } }
+            function intOf(id, min, max, fallback) {
+                var v = parseInt(el(id).value, 10);
+                if (isNaN(v)) { v = fallback; }
+                return Math.min(max, Math.max(min, v));
+            }
+            function api(type, path, body) {
+                var options = { type: type, url: ApiClient.getUrl(path) };
+                if (type === 'GET') { options.dataType = 'json'; }
+                if (body !== undefined) { options.data = JSON.stringify(body); options.contentType = 'application/json'; }
+                return ApiClient.ajax(options);
+            }
+            function empty(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
+            function add(parent, tag, text) {
+                var node = document.createElement(tag);
+                if (text !== undefined) { node.textContent = text; }
+                parent.appendChild(node);
+                return node;
+            }
+            function kb(bytes) { return (Math.round(bytes / 100000) / 10) + ' MB'; }
+
+            function showPathWarning() { el('odyPathWarning').style.display = el('odyPathMode').value === 'PathApiKey' ? 'block' : 'none'; }
+
+            function loadConfig() {
+                return ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    el('odyEnabled').checked = get(c, 'Enabled') !== false;
+                    el('odyRating').value = get(c, 'OfficialRating') || 'PG-13';
+                    el('odyRestricted').checked = get(c, 'ShowRestrictedAsUnavailable') !== false;
+                    el('odyPathMode').value = get(c, 'PlaybackPathMode') === 'PathApiKey' ? 'PathApiKey' : 'Flags';
+                    el('odyDiskMb').value = get(c, 'DiskCacheMaxMegabytes') || 500;
+                    el('odyThumbMin').value = get(c, 'ThumbnailCacheMinutes') || 15;
+                    el('odyClaims').value = get(c, 'GlobalNewClaimsPerWindow') || 2;
+                    el('odyWindow').value = get(c, 'RateWindowSeconds') || 120;
+                    el('odyRelays').value = get(c, 'MaxRelaysGlobal') || 4;
+                    el('odyRss').value = get(c, 'GlobalRssResolutionsPerWindow') || 6;
+                    el('odyLease').value = get(c, 'RelayLeaseMaxMinutes') || 240;
+                    el('odyRefuseCodec').checked = get(c, 'RefuseUnverifiedCodec') === true;
+                    showPathWarning();
+                });
+            }
+
+            function saveConfig() {
+                Dashboard.showLoadingMsg();
+                // Read the whole configuration, change only our own fields, send it back (secrets and plugin-managed fields are kept).
+                ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    set(c, 'Enabled', el('odyEnabled').checked);
+                    set(c, 'OfficialRating', el('odyRating').value.trim() || 'PG-13');
+                    set(c, 'ShowRestrictedAsUnavailable', el('odyRestricted').checked);
+                    set(c, 'PlaybackPathMode', el('odyPathMode').value);
+                    set(c, 'DiskCacheMaxMegabytes', intOf('odyDiskMb', 50, 500, 500));
+                    set(c, 'ThumbnailCacheMinutes', intOf('odyThumbMin', 1, 60, 15));
+                    set(c, 'GlobalNewClaimsPerWindow', intOf('odyClaims', 1, 10, 2));
+                    set(c, 'RateWindowSeconds', intOf('odyWindow', 30, 600, 120));
+                    set(c, 'MaxRelaysGlobal', intOf('odyRelays', 1, 16, 4));
+                    set(c, 'GlobalRssResolutionsPerWindow', intOf('odyRss', 2, 30, 6));
+                    set(c, 'RelayLeaseMaxMinutes', intOf('odyLease', 15, 720, 240));
+                    set(c, 'RefuseUnverifiedCodec', el('odyRefuseCodec').checked);
+                    return ApiClient.updatePluginConfiguration(pluginId, c);
+                }).then(function () {
+                    return loadConfig();
+                }).then(function () {
+                    Dashboard.hideLoadingMsg();
+                    toast(T.saved);
+                }, function () {
+                    Dashboard.hideLoadingMsg();
+                    toast(T.saveFailed);
+                });
+            }
+
+            function renderStats(s) {
+                var box = el('odyStats');
+                empty(box);
+                var ok = get(s, 'IdentityAvailable') === true;
+                var pending = get(s, 'IdentityPending') === true;
+                var alertBox = el('odyIdentityAlert');
+                alertBox.style.display = (!ok && !pending) ? 'block' : 'none';
+                el('odyIdentityReason').textContent = get(s, 'IdentityReason') || '';
+
+                var list = add(box, 'ul');
+                function line(label, value) { add(list, 'li', label + ': ' + value); }
+                line(T.kEnabled, get(s, 'Enabled') ? T.yes : T.no);
+                line(T.kStarted, new Date(get(s, 'StartedAtUtc')).toLocaleString());
+                line(T.kIdentity, ok ? T.kIdentityOk : (pending ? T.kIdentityPending : (get(s, 'IdentityReason') || '')));
+                function cache(label, c) {
+                    var evictions = get(c, 'Evictions');
+                    line(label, kb(get(c, 'Bytes')) + ' / ' + kb(get(c, 'MaxBytes')) + ', ' + get(c, 'Entries') + ' ' + T.kEntries + ', ' + get(c, 'Hits') + ' ' + T.kHits + ', ' + get(c, 'Misses') + ' ' + T.kMisses
+                        + (evictions === null || evictions === undefined ? '' : ', ' + evictions + ' ' + T.kEvictions));
+                }
+                cache(T.kDisk, get(s, 'DiskCache'));
+                cache(T.kMemory, get(s, 'MemoryCache'));
+                line(T.kRelays, get(s, 'ActiveRelays'));
+                line(T.kFrozen, get(s, 'BudgetFrozen') ? T.yes : T.no);
+
+                add(box, 'h4', T.kCalls);
+                var caps = get(s, 'Capabilities') || {};
+                var capList = add(box, 'ul');
+                Object.keys(caps).forEach(function (name) {
+                    var c = caps[name];
+                    var p50 = get(c, 'P50Milliseconds');
+                    var p95 = get(c, 'P95Milliseconds');
+                    var latency = (p50 === null || p50 === undefined) ? T.kNone : Math.round(p50) + ' / ' + Math.round(p95) + ' ms';
+                    add(capList, 'li', name + ': ' + get(c, 'Calls') + ' (' + get(c, 'Failures') + ' ' + T.kFail + '), ' + T.kLatency + ': ' + latency);
+                });
+
+                add(box, 'h4', T.kCounters);
+                var counters = get(s, 'Counters') || {};
+                var counterList = add(box, 'ul');
+                Object.keys(counters).forEach(function (name) { add(counterList, 'li', name + ': ' + counters[name]); });
+
+                add(box, 'h4', T.kRefusals);
+                var refusals = get(s, 'Refusals') || [];
+                if (refusals.length === 0) { add(box, 'p', T.kNoRefusals); }
+                var refList = add(box, 'ul');
+                refusals.forEach(function (r) { add(refList, 'li', get(r, 'Fingerprint') + ': ' + get(r, 'Refusals')); });
+            }
+
+            function renderErrors(errors) {
+                var box = el('odyErrors');
+                empty(box);
+                if (!errors || errors.length === 0) { add(box, 'p', T.noErrors); return; }
+                var list = add(box, 'ul');
+                errors.forEach(function (e) {
+                    add(list, 'li', new Date(get(e, 'TimestampUtc')).toLocaleString() + ' [' + get(e, 'Capability') + '] ' + get(e, 'Kind') + ' ' + get(e, 'Operation') + ' - ' + get(e, 'Message'));
+                });
+            }
+
+            function refresh() {
+                return api('GET', 'Odysee/Admin/Stats').then(renderStats).then(function () {
+                    return api('GET', 'Odysee/Admin/Errors');
+                }).then(renderErrors);
+            }
+
+            page.addEventListener('pageshow', function () {
+                applyTexts();
+                Dashboard.showLoadingMsg();
+                loadConfig().then(refresh).then(function () { Dashboard.hideLoadingMsg(); }, function () { Dashboard.hideLoadingMsg(); });
+            });
+            el('odyPathMode').addEventListener('change', showPathWarning);
+            el('OdyseeConfigForm').addEventListener('submit', function (e) { e.preventDefault(); saveConfig(); return false; });
+            el('odyRefresh').addEventListener('click', function () { refresh(); });
+            el('odyClear').addEventListener('click', function () {
+                if (!window.confirm(T.clearConfirm)) { return; }
+                api('POST', 'Odysee/Admin/Cache/Clear').then(function () { toast(T.cleared); return refresh(); });
+            });
+            el('odyIdentityReset').addEventListener('click', function () {
+                if (!window.confirm(T.idConfirm)) { return; }
+                api('POST', 'Odysee/Admin/IdentityKey/Reset', { Confirm: RESET_CONFIRMATION }).then(refresh, function () { refresh(); });
+            });
+            applyTexts();
+        })();
+    </script>
+</div>
+</body>
+</html>

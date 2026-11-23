@@ -168,4 +168,64 @@ public class ItemIdentityProviderTests
         Assert.True(provider.IsAvailable);
         Assert.Equal(1, _census.Calls);
     }
+
+    // --- Réinitialisation explicite (ADR-006 V8, ADR-002 §1 a) ---
+
+    [Fact]
+    public void Reset_IsRefused_WhenTheKeyIsHealthy()
+    {
+        var provider = Create();
+        Assert.True(provider.IsAvailable);
+        Assert.Equal(IdentityResetOutcome.NotNeeded, provider.AcceptNewKey());
+        Assert.Equal(0, _store.ReplaceCalls);
+    }
+
+    [Fact]
+    public void Reset_IsRefused_WhileTheChecksCouldNotRun()
+    {
+        _census.Throw = true;
+        var provider = Create();
+        Assert.True(provider.GetStatus().Pending);
+        Assert.Equal(IdentityResetOutcome.NotReady, provider.AcceptNewKey());
+        Assert.Equal(0, _store.ReplaceCalls);
+    }
+
+    [Fact]
+    public void Reset_AfterAMissingKey_ReEnablesTheChannel_WithANewKey_AndSurvivesARestart()
+    {
+        _store.FileExists = false;
+        _census.Items.Add(Item(Claims.FreeId));
+        var provider = Create();
+        Assert.False(provider.IsAvailable);
+        Assert.False(string.IsNullOrEmpty(provider.GetStatus().Reason));
+
+        Assert.Equal(IdentityResetOutcome.Accepted, provider.AcceptNewKey());
+        Assert.True(provider.IsAvailable);
+        Assert.Equal(1, _store.ReplaceCalls);
+        var newCheck = _config.Current.IdentityCheckValue;
+        Assert.NotEqual(_check, newCheck);
+        Assert.Equal(newCheck, _config.Current.IdentityResetAcceptedValue);
+        Assert.NotEqual(ItemIdentity.ComputeItemExternalId(_key, Claims.FreeId), provider.GetItemExternalId(Claims.FreeId));
+
+        // Redémarrage avant le listage qui purge les éléments de l'ancienne clé : le canal reste actif.
+        Assert.True(Create().IsAvailable);
+        Assert.Equal(1, _store.ReplaceCalls);
+        Assert.Contains(_errors.Snapshot(), e => e.Operation == "admin.reset");
+    }
+
+    [Fact]
+    public void WithoutAReset_ItemsOfAnotherKey_StillDisableTheChannel()
+    {
+        _config.Current.IdentityCheckValue = _check;
+        _census.Items.Add(Item(Claims.FreeId, new byte[32]));
+        Assert.False(Create().IsAvailable);
+    }
+
+    [Fact]
+    public void AnAcceptedResetOfAnotherKey_DoesNotExcuseACheckValueMismatch()
+    {
+        _config.Current.IdentityCheckValue = "0000000000000000";
+        _config.Current.IdentityResetAcceptedValue = _check;
+        Assert.False(Create().IsAvailable);
+    }
 }

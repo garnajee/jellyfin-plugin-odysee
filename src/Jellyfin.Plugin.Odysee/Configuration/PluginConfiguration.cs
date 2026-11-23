@@ -22,6 +22,33 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Version courante du modèle de source (dynamique).</summary>
     public const int CurrentSourceModelVersion = 1;
 
+    /// <summary>Gets or sets a value indicating whether le plugin est actif (interrupteur général, ADR-006 §1).</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Gets or sets la taille maximale du cache disque en Mo (50 à 500, ADR-005 §3).</summary>
+    public int DiskCacheMaxMegabytes { get; set; } = ConfigurationValidator.DefaultDiskCacheMegabytes;
+
+    /// <summary>Gets or sets la durée de cache des miniatures en minutes (1 à 60).</summary>
+    public int ThumbnailCacheMinutes { get; set; } = ConfigurationValidator.DefaultThumbnailMinutes;
+
+    /// <summary>Gets or sets le nombre de claims distincts résolus par la voie RSS par fenêtre (budget du foyer, ADR-003 §8).</summary>
+    public int GlobalNewClaimsPerWindow { get; set; } = ConfigurationValidator.DefaultGlobalNewClaims;
+
+    /// <summary>Gets or sets la durée de la fenêtre du budget, en secondes (30 à 600).</summary>
+    public int RateWindowSeconds { get; set; } = ConfigurationValidator.DefaultWindowSeconds;
+
+    /// <summary>Gets or sets le plafond global de relais simultanés (1 à 16 ; 2 par utilisateur, fixe).</summary>
+    public int MaxRelaysGlobal { get; set; } = ConfigurationValidator.DefaultMaxRelays;
+
+    /// <summary>Gets or sets le plafond global de résolutions RSS par fenêtre, claims engagés compris (jamais inférieur au budget de claims).</summary>
+    public int GlobalRssResolutionsPerWindow { get; set; } = ConfigurationValidator.DefaultRssResolutions;
+
+    /// <summary>Gets or sets la durée de vie maximale d'un relais, en minutes (15 à 720) : un bail plus ancien est rendu (revue L7, F5).</summary>
+    public int RelayLeaseMaxMinutes { get; set; } = ConfigurationValidator.DefaultRelayLeaseMinutes;
+
+    /// <summary>Gets or sets a value indicating whether la lecture est refusée si le codec n'a pas pu être vérifié (ADR-003 §5).</summary>
+    public bool RefuseUnverifiedCodec { get; set; }
+
     /// <summary>
     /// Gets or sets la version du schéma. 0 = configuration du prototype : à la migration, l'ancien champ
     /// <c>PlayTokenSecret</c> (ignoré à la lecture) disparaît du fichier XML à la première sauvegarde.
@@ -45,6 +72,13 @@ public class PluginConfiguration : BasePluginConfiguration
     /// (<c>Plugin.UpdateConfiguration</c> la conserve).
     /// </summary>
     public string IdentityCheckValue { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets la valeur de contrôle de la clé d'identité acceptée par une réinitialisation explicite de
+    /// l'administrateur (non secrète). Tant qu'elle égale la valeur de contrôle courante, des éléments à l'ancienne clé
+    /// encore en base (en attente de purge) ne désactivent pas le canal. Jamais modifiable par une requête.
+    /// </summary>
+    public string IdentityResetAcceptedValue { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets le mode d'orientation des clients vers le relais (ADR-003 §1) : <c>Flags</c> (défaut, vérifié sur le

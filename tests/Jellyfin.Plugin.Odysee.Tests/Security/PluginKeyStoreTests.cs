@@ -38,6 +38,37 @@ public sealed class PluginKeyStoreTests : IDisposable
     }
 
     [Fact]
+    public void ReplaceKey_WritesANewOwnerOnlyKey_KeepsTheOldFile_AndSurvivesAReload()
+    {
+        var store = NewStore();
+        var old = File.Exists(Path.Combine(KeysDir, "identity.key")) ? null : store.GetOrCreateKey("identity", CorruptKeyPolicy.Fail).Key!.Value.ToArray();
+        var replaced = store.ReplaceKey("identity");
+        Assert.True(replaced.IsAvailable);
+        Assert.NotEqual(old, replaced.Key!.Value.ToArray());
+        Assert.Equal(replaced.Key.Value.ToArray(), File.ReadAllBytes(Path.Combine(KeysDir, "identity.key")));
+        var kept = Assert.Single(Directory.GetFiles(KeysDir, "identity.key.replaced-*"));
+        Assert.Equal(old, File.ReadAllBytes(kept));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(KeysDir, "identity.key")));
+        }
+
+        Assert.Equal(replaced.Key.Value.ToArray(), NewStore().GetOrCreateKey("identity", CorruptKeyPolicy.Fail).Key!.Value.ToArray());
+        Assert.Throws<ArgumentException>(() => store.ReplaceKey("../x"));
+    }
+
+    [Fact]
+    public void ReplaceKey_ReplacesACorruptKeyThatFailPolicyLeftInPlace()
+    {
+        var store = NewStore();
+        Directory.CreateDirectory(KeysDir);
+        File.WriteAllBytes(Path.Combine(KeysDir, "identity.key"), new byte[5]);
+        Assert.Equal(KeyLoadStatus.Corrupt, store.GetOrCreateKey("identity", CorruptKeyPolicy.Fail).Status);
+        Assert.True(store.ReplaceKey("identity").IsAvailable);
+        Assert.Equal(PluginKeyStore.KeySize, File.ReadAllBytes(Path.Combine(KeysDir, "identity.key")).Length);
+    }
+
+    [Fact]
     public void DifferentNames_GiveDifferentKeys()
     {
         var store = NewStore();

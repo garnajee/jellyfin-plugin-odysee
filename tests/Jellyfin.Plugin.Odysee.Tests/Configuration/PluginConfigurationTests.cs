@@ -84,6 +84,59 @@ public class PluginConfigurationTests
         Assert.Contains(nameof(PluginConfiguration.PlaybackPathMode), corrected);
     }
 
+    [Theory]
+    [InlineData(600, 500)]
+    [InlineData(10, 50)]
+    [InlineData(-5, 50)]
+    [InlineData(250, 250)]
+    public void Validator_ClampsDiskCache(int requested, int expected)
+    {
+        var configuration = new PluginConfiguration { DiskCacheMaxMegabytes = requested };
+        var corrected = ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(expected, configuration.DiskCacheMaxMegabytes);
+        Assert.Equal(requested != expected, System.Linq.Enumerable.Contains(corrected, nameof(PluginConfiguration.DiskCacheMaxMegabytes)));
+    }
+
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(61, 60)]
+    [InlineData(15, 15)]
+    public void Validator_ClampsThumbnailMinutes(int requested, int expected)
+    {
+        var configuration = new PluginConfiguration { ThumbnailCacheMinutes = requested };
+        ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(expected, configuration.ThumbnailCacheMinutes);
+        Assert.Equal(TimeSpan.FromMinutes(expected), new PluginOdyseeSettings(new StubAccessor(configuration)).ThumbnailTtl);
+    }
+
+    [Fact]
+    public void Validator_ClampsRateSettings_AndKeepsRssCapAtOrAboveBudget()
+    {
+        var configuration = new PluginConfiguration
+        {
+            GlobalNewClaimsPerWindow = 99,
+            RateWindowSeconds = 1,
+            MaxRelaysGlobal = 0,
+            GlobalRssResolutionsPerWindow = 2,
+            RelayLeaseMaxMinutes = 100000,
+        };
+        ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(10, configuration.GlobalNewClaimsPerWindow);
+        Assert.Equal(30, configuration.RateWindowSeconds);
+        Assert.Equal(1, configuration.MaxRelaysGlobal);
+        Assert.Equal(10, configuration.GlobalRssResolutionsPerWindow);
+        Assert.Equal(720, configuration.RelayLeaseMaxMinutes);
+    }
+
+    [Fact]
+    public void Defaults_AreInsideTheirBounds_AndNothingIsCorrected()
+    {
+        var configuration = new PluginConfiguration();
+        Assert.True(configuration.Enabled);
+        Assert.False(configuration.RefuseUnverifiedCodec);
+        Assert.Empty(ConfigurationValidator.Normalize(configuration));
+    }
+
     [Fact]
     public void LegacyXml_WithSecret_IsReadWithoutIt_AndNotWrittenBack()
     {
@@ -136,5 +189,7 @@ public class PluginConfigurationTests
         public PluginConfiguration Current { get; }
 
         public void SetIdentityCheckValue(string value) => Current.IdentityCheckValue = value;
+
+        public void AcceptIdentityReset(string value) => Current.IdentityResetAcceptedValue = value;
     }
 }

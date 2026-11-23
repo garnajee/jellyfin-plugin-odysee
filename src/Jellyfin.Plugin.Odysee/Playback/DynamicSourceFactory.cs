@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Model.Dto;
@@ -44,6 +45,7 @@ public sealed class DynamicSourceFactory
     private readonly IHttpContextAccessor _http;
     private readonly PluginMetrics? _metrics;
     private readonly ILogger<DynamicSourceFactory> _logger;
+    private readonly IOdyseeSettings? _settings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DynamicSourceFactory"/> class.
@@ -58,6 +60,7 @@ public sealed class DynamicSourceFactory
     /// <param name="http">Requête en cours (issue notée pour <c>PlaybackInfo</c>).</param>
     /// <param name="logger">Journal.</param>
     /// <param name="metrics">Compteurs (optionnel).</param>
+    /// <param name="settings">Réglages (interrupteur général, option de codec).</param>
     public DynamicSourceFactory(
         PlaybackGate gate,
         RateLimiter limiter,
@@ -68,8 +71,10 @@ public sealed class DynamicSourceFactory
         RelayMarker marker,
         IHttpContextAccessor http,
         ILogger<DynamicSourceFactory> logger,
-        PluginMetrics? metrics = null)
+        PluginMetrics? metrics = null,
+        IOdyseeSettings? settings = null)
     {
+        _settings = settings;
         _gate = gate;
         _limiter = limiter;
         _resolver = resolver;
@@ -90,6 +95,12 @@ public sealed class DynamicSourceFactory
     /// <returns>Zéro ou une source.</returns>
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSourcesAsync(string externalId, CancellationToken cancellationToken)
     {
+        if (_settings is { Enabled: false })
+        {
+            // Interrupteur général coupé : aucune source, aucun appel réseau.
+            return Array.Empty<MediaSourceInfo>();
+        }
+
         var target = _gate.FromExternalId(externalId);
         if (target is null || target.Unavailable)
         {
@@ -111,8 +122,10 @@ public sealed class DynamicSourceFactory
             claimId,
             record is null ? "inconnus" : "connus",
             reserved);
+        var probeAttempted = false;
         if (record is null && reserved)
         {
+            probeAttempted = true;
             var probed = await ProbeAsync(claimId, cancellationToken).ConfigureAwait(false);
             if (probed.Refused)
             {
@@ -125,6 +138,14 @@ public sealed class DynamicSourceFactory
         if (record is null)
         {
             _metrics?.Increment(PluginCounter.CodecUnverified);
+            if (probeAttempted && _settings is { RefuseUnverifiedCodec: true })
+            {
+                // Option d'administration (ADR-003 §5) : une sonde a eu lieu sans résultat, la lecture est refusée plutôt
+                // que tentée avec des codecs supposés. Sans sonde (pas de réservation), la source de repli reste.
+                _metrics?.Increment(PluginCounter.CodecRefusedUnverified);
+                PlaybackGate.NoteOutcome(_http.HttpContext, PlaybackOutcome.GuardRefused);
+                return Array.Empty<MediaSourceInfo>();
+            }
         }
 
         return new[] { BuildSource(claimId, target.Item.Name, target.Item.RunTimeTicks, record) };

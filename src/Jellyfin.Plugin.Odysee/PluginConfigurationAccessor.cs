@@ -14,6 +14,15 @@ public sealed class PluginConfigurationAccessor : IPluginConfigurationAccessor
     public PluginConfiguration Current => Plugin.Instance?.Configuration ?? _defaults;
 
     /// <inheritdoc />
+    public void AcceptIdentityReset(string value)
+    {
+        if (Plugin.Instance is { } plugin)
+        {
+            plugin.AcceptIdentityReset(value);
+        }
+    }
+
+    /// <inheritdoc />
     public void SetIdentityCheckValue(string value)
     {
         if (Plugin.Instance is { } plugin)

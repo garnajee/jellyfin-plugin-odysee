@@ -67,12 +67,19 @@ internal sealed class FakeSettings : IOdyseeSettings
     public string OfficialRating { get; set; } = "PG-13";
 
     public bool ShowRestrictedAsUnavailable { get; set; } = true;
+
+    public bool Enabled { get; set; } = true;
+
+    public TimeSpan ThumbnailTtl { get; set; } = TimeSpan.FromMinutes(15);
+
+    public bool RefuseUnverifiedCodec { get; set; }
 }
 
 /// <summary>Magasin de clés en mémoire, à clés déterministes (octets 0..31 décalés par le nom).</summary>
 internal sealed class FakeKeyStore : IPluginKeyStore
 {
     private readonly Dictionary<Guid, int> _generations = new();
+    private byte[]? _replaced;
 
     public KeyLoadStatus NextStatus { get; set; } = KeyLoadStatus.Loaded;
 
@@ -99,7 +106,20 @@ internal sealed class FakeKeyStore : IPluginKeyStore
         Requested.Add(name);
         CreateCalls++;
         var available = NextStatus is KeyLoadStatus.Loaded or KeyLoadStatus.Created or KeyLoadStatus.Regenerated;
-        return TestKeys.Result(NextStatus, available ? KeyFor(name) : null);
+        return TestKeys.Result(NextStatus, available ? _replaced ?? KeyFor(name) : null);
+    }
+
+    public int ReplaceCalls { get; private set; }
+
+    public KeyLoadResult ReplaceKey(string name)
+    {
+        ReplaceCalls++;
+        FileExists = true;
+        NextStatus = KeyLoadStatus.Loaded;
+        var key = KeyFor(name);
+        key[0] ^= 0x5A; // clé neuve, différente de l'ancienne
+        _replaced = key;
+        return TestKeys.Result(KeyLoadStatus.Created, key);
     }
 
     public bool KeyFileExists(string name) => FileExists;
@@ -196,6 +216,13 @@ internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
     {
         Writes++;
         Current.IdentityCheckValue = value;
+    }
+
+    public void AcceptIdentityReset(string value)
+    {
+        Writes++;
+        Current.IdentityCheckValue = value;
+        Current.IdentityResetAcceptedValue = value;
     }
 }
 

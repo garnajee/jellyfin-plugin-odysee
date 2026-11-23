@@ -107,7 +107,6 @@ public sealed class DiskCache : IDisposable
     private static readonly TimeSpan _staleTemporaryAge = TimeSpan.FromMinutes(10);
 
     private readonly string _root;
-    private readonly long _maxBytes;
     private readonly TimeProvider _time;
     private readonly ILogger? _logger;
     private readonly Lock _gate = new();
@@ -118,6 +117,7 @@ public sealed class DiskCache : IDisposable
     private readonly HashSet<string> _activeTemporaries = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim[] _keyLocks = Enumerable.Range(0, StripeCount).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
+    private long _maxBytes;
     private long _committed;
     private long _reserved;
     private long _peak;
@@ -165,6 +165,24 @@ public sealed class DiskCache : IDisposable
 
     /// <summary>Gets la limite stricte en octets.</summary>
     public long MaxBytes => _maxBytes;
+
+    /// <summary>
+    /// Change la limite à chaud (réglage d'administration) : bornée à [50 Mo, 500 Mo], puis éviction (expirées d'abord,
+    /// LRU ensuite) jusqu'à ce que le contenu tienne. Les écritures déjà réservées se terminent.
+    /// </summary>
+    /// <param name="maxMegabytes">Limite demandée en Mo (ramenée dans les bornes).</param>
+    public void SetMaxMegabytes(int maxMegabytes)
+    {
+        var bytes = Math.Clamp(maxMegabytes * 1_000_000L, DiskCacheOptions.FloorBytes, DiskCacheOptions.CeilingBytes);
+        lock (_gate)
+        {
+            _maxBytes = bytes;
+            if (!IsDisabled)
+            {
+                MakeRoomLocked(0);
+            }
+        }
+    }
 
     /// <summary>Gets le plafond du nombre d'entrées.</summary>
     public int MaxEntries => _maxEntries;

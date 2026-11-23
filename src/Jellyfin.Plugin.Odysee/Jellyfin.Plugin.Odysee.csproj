@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Page d'administration statique : ressource embarquée, servie par IHasWebPages (ADR-006 §1). -->
+    <EmbeddedResource Include="Configuration/configPage.html" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Jellyfin.Plugin.Odysee.Tests" />
     <InternalsVisibleTo Include="Jellyfin.Plugin.Odysee.IntegrationTests" />
   </ItemGroup>

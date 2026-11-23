@@ -141,13 +141,53 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         Assert.IsType<RedirectResult>(await controller.Relay(Claims.FreeId, CancellationToken.None));
     }
 
-    private static RelayController Controller(Setup s, RelayTicketStore tickets)
+    [Fact]
+    public async Task MasterSwitchOff_NoSource_NoNetworkCall_AndRelayAnswers404()
+    {
+        var settings = new FakeSettings { Enabled = false };
+        var s = Create(settings: settings);
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        Assert.Empty(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
+        Assert.Empty(s.Odysee.Requests);
+        Assert.Empty(s.Cdn.Requests);
+
+        var tickets = new RelayTicketStore(s.Time);
+        tickets.Issue(Claims.FreeId, "u");
+        Assert.IsType<NotFoundResult>(await Controller(s, tickets, settings).Relay(Claims.FreeId, CancellationToken.None));
+        Assert.Empty(s.Odysee.Requests);
+
+        settings.Enabled = true;
+        Assert.Single(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task ProbeWithoutCodecs_RefusesPlaybackOnlyWhenTheOptionIsOn(bool refuse, int expectedSources)
+    {
+        var metrics = new Jellyfin.Plugin.Odysee.Diagnostics.PluginMetrics();
+        var s = Create(settings: new FakeSettings { RefuseUnverifiedCodec = refuse }, metrics: metrics, cdnFile: new byte[40]);
+        s.Limiter.TryReserve("u", Claims.FreeId);
+        Assert.Equal(expectedSources, (await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None)).Count());
+        Assert.Equal(refuse ? 1 : 0, metrics.Snapshot().Counters[Jellyfin.Plugin.Odysee.Diagnostics.PluginCounter.CodecRefusedUnverified]);
+        Assert.Equal(1, metrics.Snapshot().Counters[Jellyfin.Plugin.Odysee.Diagnostics.PluginCounter.CodecUnverified]);
+    }
+
+    [Fact]
+    public async Task RefuseUnverifiedCodec_DoesNotRefuseWhenNoProbeWasAttempted()
+    {
+        var s = Create(settings: new FakeSettings { RefuseUnverifiedCodec = true });
+        Assert.Single(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
+        Assert.Empty(s.Cdn.Requests);
+    }
+
+    private static RelayController Controller(Setup s, RelayTicketStore tickets, Jellyfin.Plugin.Odysee.Configuration.IOdyseeSettings? settings = null)
     {
         var context = new DefaultHttpContext();
         context.Connection.RemoteIpAddress = IPAddress.Loopback;
         context.Request.Host = new HostString(s.Address.Current().Host);
         context.Request.Headers["User-Agent"] = s.Marker.BuildUserAgent(Claims.FreeId);
-        return new RelayController(s.Address, s.Marker, tickets, s.Resolver, s.Codecs, NullLogger<RelayController>.Instance)
+        return new RelayController(s.Address, s.Marker, tickets, s.Resolver, s.Codecs, NullLogger<RelayController>.Instance, null, settings)
         {
             ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = context },
         };
@@ -179,7 +219,7 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         RelayAddress Address,
         CodecStore Codecs);
 
-    private Setup Create(bool unavailable = false, HttpStatusCode cdnStatus = HttpStatusCode.PartialContent, Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models.OdyseeClaim? claim = null)
+    private Setup Create(bool unavailable = false, HttpStatusCode cdnStatus = HttpStatusCode.PartialContent, Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models.OdyseeClaim? claim = null, Jellyfin.Plugin.Odysee.Configuration.IOdyseeSettings? settings = null, Jellyfin.Plugin.Odysee.Diagnostics.PluginMetrics? metrics = null, byte[]? cdnFile = null)
     {
         var time = new FixedTimeProvider(Claims.Now);
         var library = Proxy.Create<ILibraryManager>((_, _) => null);
@@ -214,7 +254,7 @@ public sealed class DynamicSourceFactoryTests : IDisposable
 
             return Claims.Json(Claims.ClaimSearchJson(claim ?? Claims.Free()));
         });
-        var file = Mp4Fixture.FaststartHevc();
+        var file = cdnFile ?? Mp4Fixture.FaststartHevc();
         var cdn = new FakeHttpMessageHandler((req, _) =>
         {
             if (cdnStatus != HttpStatusCode.PartialContent)
@@ -263,7 +303,9 @@ public sealed class DynamicSourceFactoryTests : IDisposable
             address,
             marker,
             http,
-            NullLogger<DynamicSourceFactory>.Instance);
+            NullLogger<DynamicSourceFactory>.Instance,
+            metrics,
+            settings);
         return new Setup(sources, limiter, resolver, gate, odysee, cdn, http, time, marker, address, codecs);
     }
 }

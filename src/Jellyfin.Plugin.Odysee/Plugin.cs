@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Jellyfin.Plugin.Odysee.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
@@ -14,7 +15,7 @@ namespace Jellyfin.Plugin.Odysee;
 /// Constructeur inchangé depuis le prototype (seule signature prouvée en conteneur 12.4). Aucun secret n'est créé ni
 /// stocké ici : voir <see cref="Security.IPluginKeyStore"/>.
 /// </remarks>
-public class Plugin : BasePlugin<PluginConfiguration>
+public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="Plugin"/> class.
@@ -43,6 +44,23 @@ public class Plugin : BasePlugin<PluginConfiguration>
     /// <inheritdoc />
     public override string Description => "Vidéos gratuites d'Odysee dans Jellyfin, lecture directe sans transcodage.";
 
+    /// <summary>
+    /// Page d'administration, statique (la ressource est servie sans authentification : aucune donnée intégrée).
+    /// </summary>
+    /// <returns>La page.</returns>
+    public IEnumerable<PluginPageInfo> GetPages()
+    {
+        yield return new PluginPageInfo
+        {
+            Name = "Odysee",
+            DisplayName = "Odysee",
+            EmbeddedResourcePath = GetType().Namespace + ".Configuration.configPage.html",
+            EnableInMainMenu = true,
+            MenuSection = "server",
+            MenuIcon = "ondemand_video",
+        };
+    }
+
     /// <inheritdoc />
     public override void UpdateConfiguration(BasePluginConfiguration configuration)
     {
@@ -52,6 +70,7 @@ public class Plugin : BasePlugin<PluginConfiguration>
             var current = Configuration;
             // La valeur de contrôle de la clé d'identité n'est jamais modifiable par une requête (ni effacée, ni forgée).
             incoming.IdentityCheckValue = current.IdentityCheckValue;
+            incoming.IdentityResetAcceptedValue = current.IdentityResetAcceptedValue;
 
             // L'état de migration du modèle de source n'est jamais modifiable par une requête.
             incoming.SourceModelVersion = current.SourceModelVersion;
@@ -60,6 +79,7 @@ public class Plugin : BasePlugin<PluginConfiguration>
         }
 
         base.UpdateConfiguration(configuration);
+        ConfigurationEvents.NotifyApplied();
     }
 
     /// <summary>
@@ -69,6 +89,17 @@ public class Plugin : BasePlugin<PluginConfiguration>
     public void SetIdentityCheckValue(string value)
     {
         Configuration.IdentityCheckValue = value ?? string.Empty;
+        SaveConfiguration();
+    }
+
+    /// <summary>
+    /// Enregistre une nouvelle clé d'identité acceptée par l'administrateur (jamais appelé par une requête de configuration).
+    /// </summary>
+    /// <param name="value">Valeur de contrôle de la nouvelle clé (non secrète).</param>
+    public void AcceptIdentityReset(string value)
+    {
+        Configuration.IdentityCheckValue = value ?? string.Empty;
+        Configuration.IdentityResetAcceptedValue = value ?? string.Empty;
         SaveConfiguration();
     }
 
@@ -88,9 +119,11 @@ public class Plugin : BasePlugin<PluginConfiguration>
     /// </summary>
     private void MigrateConfiguration()
     {
-        if (Configuration.ConfigVersion < PluginConfiguration.CurrentConfigVersion)
+        // Normalisé à CHAQUE chargement (fichier XML édité à la main) ; sauvegardé seulement si quelque chose a changé.
+        var needsSave = Configuration.ConfigVersion < PluginConfiguration.CurrentConfigVersion;
+        var corrected = ConfigurationValidator.Normalize(Configuration);
+        if (needsSave || corrected.Count > 0)
         {
-            ConfigurationValidator.Normalize(Configuration);
             SaveConfiguration();
         }
     }

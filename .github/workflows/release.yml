@@ -1,0 +1,69 @@
+name: Release
+
+# Triggered by pushing a tag vX.Y.Z. Builds and tests exactly like CI, then publishes a GitHub release
+# with the plugin ZIP, its checksums and the single-version manifest entry.
+# The root manifest.json is updated afterwards with scripts/update-manifest.py (committed by the maintainer).
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DOTNET_NOLOGO: "true"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Restore (locked)
+        run: dotnet restore Jellyfin.Plugin.Odysee.sln --locked-mode
+
+      - name: Format check
+        run: dotnet format Jellyfin.Plugin.Odysee.sln --verify-no-changes --no-restore
+
+      - name: Build (warnings as errors)
+        run: dotnet build Jellyfin.Plugin.Odysee.sln -c Release --no-restore -warnaserror
+
+      - name: Test
+        run: dotnet test Jellyfin.Plugin.Odysee.sln -c Release --no-build
+
+      - name: Vulnerable packages
+        run: |
+          dotnet list Jellyfin.Plugin.Odysee.sln package --vulnerable --include-transitive | tee vuln.txt
+          if grep -q "has the following vulnerable packages" vuln.txt; then
+            echo "::error::Vulnerable NuGet packages found"; exit 1
+          fi
+
+      - name: Package
+        run: VERSION="${GITHUB_REF_NAME}" scripts/package.sh
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}.0"
+          gh release create "${GITHUB_REF_NAME}" \
+            "artifacts/package/odysee_${VERSION}.zip" \
+            "artifacts/package/odysee_${VERSION}.zip.md5" \
+            "artifacts/package/odysee_${VERSION}.zip.sha256" \
+            "artifacts/package/manifest.json#manifest-entry.json" \
+            --title "${GITHUB_REF_NAME}" \
+            --notes-file <(python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); v=m[0]["versions"][0]; print(v["changelog"]); print(); print("Jellyfin targetAbi: " + v["targetAbi"]); print("MD5: " + v["checksum"])' artifacts/package/manifest.json)

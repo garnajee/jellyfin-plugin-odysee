@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Jellyfin.Plugin.Odysee.Caching;
+using Jellyfin.Plugin.Odysee.Configuration;
+using Jellyfin.Plugin.Odysee.Diagnostics;
+using Jellyfin.Plugin.Odysee.Security;
+using MediaBrowser.Common.Api;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Jellyfin.Plugin.Odysee.Admin;
+
+/// <summary>Corps de la demande d'acceptation d'une nouvelle clé d'identité.</summary>
+public sealed class IdentityResetRequest
+{
+    /// <summary>Gets or sets le texte de confirmation attendu : <see cref="AdminController.ResetConfirmation"/>.</summary>
+    public string? Confirm { get; set; }
+}
+
+/// <summary>Occupation d'un cache.</summary>
+/// <param name="Entries">Entrées.</param>
+/// <param name="Bytes">Octets occupés (estimation pour la mémoire).</param>
+/// <param name="MaxBytes">Limite.</param>
+/// <param name="Hits">Succès.</param>
+/// <param name="Misses">Défauts.</param>
+/// <param name="Evictions">Évictions (cache disque seulement, sinon null).</param>
+public sealed record CacheView(long Entries, long Bytes, long MaxBytes, long Hits, long Misses, long? Evictions);
+
+/// <summary>Appels et temps de réponse d'une capacité Odysee.</summary>
+/// <param name="Calls">Appels.</param>
+/// <param name="Failures">Échecs.</param>
+/// <param name="Samples">Mesures de temps de réponse retenues (1 h glissante).</param>
+/// <param name="P50Milliseconds">Médiane (null si aucune mesure).</param>
+/// <param name="P95Milliseconds">95e centile (null si aucune mesure).</param>
+public sealed record CapabilityView(long Calls, long Failures, int Samples, double? P50Milliseconds, double? P95Milliseconds);
+
+/// <summary>Refus de débit d'un utilisateur, identifié par son empreinte opaque.</summary>
+/// <param name="Fingerprint">Empreinte de 8 caractères hexadécimaux (ni Id ni nom).</param>
+/// <param name="Refusals">Nombre de refus.</param>
+public sealed record RefusalView(string Fingerprint, long Refusals);
+
+/// <summary>Statistiques pour la page d'administration. Aucune donnée personnelle ni secret.</summary>
+/// <param name="Enabled">Interrupteur général.</param>
+/// <param name="StartedAtUtc">Démarrage des compteurs (remis à zéro au redémarrage).</param>
+/// <param name="IdentityAvailable">Clé d'identité chargée et cohérente.</param>
+/// <param name="IdentityPending">Contrôles de la clé pas encore exécutés.</param>
+/// <param name="IdentityReason">Raison de la désactivation (sans secret).</param>
+/// <param name="DiskCache">Cache disque.</param>
+/// <param name="MemoryCache">Cache mémoire.</param>
+/// <param name="Counters">Compteurs.</param>
+/// <param name="Capabilities">Appels Odysee par capacité.</param>
+/// <param name="ActiveRelays">Relais actifs.</param>
+/// <param name="BudgetFrozen">Budget gelé (429 d'Odysee).</param>
+/// <param name="Refusals">Refus par empreinte d'utilisateur.</param>
+public sealed record StatsView(
+    bool Enabled,
+    DateTimeOffset StartedAtUtc,
+    bool IdentityAvailable,
+    bool IdentityPending,
+    string? IdentityReason,
+    CacheView DiskCache,
+    CacheView MemoryCache,
+    IReadOnlyDictionary<string, long> Counters,
+    IReadOnlyDictionary<string, CapabilityView> Capabilities,
+    int ActiveRelays,
+    bool BudgetFrozen,
+    IReadOnlyList<RefusalView> Refusals);
+
+/// <summary>Une erreur API récente (déjà nettoyée à l'enregistrement).</summary>
+/// <param name="TimestampUtc">Horodatage UTC.</param>
+/// <param name="Capability">Capacité.</param>
+/// <param name="Kind">Type.</param>
+/// <param name="Operation">Opération symbolique.</param>
+/// <param name="Message">Message nettoyé.</param>
+public sealed record ErrorView(DateTimeOffset TimestampUtc, string Capability, string Kind, string Operation, string Message);
+
+/// <summary>
+/// API d'administration (ADR-006 §2). Toutes les routes exigent <c>RequiresElevation</c> (administrateur ou clé API
+/// d'administration) : 401 sans jeton, 403 pour un utilisateur standard. Aucune réponse ne contient d'Id ni de nom
+/// d'utilisateur, de jeton, de secret ou d'URL signée.
+/// </summary>
+[ApiController]
+[Route("Odysee/Admin")]
+[Authorize(Policy = Policies.RequiresElevation)]
+[Produces("application/json")]
+public sealed partial class AdminController : ControllerBase
+{
+    /// <summary>Texte exact à fournir pour confirmer l'acceptation d'une nouvelle clé d'identité.</summary>
+    public const string ResetConfirmation = "ACCEPT_NEW_IDENTITY_KEY";
+
+    private readonly DiskCache _disk;
+    private readonly BoundedMemoryCache _memory;
+    private readonly PluginMetrics _metrics;
+    private readonly RecentErrors _errors;
+    private readonly RateLimiter _limiter;
+    private readonly IIdentityKeyAdministration _identity;
+    private readonly IOdyseeSettings _settings;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AdminController"/> class.
+    /// </summary>
+    /// <param name="disk">Cache disque.</param>
+    /// <param name="memory">Cache mémoire.</param>
+    /// <param name="metrics">Compteurs.</param>
+    /// <param name="errors">Erreurs récentes.</param>
+    /// <param name="limiter">Budget de lecture.</param>
+    /// <param name="identity">Clé d'identité.</param>
+    /// <param name="settings">Réglages.</param>
+    public AdminController(
+        DiskCache disk,
+        BoundedMemoryCache memory,
+        PluginMetrics metrics,
+        RecentErrors errors,
+        RateLimiter limiter,
+        IIdentityKeyAdministration identity,
+        IOdyseeSettings settings)
+    {
+        _disk = disk;
+        _memory = memory;
+        _metrics = metrics;
+        _errors = errors;
+        _limiter = limiter;
+        _identity = identity;
+        _settings = settings;
+    }
+
+    /// <summary>
+    /// Statistiques (remises à zéro au redémarrage).
+    /// </summary>
+    /// <returns>Les statistiques.</returns>
+    [HttpGet("Stats")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<StatsView> Stats()
+    {
+        Response.Headers.CacheControl = "no-store";
+        _limiter.ReapExpiredRelays();
+        var snapshot = _metrics.Snapshot();
+        var disk = _disk.Stats();
+        var memory = _memory.Stats();
+        var identity = _identity.GetStatus();
+
+        var counters = snapshot.Counters.ToDictionary(p => p.Key.ToString(), p => p.Value, StringComparer.Ordinal);
+        var capabilities = new Dictionary<string, CapabilityView>(StringComparer.Ordinal);
+        foreach (var capability in Enum.GetValues<OdyseeCapability>())
+        {
+            var latency = _metrics.Latency(capability);
+            capabilities[capability.ToString()] = new CapabilityView(
+                snapshot.Calls[capability],
+                snapshot.Failures[capability],
+                latency?.Count ?? 0,
+                latency?.P50Milliseconds,
+                latency?.P95Milliseconds);
+        }
+
+        // Défense en profondeur : seules les empreintes de la forme attendue sortent ; le reste est regroupé.
+        var refusals = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var (key, count) in _limiter.RefusalsByUser())
+        {
+            var label = FingerprintRegex().IsMatch(key) ? key : "other";
+            refusals[label] = refusals.GetValueOrDefault(label) + count;
+        }
+
+        return new StatsView(
+            _settings.Enabled,
+            snapshot.StartedAt,
+            identity.Available,
+            identity.Pending,
+            identity.Reason,
+            new CacheView(disk.Entries, disk.Bytes, disk.MaxBytes, disk.Hits, disk.Misses, disk.Evictions),
+            new CacheView(memory.Entries, memory.EstimatedBytes, memory.MaxBytes, memory.Hits, memory.Misses, null),
+            counters,
+            capabilities,
+            _limiter.ActiveRelays,
+            _limiter.IsFrozen,
+            refusals.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Take(20).Select(p => new RefusalView(p.Key, p.Value)).ToList());
+    }
+
+    /// <summary>
+    /// Dernières erreurs API (50 au plus, de la plus récente à la plus ancienne).
+    /// </summary>
+    /// <returns>Les erreurs, déjà nettoyées.</returns>
+    [HttpGet("Errors")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public ActionResult<IReadOnlyList<ErrorView>> Errors()
+    {
+        Response.Headers.CacheControl = "no-store";
+        return _errors.Snapshot()
+            .Select(e => new ErrorView(e.TimestampUtc, e.Capability.ToString(), e.Kind, e.Operation, e.Message))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Vide le cache disque et les caches mémoire du plugin.
+    /// </summary>
+    /// <returns>204.</returns>
+    [HttpPost("Cache/Clear")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public ActionResult ClearCache()
+    {
+        _disk.Clear();
+        _memory.Clear();
+        return NoContent();
+    }
+
+    /// <summary>
+    /// Accepte une nouvelle clé d'identité (RS-M3). Exige <c>{"Confirm":"ACCEPT_NEW_IDENTITY_KEY"}</c> ; refusé (409)
+    /// si la clé courante est saine ou si les contrôles n'ont pas pu s'exécuter. Les reprises Odysee de l'ancienne clé
+    /// sont perdues ; l'ancien fichier de clé est conservé.
+    /// </summary>
+    /// <param name="request">Confirmation.</param>
+    /// <returns>204, 400, 409 ou 500.</returns>
+    [HttpPost("IdentityKey/Reset")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public ActionResult ResetIdentityKey([FromBody] IdentityResetRequest? request)
+    {
+        if (request is null || !string.Equals(request.Confirm, ResetConfirmation, StringComparison.Ordinal))
+        {
+            return BadRequest("Confirmation required.");
+        }
+
+        return _identity.AcceptNewKey() switch
+        {
+            IdentityResetOutcome.Accepted => NoContent(),
+            IdentityResetOutcome.NotNeeded => Conflict("The identity key is healthy: nothing to reset."),
+            IdentityResetOutcome.NotReady => Conflict("The identity key checks have not run yet."),
+            _ => StatusCode(StatusCodes.Status500InternalServerError, "The new key could not be written."),
+        };
+    }
+
+    [GeneratedRegex(@"^[0-9a-f]{8}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex FingerprintRegex();
+}

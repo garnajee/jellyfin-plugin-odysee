@@ -14,4 +14,11 @@ public interface IPluginConfigurationAccessor
     /// </summary>
     /// <param name="value">Valeur de contrôle (non secrète).</param>
     void SetIdentityCheckValue(string value);
+
+    /// <summary>
+    /// Enregistre la valeur de contrôle d'une clé acceptée par une réinitialisation explicite : elle devient la valeur
+    /// de contrôle courante ET la valeur « acceptée » (non secrète).
+    /// </summary>
+    /// <param name="value">Valeur de contrôle de la nouvelle clé.</param>
+    void AcceptIdentityReset(string value);
 }

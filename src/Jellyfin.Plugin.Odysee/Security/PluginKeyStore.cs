@@ -84,6 +84,15 @@ public interface IPluginKeyStore
     KeyLoadResult GetOrCreateKey(string name, CorruptKeyPolicy corruptPolicy);
 
     /// <summary>
+    /// Remplace une clé par une clé neuve (action explicite de l'administrateur, ADR-002 §1 a). L'ancien fichier, s'il
+    /// existe, est conservé sous un autre nom (<c>&lt;nom&gt;.key.replaced-AAAAMMJJhhmmss</c>, droits inchangés) pour
+    /// permettre de le restaurer à la main ; la nouvelle clé est écrite de façon atomique en 0600.
+    /// </summary>
+    /// <param name="name">Nom de la clé.</param>
+    /// <returns>Le résultat (clé neuve), ou une clé indisponible si l'écriture échoue.</returns>
+    KeyLoadResult ReplaceKey(string name);
+
+    /// <summary>
     /// Indique si le fichier d'une clé existe, sans le lire ni le créer (contrôles de la clé d'identité, ADR-002 §1 a).
     /// </summary>
     /// <param name="name">Nom de la clé.</param>
@@ -171,6 +180,43 @@ public sealed partial class PluginKeyStore : IPluginKeyStore
             var result = Load(name, corruptPolicy);
             _keys[name] = result;
             return result;
+        }
+    }
+
+    /// <inheritdoc />
+    public KeyLoadResult ReplaceKey(string name)
+    {
+        if (string.IsNullOrEmpty(name) || !KeyNameRegex().IsMatch(name))
+        {
+            throw new ArgumentException("Nom de clé invalide.", nameof(name));
+        }
+
+        lock (_lock)
+        {
+            var path = Path.Combine(_keysDirectory, name + ".key");
+            try
+            {
+                EnsureDirectories();
+                if (File.Exists(path))
+                {
+                    var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+                    File.Move(path, path + ".replaced-" + stamp, overwrite: true);
+                }
+
+                var fresh = RandomNumberGenerator.GetBytes(KeySize);
+                WriteAtomically(path, fresh, overwrite: false);
+                var result = new KeyLoadResult(KeyLoadStatus.Created, fresh);
+                _keys[name] = result;
+                _logger.LogWarning("Clé {KeyName} remplacée à la demande de l'administrateur ; l'ancien fichier est conservé.", name);
+                return result;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError("Clé {KeyName} non remplacée ({ErrorType}).", name, ex.GetType().Name);
+                var failed = new KeyLoadResult(KeyLoadStatus.Unavailable, null);
+                _keys.Remove(name);
+                return failed;
+            }
         }
     }
 
