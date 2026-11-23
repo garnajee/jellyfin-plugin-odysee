@@ -1,4 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using Jellyfin.Plugin.Odysee.Configuration;
+using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Security;
 using Microsoft.Extensions.Logging;
@@ -11,8 +17,9 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 public interface IItemIdentityProvider
 {
     /// <summary>
-    /// Gets a value indicating whether la clé d'identité est chargée. Faux : le canal et la recherche sont désactivés
-    /// jusqu'à l'intervention de l'administrateur (jamais de régénération silencieuse, qui changerait tous les Id).
+    /// Gets a value indicating whether la clé d'identité est chargée et cohérente. Faux : le canal et la recherche sont
+    /// désactivés jusqu'à l'intervention de l'administrateur (jamais de régénération silencieuse, qui changerait tous
+    /// les Id).
     /// </summary>
     bool IsAvailable { get; }
 
@@ -26,46 +33,154 @@ public interface IItemIdentityProvider
 }
 
 /// <summary>
-/// Implémentation adossée à <see cref="IPluginKeyStore"/> (clé <c>identity</c>, chargée une seule fois, à la
-/// construction du singleton, c'est-à-dire au démarrage du serveur avec le canal).
+/// Implémentation adossée à <see cref="IPluginKeyStore"/> (clé <c>identity</c>) avec les contrôles de l'ADR-002 §1 a :
+/// <list type="bullet">
+/// <item>clé absente, aucun élément au format actuel, aucune valeur de contrôle : première installation, clé créée et
+/// valeur de contrôle écrite ;</item>
+/// <item>clé absente alors que des éléments au format actuel existent ou qu'une valeur de contrôle est configurée
+/// (restauration) : canal désactivé, aucune création ;</item>
+/// <item>clé illisible, valeur de contrôle différente, ou Id d'un échantillon de 5 éléments incohérent : canal désactivé ;</item>
+/// <item>clé présente et cohérente sans valeur de contrôle (mise à jour depuis un lot antérieur) : valeur écrite.</item>
+/// </list>
+/// Seuls les éléments au format actuel comptent (32 hexadécimaux) : les éléments du prototype (<c>claim_id</c> de 40
+/// hexadécimaux) ne déclenchent aucune alerte et sont purgés au listage suivant. Les contrôles s'exécutent
+/// paresseusement, au premier usage (la base peut ne pas être prête à la construction du canal) ; une base illisible
+/// n'est jamais prise pour une base vide.
 /// </summary>
 public sealed class ItemIdentityProvider : IItemIdentityProvider
 {
     /// <summary>Nom de la clé dans le magasin.</summary>
     public const string KeyName = "identity";
 
-    private readonly ReadOnlyMemory<byte>? _key;
+    /// <summary>Taille de l'échantillon de cohérence (ADR-002 §1 a).</summary>
+    public const int SampleSize = 5;
+
+    private const int CensusLimit = 2_500;
+
+    private readonly IPluginKeyStore _keyStore;
+    private readonly IOdyseeItemCensus _census;
+    private readonly IPluginConfigurationAccessor _configuration;
+    private readonly RecentErrors _errors;
+    private readonly ILogger<ItemIdentityProvider> _logger;
+    private readonly object _lock = new();
+    private State? _state;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ItemIdentityProvider"/> class.
     /// </summary>
     /// <param name="keyStore">Magasin de clés.</param>
+    /// <param name="census">Recensement des éléments en base.</param>
+    /// <param name="configuration">Configuration (valeur de contrôle).</param>
+    /// <param name="errors">Erreurs récentes (page d'administration).</param>
     /// <param name="logger">Journal.</param>
-    public ItemIdentityProvider(IPluginKeyStore keyStore, ILogger<ItemIdentityProvider> logger)
+    public ItemIdentityProvider(
+        IPluginKeyStore keyStore,
+        IOdyseeItemCensus census,
+        IPluginConfigurationAccessor configuration,
+        RecentErrors errors,
+        ILogger<ItemIdentityProvider> logger)
     {
-        ArgumentNullException.ThrowIfNull(keyStore);
-        ArgumentNullException.ThrowIfNull(logger);
-        var result = keyStore.GetOrCreateKey(KeyName, CorruptKeyPolicy.Fail);
-        _key = result.Key;
-        if (!result.IsAvailable)
-        {
-            logger.LogError(
-                "Clé d'identité indisponible ({Status}) : canal et recherche Odysee désactivés jusqu'à l'intervention de l'administrateur.",
-                result.Status);
-        }
+        _keyStore = keyStore ?? throw new ArgumentNullException(nameof(keyStore));
+        _census = census ?? throw new ArgumentNullException(nameof(census));
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _errors = errors ?? throw new ArgumentNullException(nameof(errors));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <inheritdoc />
-    public bool IsAvailable => _key is not null;
+    public bool IsAvailable => Ensure().Key is not null;
+
+    /// <summary>Gets la raison de la désactivation (null si disponible ou pas encore contrôlée). Aucune donnée secrète.</summary>
+    public string? DisabledReason => Ensure().Reason;
 
     /// <inheritdoc />
     public string GetItemExternalId(string claimId)
     {
-        if (_key is not { } key)
+        if (Ensure().Key is not { } key)
         {
             throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
         }
 
-        return ItemIdentity.ComputeItemExternalId(key.Span, claimId);
+        return ItemIdentity.ComputeItemExternalId(key, claimId);
+    }
+
+    private State Ensure()
+    {
+        lock (_lock)
+        {
+            if (_state is not null)
+            {
+                return _state;
+            }
+
+            IReadOnlyList<StoredOdyseeItem> stored;
+            try
+            {
+                stored = _census.GetStoredItems(CensusLimit).Where(i => ItemIdentity.IsKeyedExternalId(i.ExternalId)).ToList();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // Base pas prête ou illisible : jamais prise pour une base vide (ce qui autoriserait une nouvelle clé).
+                _logger.LogWarning("Recensement des éléments Odysee impossible ({ErrorType}) : contrôles de la clé d'identité reportés.", ex.GetType().Name);
+                return State.Pending;
+            }
+
+            _state = Evaluate(stored);
+            return _state;
+        }
+    }
+
+    private State Evaluate(IReadOnlyList<StoredOdyseeItem> stored)
+    {
+        var configured = _configuration.Current.IdentityCheckValue ?? string.Empty;
+        var exists = _keyStore.KeyFileExists(KeyName);
+
+        if (!exists && (stored.Count > 0 || configured.Length > 0))
+        {
+            return Disable("clé d'identité absente alors que des éléments Odysee ou une valeur de contrôle existent (restauration ?) ; aucune nouvelle clé n'est créée");
+        }
+
+        var result = _keyStore.GetOrCreateKey(KeyName, CorruptKeyPolicy.Fail);
+        if (result.Key is not { } memory)
+        {
+            return Disable("clé d'identité illisible (" + result.Status + ") ; fichier laissé en place, aucune régénération");
+        }
+
+        var key = memory.ToArray();
+        var expected = ItemIdentity.ComputeCheckValue(key);
+        if (configured.Length > 0 && !FixedTimeEquals(configured, expected))
+        {
+            return Disable("la valeur de contrôle de la clé d'identité ne correspond pas : clé restaurée ou remplacée");
+        }
+
+        foreach (var item in stored.Where(i => i.ClaimId is not null && ClaimAccessGuard.IsClaimId(i.ClaimId)).Take(SampleSize))
+        {
+            if (!FixedTimeEquals(item.ExternalId, ItemIdentity.ComputeItemExternalId(key, item.ClaimId!)))
+            {
+                return Disable("la clé d'identité ne correspond pas aux éléments Odysee en base");
+            }
+        }
+
+        if (configured.Length == 0)
+        {
+            _configuration.SetIdentityCheckValue(expected);
+        }
+
+        return new State(key, null);
+    }
+
+    private State Disable(string reason)
+    {
+        _logger.LogError("Canal et recherche Odysee désactivés : {Reason}.", reason);
+        _errors.Record(OdyseeCapability.Catalog, "identity-key", "startup", reason);
+        return new State(null, reason);
+    }
+
+    private static bool FixedTimeEquals(string left, string right)
+        => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(left), Encoding.UTF8.GetBytes(right));
+
+    private sealed record State(byte[]? Key, string? Reason)
+    {
+        public static readonly State Pending = new(null, null);
     }
 }

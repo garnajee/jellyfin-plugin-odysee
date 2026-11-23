@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -51,6 +52,12 @@ public static class ItemIdentity
 
     /// <summary>Domaine de séparation HMAC des Id de dossiers calculés (recherche, listes par utilisateur).</summary>
     public const string FolderHmacDomain = "odysee:folder:";
+
+    /// <summary>Message HMAC de la valeur de contrôle.</summary>
+    public const string CheckMessage = "odysee:check";
+
+    /// <summary>Longueur de la valeur de contrôle (caractères hexadécimaux).</summary>
+    public const int CheckValueLength = 16;
 
     /// <summary>Longueur fixe d'un Id externe calculé (caractères hexadécimaux minuscules, 128 bits).</summary>
     public const int ExternalIdLength = 32;
@@ -171,6 +178,32 @@ public static class ItemIdentity
         return new Guid(MD5.HashData(Encoding.Unicode.GetBytes(typeFullName + key)));
 #pragma warning restore CA5351
     }
+
+    /// <summary>
+    /// Valeur de contrôle de la clé d'identité (non secrète) : 16 premiers caractères hexadécimaux de
+    /// <c>HMAC-SHA256(clé, "odysee:check")</c> (ADR-002 §1 a). Écrite dans la configuration au premier démarrage ;
+    /// une valeur différente signale une clé restaurée ou remplacée.
+    /// </summary>
+    /// <param name="identityKey">Clé d'identité (au moins 32 octets).</param>
+    /// <returns>16 caractères hexadécimaux minuscules.</returns>
+    public static string ComputeCheckValue(ReadOnlySpan<byte> identityKey)
+    {
+        if (identityKey.Length < MinimumKeySize)
+        {
+            throw new ArgumentException("Clé d'identité trop courte.", nameof(identityKey));
+        }
+
+        return Convert.ToHexStringLower(HMACSHA256.HashData(identityKey, Encoding.UTF8.GetBytes(CheckMessage)))[..CheckValueLength];
+    }
+
+    /// <summary>
+    /// Indique si un Id externe a la forme actuelle (32 hexadécimaux minuscules). Les Id du prototype (<c>claim_id</c> de
+    /// 40 hexadécimaux) n'ont pas cette forme.
+    /// </summary>
+    /// <param name="externalId">Id externe.</param>
+    /// <returns>Vrai si la forme est celle des Id à clé secrète.</returns>
+    public static bool IsKeyedExternalId(string? externalId)
+        => externalId is { Length: ExternalIdLength } && externalId.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
     private static string ComputeKeyedId(ReadOnlySpan<byte> identityKey, string message)
     {

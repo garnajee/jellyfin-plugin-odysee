@@ -50,6 +50,9 @@ public class Plugin : BasePlugin<PluginConfiguration>
         if (configuration is PluginConfiguration incoming)
         {
             var current = Configuration;
+            // La valeur de contrôle de la clé d'identité n'est jamais modifiable par une requête (ni effacée, ni forgée).
+            incoming.IdentityCheckValue = current.IdentityCheckValue;
+
             // La révision ne recule jamais (un POST qui l'omet la remettrait à 0).
             incoming.MediaSourceRevision = Math.Max(current.MediaSourceRevision, incoming.MediaSourceRevision);
             if (!string.Equals(current.AssumedVideoCodec, incoming.AssumedVideoCodec, StringComparison.Ordinal)
@@ -62,6 +65,16 @@ public class Plugin : BasePlugin<PluginConfiguration>
         }
 
         base.UpdateConfiguration(configuration);
+    }
+
+    /// <summary>
+    /// Écrit la valeur de contrôle de la clé d'identité (appelé par le plugin lui-même, jamais par une requête).
+    /// </summary>
+    /// <param name="value">Valeur de contrôle (non secrète).</param>
+    public void SetIdentityCheckValue(string value)
+    {
+        Configuration.IdentityCheckValue = value ?? string.Empty;
+        SaveConfiguration();
     }
 
     /// <summary>

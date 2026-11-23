@@ -42,6 +42,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IPluginConfigurationAccessor, PluginConfigurationAccessor>();
         serviceCollection.AddSingleton<IOdyseeSettings, PluginOdyseeSettings>();
         serviceCollection.AddSingleton<IPluginKeyStore, PluginKeyStore>();
+        serviceCollection.AddSingleton<IOdyseeItemCensus, LibraryItemCensus>();
         serviceCollection.AddSingleton<IItemIdentityProvider, ItemIdentityProvider>();
         serviceCollection.AddSingleton<PluginMetrics>();
         serviceCollection.AddSingleton<RecentErrors>();

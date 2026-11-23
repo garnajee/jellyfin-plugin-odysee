@@ -84,6 +84,13 @@ public interface IPluginKeyStore
     KeyLoadResult GetOrCreateKey(string name, CorruptKeyPolicy corruptPolicy);
 
     /// <summary>
+    /// Indique si le fichier d'une clé existe, sans le lire ni le créer (contrôles de la clé d'identité, ADR-002 §1 a).
+    /// </summary>
+    /// <param name="name">Nom de la clé.</param>
+    /// <returns>Vrai si le fichier existe.</returns>
+    bool KeyFileExists(string name);
+
+    /// <summary>
     /// Donne la génération courante des secrets d'un utilisateur (0 par défaut). Prévu pour la phase 5 : incrémenter
     /// la génération révoque tout ce qui a été dérivé ou chiffré avec la génération précédente (audit M6).
     /// </summary>
@@ -164,6 +171,24 @@ public sealed partial class PluginKeyStore : IPluginKeyStore
             var result = Load(name, corruptPolicy);
             _keys[name] = result;
             return result;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool KeyFileExists(string name)
+    {
+        if (string.IsNullOrEmpty(name) || !KeyNameRegex().IsMatch(name))
+        {
+            throw new ArgumentException("Nom de clé invalide.", nameof(name));
+        }
+
+        try
+        {
+            return File.Exists(Path.Combine(_keysDirectory, name + ".key"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true; // illisible : par prudence, ne jamais conclure à une absence
         }
     }
 

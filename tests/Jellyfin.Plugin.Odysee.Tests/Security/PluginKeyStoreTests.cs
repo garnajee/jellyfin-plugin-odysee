@@ -97,9 +97,20 @@ public sealed class PluginKeyStoreTests : IDisposable
         Assert.Equal(corrupt, File.ReadAllBytes(path)); // fichier intact, pas de régénération
 
         // Le fournisseur d'identité refuse alors de calculer des Id (canal désactivé).
-        var provider = new ItemIdentityProvider(NewStore(), NullLogger<ItemIdentityProvider>.Instance);
+        var provider = new ItemIdentityProvider(NewStore(), new FakeCensus(), new FakeConfigurationAccessor(), new Jellyfin.Plugin.Odysee.Diagnostics.RecentErrors(), NullLogger<ItemIdentityProvider>.Instance);
         Assert.False(provider.IsAvailable);
         Assert.Equal(corrupt, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void KeyFileExists_ReportsPresenceWithoutCreatingAnything()
+    {
+        var store = NewStore();
+        Assert.False(store.KeyFileExists("identity"));
+        Assert.False(Directory.Exists(KeysDir));
+        store.GetOrCreateKey("identity", CorruptKeyPolicy.Fail);
+        Assert.True(store.KeyFileExists("identity"));
+        Assert.Throws<ArgumentException>(() => store.KeyFileExists("../x"));
     }
 
     [Fact]
