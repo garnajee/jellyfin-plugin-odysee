@@ -537,7 +537,14 @@ internal class PathsProxy : DispatchProxy
 {
     public string CachePath { get; set; } = string.Empty;
 
+    public string DataPath { get; set; } = string.Empty;
+
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
-        => targetMethod?.Name == "get_CachePath" ? CachePath : null;
+        => targetMethod?.Name switch
+        {
+            "get_CachePath" => CachePath,
+            "get_DataPath" => DataPath,
+            _ => null,
+        };
 }
 #pragma warning restore CA1852

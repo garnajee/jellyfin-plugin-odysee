@@ -47,7 +47,7 @@ public interface IItemIdentityProvider
 /// paresseusement, au premier usage (la base peut ne pas être prête à la construction du canal) ; une base illisible
 /// n'est jamais prise pour une base vide.
 /// </summary>
-public sealed class ItemIdentityProvider : IItemIdentityProvider
+public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityVerifier
 {
     /// <summary>Nom de la clé dans le magasin.</summary>
     public const string KeyName = "identity";
@@ -102,6 +102,17 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider
         }
 
         return ItemIdentity.ComputeItemExternalId(key, claimId);
+    }
+
+    /// <inheritdoc />
+    public bool IsAuthentic(string? externalId, string? claimId)
+    {
+        if (string.IsNullOrEmpty(externalId) || !ClaimAccessGuard.IsClaimId(claimId) || Ensure().Key is not { } key)
+        {
+            return false;
+        }
+
+        return FixedTimeEquals(externalId, ItemIdentity.ComputeItemExternalId(key, claimId!));
     }
 
     private State Ensure()

@@ -43,7 +43,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IOdyseeSettings, PluginOdyseeSettings>();
         serviceCollection.AddSingleton<IPluginKeyStore, PluginKeyStore>();
         serviceCollection.AddSingleton<IOdyseeItemCensus, LibraryItemCensus>();
-        serviceCollection.AddSingleton<IItemIdentityProvider, ItemIdentityProvider>();
+        serviceCollection.AddSingleton<ItemIdentityProvider>();
+        serviceCollection.AddSingleton<IItemIdentityProvider>(provider => provider.GetRequiredService<ItemIdentityProvider>());
+        serviceCollection.AddSingleton<IItemIdentityVerifier>(provider => provider.GetRequiredService<ItemIdentityProvider>());
         serviceCollection.AddSingleton<PluginMetrics>();
         serviceCollection.AddSingleton<RecentErrors>();
 
@@ -79,6 +81,10 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             provider.GetRequiredService<ILogger<DiskCache>>(),
             provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton<SafeImageFetcher>();
+        serviceCollection.AddSingleton<IOdyseeThumbnailUrlBuilder, OdyseeThumbnailUrlBuilder>();
+
+        // Balayage du cache disque toutes les 5 min ; sa résolution au démarrage instancie le cache (purge des .tmp).
+        serviceCollection.AddHostedService<CacheMaintenanceService>();
 
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
         serviceCollection.AddSingleton<IChannel, OdyseeChannel>();

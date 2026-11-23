@@ -215,3 +215,20 @@ internal sealed class FakeCensus : Jellyfin.Plugin.Odysee.Catalog.IOdyseeItemCen
         return Throw ? throw new InvalidOperationException("base pas prête") : Items;
     }
 }
+
+/// <summary>Faux <c>ILibraryManager</c> : seul <c>GetNewItemId</c> est calculé (formule de l'hôte), le reste renvoie la valeur par défaut.</summary>
+#pragma warning disable CA1852 // DispatchProxy génère un sous-type : la classe ne peut pas être scellée.
+internal class LibraryProxy : System.Reflection.DispatchProxy
+{
+    protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+    {
+        if (targetMethod?.Name == "GetNewItemId" && args is { Length: 2 } && args[0] is string key && args[1] is Type type)
+        {
+            return Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeNewItemId(key, type.FullName!);
+        }
+
+        var returnType = targetMethod?.ReturnType;
+        return returnType is { IsValueType: true } && returnType != typeof(void) ? Activator.CreateInstance(returnType) : null;
+    }
+}
+#pragma warning restore CA1852
