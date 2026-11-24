@@ -82,6 +82,18 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
 - [ ] **F8** oracle temporel résiduel (lot L8)
 - [x] I1 test de non-régression : boîte MP4 64 bits proche de `long.MaxValue`
 
+## v0.2.0 — étape A : canaux privés par utilisateur (2026-11-24, branche `feat/v0.2-private-channels`)
+
+- Fait : 32 canaux enregistrés, capacité réglable (`UserChannelSlots`, 2 à 32, 12 par défaut, à chaud) ; noms de
+  fournisseur opaques, nom affiché « Odysee » ; `UserSlotStore` persistant (empreintes HMAC, générations) ; Id HMAC par
+  portée pour tous les éléments et dossiers ; garde + `IHasCacheKey` ; filtre MVC `PrivateChannelAccessFilter` ;
+  racine Abonnements/Chaînes (vides), Tendances, Récents, Recherche, Conservées ; playlist privée « Historique Odysee » ;
+  libération + purge à la suppression d'un utilisateur ; migration v0.1.0 (canal partagé supprimé, positions perdues).
+  Détails et résidus : ADR-002 §9.
+- Non fait (décision) : `BlockedChannels` (désactiverait les restrictions de canaux d'autres plugins).
+- Étape B : abonnements (cœur sur un dossier « Chaîne »), dossier « Chaînes », recherche à préfixe `ody: `.
+- À vérifier par l'utilisateur : clients Android / Android TV (nom affiché, playlist, « Reprendre »).
+
 ## Note sur les agents
 
 Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).

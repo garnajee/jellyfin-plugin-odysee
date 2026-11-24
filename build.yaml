@@ -13,9 +13,8 @@ imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
-  First release (anonymous mode).
-  - Odysee channel (Trending, Recent) and Jellyfin global search, with thumbnails fetched through an SSRF-safe fetcher.
-  - Original MP4 playback through Jellyfin's relay with seeking; no transcoding, no full downloads; resume handled by Jellyfin.
-  - Paid and members-only videos shown as unavailable and never played or purchased; mature content excluded.
-  - Admin page: master switch, cache and playback-budget settings, statistics and recent API errors.
-  - Not yet: per-user Odysee sign-in, Android/Android TV validation.
+  v0.2.0 (in progress, step A): one private Odysee channel per user.
+  - Each user gets a private "Odysee" channel, invisible to other users (up to 12 users by default, 2 to 32 in the admin page).
+  - Every Odysee video you watch (Trending, Recent, search, Kept) appears in your Jellyfin "Continue watching" and in your private "Historique Odysee" playlist.
+  - New folders: Subscriptions and Channels (filled in a later step), Search, Kept (watched videos that left their list).
+  - Upgrade note: the shared v0.1.0 channel is removed; resume positions of v0.1.0 Odysee videos are lost.

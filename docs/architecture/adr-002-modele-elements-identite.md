@@ -6,6 +6,9 @@ Amendé le 2026-11-22 (résultats L0)
 
 Amendé le 2026-11-23 (résultats L7)
 
+Amendé le 2026-11-24 (v0.2.0 étape A : un canal privé par utilisateur, §9 ; remplace §1 « nom du canal », §2, le
+dossier sans parent du §3 et les dossiers de recherche sans parent du §7)
+
 - Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (constats RS-H1, RS-M3,
   RS-M4, RS-M5, RS-M6, RS-F1, RS-F7, RS-F9), puis par les résultats du lot L0 (`docs/phase3/l0-results.md`, L0.6 et
   L0.9) et la décision humaine du 2026-11-22 sur « Reprendre » (`docs/decisions.md`)
@@ -448,6 +451,90 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
   6. Compteurs « recherche servie partiellement » et « durée de matérialisation » (ADR-006).
 - Le délai de 6 s reste sous l'attente observée sur le Web (résultats en 2 à 3 s au troisième appel, ligne 8). La
   matérialisation de 20 éléments est bornée par les délais Odysee (15 s) et par le disjoncteur (ADR-001 §5).
+
+## 9. Canaux privés par utilisateur (v0.2.0, étape A)
+
+Sources : `docs/phase3/v02-spike-results.md` (S1 à S7, conteneur), jellyfin v12.4 (`83d0d0e`). Plan :
+`bright-munching-wall.md` (décisions de l'utilisateur : historique par utilisateur invisible des autres, couvrant toutes
+les vidéos regardées).
+
+**Modèle.**
+- Le plugin enregistre toujours **32** `IChannel` (`ItemIdentity.MaxSlots`), un par emplacement
+  (`PluginServiceRegistrator`). La capacité réglable `UserChannelSlots` (2 à 32, 12 par défaut) ne limite que les
+  **nouvelles** affectations, à chaud, sans redémarrage. Réduire la capacité ne retire jamais un emplacement affecté.
+  Raison de ne pas enregistrer seulement N canaux : un canal sans fournisseur est effacé avec tous ses éléments par
+  la tâche de l'hôte après l'analyse de la médiathèque (`ChannelPostScanTask.cs` L44-95).
+- `IsEnabledFor(userId)` n'est vrai que pour le propriétaire de l'emplacement (`ChannelManager.cs` L219-237). Il affecte
+  le premier emplacement libre à la première requête d'un utilisateur (S3). Pool plein : pas de canal Odysee pour cet
+  utilisateur, sans erreur ; l'état est affiché à l'administrateur (`/Odysee/Admin/Stats`, `PrivateChannels`).
+- `UserSlotStore` (`DataPath/odysee/slots.json`, 0600, écriture atomique) : propriétaire = empreinte
+  `HMAC(clé slots, "odysee:slot-owner:" + userId)`, jamais l'Id en clair ; génération d'affectation par emplacement.
+  Fichier illisible ou clé `slots` recréée : tous les emplacements passent en purge avec une génération neuve (jamais
+  de redistribution, qui donnerait à un utilisateur le canal d'un autre).
+- Libération : événement `IEventConsumer<UserDeletedEventArgs>` (publié par `UserManager.cs` L415, résolu dans le
+  conteneur par `EventManager.cs` L46-52) **et** balayage toutes les 5 min des utilisateurs existants. L'emplacement
+  passe en `Purging` ; la maintenance supprime TOUS les éléments du canal par `ILibraryManager.DeleteItem` (même
+  procédé que `ChannelPostScanTask.CleanChannel`), le registre de conservation et les recherches en mémoire, puis le
+  rend libre. La playlist de l'utilisateur supprimé est supprimée par l'hôte (`UserController.cs` L164).
+
+**Identité (remplace §1 pour les canaux privés).**
+
+| Élément | Valeur |
+|---|---|
+| Nom de fournisseur (`IChannel.Name`) | `odysee-` + 20 hex de `HMAC(clé slots, "odysee:channel-name:" + emplacement)`. Jamais « Odysee » (piège S1 : `GetChannelProvider` compare aussi les noms sans casse, `ChannelManager.cs` L1195-1208). Test : `PrivateChannelTests.ProviderNames_AreOpaque_Unique_StableAndNeverTheDisplayName` |
+| Nom affiché | « Odysee » : l'entité `Channel` est renommée par `ILibraryManager.UpdateItemAsync` et son champ `Name` verrouillé (`LockedFields`). `GetChannel` ne réécrit `Name` que s'il est vide (L502-505) |
+| Portée | `s<emplacement>g<génération>` (`ItemIdentity.SlotScope`) |
+| `ExternalId` d'une vidéo | `HMAC(cléIdentité, "odysee:slot-item:" + portée + ":" + claim_id)[0..32]` |
+| `ExternalId` de TOUS les dossiers (fixes compris) | `HMAC(cléIdentité, "odysee:slot-folder:" + portée + ":" + clé)[0..32]`, clés `subscriptions`, `creators`, `trending`, `recent`, `search`, `kept`. Plus aucun Id constant (`trending`) |
+
+Un nouvel occupant change de génération, donc de tous les Id : il n'hérite d'aucune ligne, même si la purge a échoué.
+
+**Racine du canal privé** : Abonnements, Chaînes (vides à l'étape A, remplis à l'étape B), Tendances, Récents,
+Recherche, Conservées. Toute vidéo a le canal privé pour `TopParentId` : elle apparaît dans « Reprendre » de son seul
+propriétaire, quelle que soit son origine (S4). Plus aucun dossier sans parent.
+- **Recherche** : un seul dossier « Recherche » ; il liste l'union des recherches vivantes de l'utilisateur (mémoire,
+  1 h), la plus récente d'abord. Le terme n'est jamais en base (aucun dossier par terme). Une recherche exige une
+  identité de session égale à l'utilisateur demandé (plus de recherche anonyme). `SearchPurgeService` relit le dossier
+  quand l'ensemble des recherches vivantes d'un emplacement change.
+- **Conservées** (§3 adapté) : un registre par emplacement (`retention-sNN.json`), alimenté par les seules données du
+  propriétaire ; une vidéo regardée qui sort de sa liste est recréée sous « Conservées » (même `ExternalId`, donc même
+  Id et UserData rattachées).
+- **Cache de 3 h** : `IHasCacheKey` = utilisateur + époque de l'emplacement. Le plugin incrémente l'époque avant chacun
+  de ses listages de fond (remplace le suffixe de génération du §3 bis).
+- **Historique** : playlist Jellyfin privée « Historique Odysee » par utilisateur (`IPlaylistManager`, S6) : toutes
+  les vidéos du canal privé commencées ou vues, la plus récente d'abord (200 au plus). Mise à jour 10 s après
+  `UserDataSaved`, reconstruite au démarrage puis toutes les 6 h. N'y sont ajoutés que des éléments du canal de
+  l'emplacement (S6 : l'hôte accepte l'élément d'un autre utilisateur).
+
+**Isolation : quatre couches (S2).**
+1. Id non calculables (ci-dessus).
+2. Garde du canal : un listage demandé par un autre utilisateur lève une exception (jamais de liste vide, qui
+   purgerait les éléments du propriétaire) ; `UserId` vide accepté (tâches de l'hôte).
+3. `BlockedChannels` : **non appliqué** (décision). Une liste non vide remplace le contrôle `EnableAllChannels` /
+   `EnabledChannels` (`Channel.cs` L28-42) : un utilisateur limité à certains canaux d'autres plugins y retrouverait
+   accès, et l'éditeur d'accès du tableau de bord ne le montre pas (S7). La couche 4 couvre les routes que
+   `BlockedChannels` couvrait, et davantage.
+4. Filtre MVC global `PrivateChannelAccessFilter` (ordre -1000, avant les filtres de lecture) : tout argument lié
+   portant l'Id d'un canal privé, d'un dossier ou d'un élément dont le principal n'est pas le propriétaire est remplacé
+   par un Id aléatoire, d'où exactement la réponse de l'hôte pour un Id inconnu ; les réponses `BaseItemDto`,
+   `QueryResult<BaseItemDto>` et `SearchHintResult` sont filtrées. Clé API et anonyme ne sont propriétaires de rien.
+   VÉRIFIÉ en conteneur (2026-11-24) : bob contre les Id d'alice, réponses identiques à un Id inconnu sur
+   `/Items/{id}`, `/Items?ids=`, `/Items?parentId=` (dossier et canal), `/Channels/{id}/Items` (racine et dossier),
+   `/UserItems/{id}/UserData`, `/Users/{id}/Items/{id}`, `/Items/{id}/PlaybackInfo`, `/Videos/{id}/stream`,
+   `/Items/{id}/Similar`, `/Items/{id}/Ancestors`.
+
+**Résidus.**
+- Contrôleur `Image` exempté (routes anonymes par conception) : qui connaît l'Id d'un élément obtient sa miniature,
+  comme en v0.1.0. L'Id n'est obtenable par aucune réponse filtrée.
+- Un administrateur garde le pouvoir de Jellyfin d'agir **au nom** d'un utilisateur par des moyens hors API (base,
+  fichiers) ; par l'API, son principal n'est propriétaire que de son propre canal.
+- Les routes dont l'argument d'Id porte un nom contenant `user`, `session`, `device`, `livestream`, `tuner` ou
+  `provider` ne sont pas inspectées.
+
+**Migration v0.1.0 → v0.2.0** (`PrivateChannelMaintenance`, une fois, `UserChannelMigrationVersion`) : suppression
+par l'API de l'hôte du canal partagé « Odysee » (`76d3c4b7…`), de ses éléments et de ses dossiers sans parent
+(`retention:`, `search:`), et du registre partagé `retention.json`. Les positions de lecture des anciennes vidéos sont
+perdues (`ExternalId` différent) ; pas de migration par utilisateur.
 
 ## Alternatives écartées
 
