@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Catalog;
 using MediaBrowser.Model.Dto;
@@ -34,7 +35,11 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
     /// <summary>Ordre du filtre (avant les filtres de lecture du plugin, d'ordre 0).</summary>
     public const int FilterOrder = -1000;
 
+    /// <summary>Profondeur maximale de parcours d'un corps de requête.</summary>
+    public const int MaxBodyDepth = 3;
+
     private static readonly string[] _ignoredArgumentFragments = ["user", "session", "device", "livestream", "tuner", "provider"];
+    private static readonly string[] _settingsBodySuffixes = ["Policy", "Configuration", "Options"];
 
     private readonly OdyseeItemLookup _lookup;
     private readonly ILogger<PrivateChannelAccessFilter> _logger;
@@ -123,6 +128,11 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
 
     /// <summary>
     /// Remplace par des Id aléatoires les Id liés qui désignent un canal privé étranger ou l'un de ses éléments.
+    /// Arguments simples (Guid, chaîne, listes) : nom ignoré s'il désigne un utilisateur, une session, un appareil… ;
+    /// corps de requête de l'hôte : parcourus sur <see cref="MaxBodyDepth"/> niveaux (collections de DTO comprises),
+    /// toute propriété <c>Guid</c>, liste de <c>Guid</c> ou <c>string[]</c> de Guid inspectée quel que soit son nom
+    /// (revue v0.2, F1 : <c>PlayRequestDto.PlayingQueue</c>, <c>PlaybackProgressInfo.NowPlayingQueue[].Id</c>…),
+    /// l'exclusion par nom ne s'appliquant qu'aux Guid feuilles.
     /// </summary>
     /// <param name="arguments">Arguments liés de l'action.</param>
     /// <param name="userId">Utilisateur du principal.</param>
@@ -133,29 +143,42 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         var replaced = 0;
         foreach (var key in arguments.Keys.ToList())
         {
-            if (IsIgnored(key))
+            var value = arguments[key];
+            if (value is null)
             {
                 continue;
             }
 
-            switch (arguments[key])
+            if (IsHostDto(value.GetType()))
             {
-                case Guid guid when _lookup.IsForeignId(guid, userId):
+                replaced += SanitizeObject(value, userId, 1);
+                continue;
+            }
+
+            var leafIgnored = IsIgnored(key);
+            switch (value)
+            {
+                case Guid guid when !leafIgnored && _lookup.IsForeignId(guid, userId):
                     arguments[key] = Guid.NewGuid();
                     replaced++;
                     break;
-                case IList<Guid> { IsReadOnly: false } guids:
-                    replaced += SanitizeList(guids, userId);
-                    break;
-                case Guid[] guids:
-                    replaced += SanitizeList(guids, userId);
-                    break;
-                case string text when Guid.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && _lookup.IsForeignId(parsed, userId):
+                case string text when !leafIgnored && IsForeignText(text, userId):
                     arguments[key] = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
                     replaced++;
                     break;
-                case { } body when IsHostDto(body.GetType()):
-                    replaced += SanitizeBody(body, userId);
+                case string:
+                    break;
+                case Guid[] guids when !leafIgnored:
+                    replaced += SanitizeList(guids, userId);
+                    break;
+                case IList<Guid> { IsReadOnly: false } guids when !leafIgnored:
+                    replaced += SanitizeList(guids, userId);
+                    break;
+                case string[] texts when !leafIgnored:
+                    replaced += SanitizeTexts(texts, userId);
+                    break;
+                case System.Collections.IEnumerable items:
+                    replaced += SanitizeElements(items, userId, 1);
                     break;
             }
         }
@@ -163,11 +186,15 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         return replaced;
     }
 
-    // Corps de requête de l'hôte (CreatePlaylistDto.Ids, PlaybackStartInfo.ItemId…) : propriétés publiques modifiables
-    // nommées *Id ou *Ids, un seul niveau.
+    // Corps de requête de l'hôte (CreatePlaylistDto.Ids, PlaybackStartInfo.ItemId…), hors réglages d'administration
+    // (UserPolicy.EnabledChannels…, qui ne révèlent rien et ne doivent jamais être altérés).
     private static bool IsHostDto(Type type)
         => type.IsClass && type != typeof(string) && type.Namespace is { } ns
-           && (ns.StartsWith("Jellyfin.", StringComparison.Ordinal) || ns.StartsWith("MediaBrowser.", StringComparison.Ordinal));
+           && (ns.StartsWith("Jellyfin.", StringComparison.Ordinal) || ns.StartsWith("MediaBrowser.", StringComparison.Ordinal))
+           && !_settingsBodySuffixes.Any(suffix => type.Name.EndsWith(suffix, StringComparison.Ordinal));
+
+    private bool IsForeignText(string text, Guid? userId)
+        => Guid.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && _lookup.IsForeignId(parsed, userId);
 
     private int SanitizeList(IList<Guid> guids, Guid? userId)
     {
@@ -184,24 +211,79 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         return replaced;
     }
 
-    private int SanitizeBody(object body, Guid? userId)
+    private int SanitizeTexts(string?[] texts, Guid? userId)
     {
         var replaced = 0;
-        foreach (var property in body.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        for (var i = 0; i < texts.Length; i++)
         {
-            if (!property.CanRead || !property.CanWrite || property.GetIndexParameters().Length > 0 || IsIgnored(property.Name)
-                || !(property.Name.EndsWith("Id", StringComparison.Ordinal) || property.Name.EndsWith("Ids", StringComparison.Ordinal)))
+            if (texts[i] is { } text && IsForeignText(text, userId))
+            {
+                texts[i] = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
+                replaced++;
+            }
+        }
+
+        return replaced;
+    }
+
+    private int SanitizeElements(System.Collections.IEnumerable items, Guid? userId, int depth)
+    {
+        if (depth > MaxBodyDepth)
+        {
+            return 0;
+        }
+
+        var replaced = 0;
+        foreach (var element in items)
+        {
+            if (element is not null && IsHostDto(element.GetType()))
+            {
+                replaced += SanitizeObject(element, userId, depth);
+            }
+        }
+
+        return replaced;
+    }
+
+    private int SanitizeObject(object body, Guid? userId, int depth)
+    {
+        if (depth > MaxBodyDepth)
+        {
+            return 0;
+        }
+
+        var replaced = 0;
+        foreach (var property in body.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+        {
+            if (!property.CanRead || property.GetIndexParameters().Length > 0)
             {
                 continue;
             }
 
+            var leafIgnored = IsIgnored(property.Name);
             switch (property.GetValue(body))
             {
-                case Guid guid when _lookup.IsForeignId(guid, userId):
+                case null:
+                    break;
+                case Guid guid when !leafIgnored && property.CanWrite && _lookup.IsForeignId(guid, userId):
                     property.SetValue(body, Guid.NewGuid());
                     replaced++;
                     break;
-                case IEnumerable<Guid> guids when property.PropertyType.IsAssignableFrom(typeof(Guid[])):
+                case Guid:
+                    break;
+                case string text when !leafIgnored && property.CanWrite && IsIdName(property.Name) && IsForeignText(text, userId):
+                    property.SetValue(body, Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
+                    replaced++;
+                    break;
+                case string:
+                    break;
+                case Guid[] guids when !leafIgnored:
+                    replaced += SanitizeList(guids, userId);
+                    break;
+                case IList<Guid> { IsReadOnly: false } guids when !leafIgnored:
+                    replaced += SanitizeList(guids, userId);
+                    break;
+                case IEnumerable<Guid> guids when !leafIgnored && property.CanWrite && property.PropertyType.IsAssignableFrom(typeof(Guid[])):
                     var copy = guids.ToArray();
                     var count = SanitizeList(copy, userId);
                     if (count > 0)
@@ -211,15 +293,23 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
                     }
 
                     break;
-                case string text when Guid.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && _lookup.IsForeignId(parsed, userId):
-                    property.SetValue(body, Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
-                    replaced++;
+                case string[] texts when !leafIgnored:
+                    replaced += SanitizeTexts(texts, userId);
+                    break;
+                case System.Collections.IEnumerable items:
+                    replaced += SanitizeElements(items, userId, depth + 1);
+                    break;
+                case { } nested when IsHostDto(nested.GetType()):
+                    replaced += SanitizeObject(nested, userId, depth + 1);
                     break;
             }
         }
 
         return replaced;
     }
+
+    private static bool IsIdName(string name)
+        => name.EndsWith("Id", StringComparison.Ordinal) || name.EndsWith("Ids", StringComparison.Ordinal);
 
     private static bool IsIgnored(string argument)
         => _ignoredArgumentFragments.Any(f => argument.Contains(f, StringComparison.OrdinalIgnoreCase));

@@ -91,6 +91,53 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
     }
 
     [Fact]
+    public void Bodies_AreWalkedWhateverTheirArgumentName_AndEveryGuidPropertyIsInspected()
+    {
+        // « openLiveStreamDto » contient « livestream » : seul un Guid feuille nommé ainsi serait ignoré, jamais le corps.
+        var live = new FakeBody { ItemId = VideoId };
+        // Forme de Jellyfin.Api…SyncPlayDtos.PlayRequestDto (assemblage de l'hôte, hors paquets NuGet).
+        var play = new PlayQueueBody { PlayingQueue = Array.AsReadOnly(new[] { VideoId, OtherVideoId }) };
+        var progress = new MediaBrowser.Model.Session.PlaybackProgressInfo
+        {
+            Item = new BaseItemDto { Id = VideoId },
+            NowPlayingQueue = new[] { new MediaBrowser.Model.Session.QueueItem { Id = VideoId } },
+        };
+        var texts = new NestedBody { Keys = new[] { VideoId.ToString("N"), "texte" } };
+        var arguments = new Dictionary<string, object?>
+        {
+            ["openLiveStreamDto"] = live,
+            ["playRequest"] = play,
+            ["playbackProgressInfo"] = progress,
+            ["body"] = texts,
+            ["itemIds"] = new[] { VideoId.ToString("D") },
+        };
+
+        Assert.Equal(6, _filter.Sanitize(arguments, PrivateFixture.Other));
+        Assert.NotEqual(VideoId, live.ItemId);
+        Assert.NotEqual(VideoId, play.PlayingQueue[0]);
+        Assert.Equal(OtherVideoId, play.PlayingQueue[1]);
+        Assert.NotEqual(VideoId, progress.Item.Id);
+        Assert.NotEqual(VideoId, progress.NowPlayingQueue[0].Id);
+        Assert.NotEqual(VideoId.ToString("N"), texts.Keys[0]);
+        Assert.Equal("texte", texts.Keys[1]);
+        Assert.NotEqual(VideoId.ToString("D"), ((string[])arguments["itemIds"]!)[0]);
+    }
+
+    [Fact]
+    public void Bodies_AreWalkedOnBoundedDepth_AndAdministrationSettingsAreNeverAltered()
+    {
+        var deep = new NestedBody { Child = new NestedBody { Child = new NestedBody { Child = new NestedBody { ItemId = VideoId } } } };
+        var shallow = new NestedBody { Child = new NestedBody { Child = new NestedBody { ItemId = VideoId } } };
+        var policy = new MediaBrowser.Model.Users.UserPolicy { EnabledChannels = new[] { _fixture.ChannelId } };
+        var arguments = new Dictionary<string, object?> { ["deep"] = deep, ["shallow"] = shallow, ["newPolicy"] = policy };
+
+        Assert.Equal(1, _filter.Sanitize(arguments, PrivateFixture.Other));
+        Assert.Equal(VideoId, deep.Child!.Child!.Child!.ItemId); // au-delà de 3 niveaux : jamais parcouru
+        Assert.NotEqual(VideoId, shallow.Child!.Child!.ItemId);
+        Assert.Equal(_fixture.ChannelId, policy.EnabledChannels[0]);
+    }
+
+    [Fact]
     public void OwnerAndUnrelatedItems_AreUntouched()
     {
         var arguments = new Dictionary<string, object?>
@@ -228,6 +275,22 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
             controller: null!);
         await _filter.OnResultExecutionAsync(context, () => Task.FromResult(new ResultExecutedContext(context, new List<IFilterMetadata>(), context.Result, null!)));
         return context;
+    }
+
+    /// <summary>File de lecture en lecture seule (forme de <c>PlayRequestDto.PlayingQueue</c>).</summary>
+    internal sealed class PlayQueueBody
+    {
+        public IReadOnlyList<Guid> PlayingQueue { get; set; } = Array.Empty<Guid>();
+    }
+
+    /// <summary>Corps imbriqué (espace de noms Jellyfin.*).</summary>
+    internal sealed class NestedBody
+    {
+        public Guid ItemId { get; set; }
+
+        public string[] Keys { get; set; } = Array.Empty<string>();
+
+        public NestedBody? Child { get; set; }
     }
 
     /// <summary>Corps de requête de l'hôte (espace de noms Jellyfin.*).</summary>
