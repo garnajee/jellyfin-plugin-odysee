@@ -221,9 +221,11 @@ internal sealed class TestSlots : IDisposable
     public TestSlots(int capacity = 12)
     {
         Directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "odysee-slots-" + Guid.NewGuid().ToString("N"));
-        Keys = new FakeKeyStore();
+        Keys = new FakeKeyStore { FileExists = false }; // première installation : la clé est créée…
         Capacity = capacity;
         Store = Open();
+        _ = Store.IsAvailable;
+        Keys.FileExists = true; // … et existe ensuite (redémarrages)
         Library = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, LibraryProxy>();
         ChannelDirectory = new Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory(Store, Library);
     }

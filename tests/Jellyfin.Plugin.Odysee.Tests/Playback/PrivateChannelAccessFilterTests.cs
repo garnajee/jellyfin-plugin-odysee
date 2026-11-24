@@ -75,6 +75,22 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
     }
 
     [Fact]
+    public void RequestBodiesAndLists_AreSanitizedToo()
+    {
+        var body = new FakeBody { ItemId = VideoId, Ids = new List<Guid> { VideoId, OtherVideoId }, UserId = VideoId, Name = VideoId.ToString("N") };
+        var list = new List<Guid> { VideoId };
+        var arguments = new Dictionary<string, object?> { ["request"] = body, ["ids"] = list };
+
+        Assert.Equal(3, _filter.Sanitize(arguments, PrivateFixture.Other));
+        Assert.NotEqual(VideoId, body.ItemId);
+        Assert.NotEqual(VideoId, body.Ids[0]);
+        Assert.Equal(OtherVideoId, body.Ids[1]);
+        Assert.Equal(VideoId, body.UserId); // jamais un Id d'élément
+        Assert.Equal(VideoId.ToString("N"), body.Name); // ni *Id ni *Ids
+        Assert.NotEqual(VideoId, list[0]);
+    }
+
+    [Fact]
     public void OwnerAndUnrelatedItems_AreUntouched()
     {
         var arguments = new Dictionary<string, object?>
@@ -182,5 +198,17 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
             controller: null!);
         await _filter.OnResultExecutionAsync(context, () => Task.FromResult(new ResultExecutedContext(context, new List<IFilterMetadata>(), context.Result, null!)));
         return context;
+    }
+
+    /// <summary>Corps de requête de l'hôte (espace de noms Jellyfin.*).</summary>
+    internal sealed class FakeBody
+    {
+        public Guid ItemId { get; set; }
+
+        public IReadOnlyList<Guid> Ids { get; set; } = Array.Empty<Guid>();
+
+        public Guid UserId { get; set; }
+
+        public string? Name { get; set; }
     }
 }

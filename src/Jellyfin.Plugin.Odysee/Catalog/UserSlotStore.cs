@@ -69,6 +69,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     private Entry[]? _slots;
     private byte[]? _key;
     private string[]? _names;
+    private List<string>? _storedNames;
     private bool _keyChecked;
 
     /// <summary>
@@ -130,6 +131,22 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             if (_names is null && EnsureKey() is { } key)
             {
                 _names = Enumerable.Range(0, ItemIdentity.MaxSlots).Select(s => ItemIdentity.ComputeProviderName(key, s)).ToArray();
+                Slots();
+                if (_storedNames is null || !_storedNames.SequenceEqual(_names, StringComparer.Ordinal))
+                {
+                    Save();
+                }
+            }
+
+            if (_names is null)
+            {
+                // Clé illisible : noms enregistrés (jamais de nom de repli tant qu'ils existent : un canal sans
+                // fournisseur est effacé par la tâche de l'hôte après l'analyse de la médiathèque).
+                Slots();
+                if (_storedNames is { Count: ItemIdentity.MaxSlots } stored)
+                {
+                    return stored[slot];
+                }
             }
 
             return _names?[slot] ?? "odysee-unavailable-" + slot.ToString("D2", CultureInfo.InvariantCulture);
@@ -450,6 +467,21 @@ public sealed class UserSlotStore : IPrivateChannelStatus
                     _logger.LogWarning("Clé des canaux Odysee privés recréée : tous les emplacements sont réinitialisés");
                     ResetAllLocked();
                 }
+                else if (existed && !File.Exists(_path))
+                {
+                    // Magasin disparu (suppression, restauration partielle) alors que la clé existe : les générations
+                    // repartiraient de 1, donc les mêmes Id que le premier occupant, dont les lignes peuvent être en base.
+                    _logger.LogWarning("Magasin des canaux Odysee privés absent : tous les emplacements sont réinitialisés");
+                    Slots();
+                    ResetAllLocked();
+                }
+                else if (!existed)
+                {
+                    // Première clé : magasin vide écrit tout de suite, pour qu'un redémarrage avant toute affectation
+                    // ne soit pas pris pour un magasin disparu.
+                    Slots();
+                    Save();
+                }
 
                 _keyChecked = true;
             }
@@ -480,6 +512,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             }
 
             var state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(_path)) ?? throw new JsonException("vide");
+            _storedNames = state.Names;
             foreach (var stored in state.Slots ?? new List<StoredSlot>())
             {
                 if (stored.Slot is < 0 or >= ItemIdentity.MaxSlots || stored.Generation < 0)
@@ -539,6 +572,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     {
         var state = new State
         {
+            Names = _names?.ToList() ?? _storedNames,
             Slots = (_slots ?? Array.Empty<Entry>())
                 .Select((e, i) => new StoredSlot { Slot = i, State = e.State, Generation = e.Generation, Owner = e.Owner, Playlist = e.Playlist })
                 .Where(s => s.Generation > 0 || s.State != SlotState.Free)
@@ -569,6 +603,8 @@ public sealed class UserSlotStore : IPrivateChannelStatus
 
     private sealed class State
     {
+        public List<string>? Names { get; set; }
+
         public List<StoredSlot>? Slots { get; set; }
     }
 

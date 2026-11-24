@@ -134,19 +134,75 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
                     arguments[key] = Guid.NewGuid();
                     replaced++;
                     break;
+                case IList<Guid> { IsReadOnly: false } guids:
+                    replaced += SanitizeList(guids, userId);
+                    break;
                 case Guid[] guids:
-                    for (var i = 0; i < guids.Length; i++)
+                    replaced += SanitizeList(guids, userId);
+                    break;
+                case string text when Guid.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && _lookup.IsForeignId(parsed, userId):
+                    arguments[key] = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
+                    replaced++;
+                    break;
+                case { } body when IsHostDto(body.GetType()):
+                    replaced += SanitizeBody(body, userId);
+                    break;
+            }
+        }
+
+        return replaced;
+    }
+
+    // Corps de requête de l'hôte (CreatePlaylistDto.Ids, PlaybackStartInfo.ItemId…) : propriétés publiques modifiables
+    // nommées *Id ou *Ids, un seul niveau.
+    private static bool IsHostDto(Type type)
+        => type.IsClass && type != typeof(string) && type.Namespace is { } ns
+           && (ns.StartsWith("Jellyfin.", StringComparison.Ordinal) || ns.StartsWith("MediaBrowser.", StringComparison.Ordinal));
+
+    private int SanitizeList(IList<Guid> guids, Guid? userId)
+    {
+        var replaced = 0;
+        for (var i = 0; i < guids.Count; i++)
+        {
+            if (_lookup.IsForeignId(guids[i], userId))
+            {
+                guids[i] = Guid.NewGuid();
+                replaced++;
+            }
+        }
+
+        return replaced;
+    }
+
+    private int SanitizeBody(object body, Guid? userId)
+    {
+        var replaced = 0;
+        foreach (var property in body.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+        {
+            if (!property.CanRead || !property.CanWrite || property.GetIndexParameters().Length > 0 || IsIgnored(property.Name)
+                || !(property.Name.EndsWith("Id", StringComparison.Ordinal) || property.Name.EndsWith("Ids", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            switch (property.GetValue(body))
+            {
+                case Guid guid when _lookup.IsForeignId(guid, userId):
+                    property.SetValue(body, Guid.NewGuid());
+                    replaced++;
+                    break;
+                case IEnumerable<Guid> guids when property.PropertyType.IsAssignableFrom(typeof(Guid[])):
+                    var copy = guids.ToArray();
+                    var count = SanitizeList(copy, userId);
+                    if (count > 0)
                     {
-                        if (_lookup.IsForeignId(guids[i], userId))
-                        {
-                            guids[i] = Guid.NewGuid();
-                            replaced++;
-                        }
+                        property.SetValue(body, copy);
+                        replaced += count;
                     }
 
                     break;
                 case string text when Guid.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && _lookup.IsForeignId(parsed, userId):
-                    arguments[key] = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
+                    property.SetValue(body, Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture));
                     replaced++;
                     break;
             }

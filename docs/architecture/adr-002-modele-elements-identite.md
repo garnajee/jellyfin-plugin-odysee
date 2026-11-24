@@ -469,8 +469,11 @@ les vidéos regardées).
   utilisateur, sans erreur ; l'état est affiché à l'administrateur (`/Odysee/Admin/Stats`, `PrivateChannels`).
 - `UserSlotStore` (`DataPath/odysee/slots.json`, 0600, écriture atomique) : propriétaire = empreinte
   `HMAC(clé slots, "odysee:slot-owner:" + userId)`, jamais l'Id en clair ; génération d'affectation par emplacement.
-  Fichier illisible ou clé `slots` recréée : tous les emplacements passent en purge avec une génération neuve (jamais
-  de redistribution, qui donnerait à un utilisateur le canal d'un autre).
+  Fichier illisible, fichier absent alors que la clé `slots` existe, ou clé `slots` recréée : tous les emplacements
+  passent en purge avec une génération neuve (jamais de redistribution, qui donnerait à un utilisateur le canal d'un
+  autre, ni de génération qui repartirait de 1). Les noms de fournisseur sont aussi enregistrés dans `slots.json` :
+  une clé `slots` illisible désactive les canaux sans changer leurs noms (sinon la tâche de l'hôte effacerait les
+  canaux devenus sans fournisseur).
 - Libération : événement `IEventConsumer<UserDeletedEventArgs>` (publié par `UserManager.cs` L415, résolu dans le
   conteneur par `EventManager.cs` L46-52) **et** balayage toutes les 5 min des utilisateurs existants. L'emplacement
   passe en `Purging` ; la maintenance supprime TOUS les éléments du canal par `ILibraryManager.DeleteItem` (même
@@ -528,8 +531,16 @@ propriétaire, quelle que soit son origine (S4). Plus aucun dossier sans parent.
   comme en v0.1.0. L'Id n'est obtenable par aucune réponse filtrée.
 - Un administrateur garde le pouvoir de Jellyfin d'agir **au nom** d'un utilisateur par des moyens hors API (base,
   fichiers) ; par l'API, son principal n'est propriétaire que de son propre canal.
-- Les routes dont l'argument d'Id porte un nom contenant `user`, `session`, `device`, `livestream`, `tuner` ou
-  `provider` ne sont pas inspectées.
+- Les arguments dont le nom contient `user`, `session`, `device`, `livestream`, `tuner` ou `provider` ne sont pas
+  inspectés. Sont inspectés : `Guid`, tableaux et listes modifiables de `Guid`, chaînes Guid, et un niveau de
+  propriétés `*Id`/`*Ids` des corps de requête de l'hôte (`CreatePlaylistDto.Ids`, `PlaybackStartInfo.ItemId`…).
+- Notifications WebSocket : `LibraryChangedNotifier.FilterItem` ne transmet que les éléments `SourceType.Library`
+  (`LibraryChangedNotifier.cs` L355-367) : aucun élément de canal n'est notifié aux autres utilisateurs (VÉRIFIÉ par
+  lecture).
+- **NON VÉRIFIÉ** : un administrateur voit probablement dans le tableau de bord (sessions actives, journal
+  d'activité « lecture démarrée ») le titre de la vidéo qu'un autre utilisateur regarde. Le filtre ne couvre pas ces
+  données de l'hôte.
+- Un `slots.json` restauré depuis une sauvegarde plus ancienne (génération qui recule) n'est pas détecté.
 
 **Migration v0.1.0 → v0.2.0** (`PrivateChannelMaintenance`, une fois, `UserChannelMigrationVersion`) : suppression
 par l'API de l'hôte du canal partagé « Odysee » (`76d3c4b7…`), de ses éléments et de ses dossiers sans parent

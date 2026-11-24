@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Controller.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -112,6 +113,42 @@ public sealed class PrivateChannelTests : IDisposable
     }
 
     [Fact]
+    public void MissingStore_WithAnExistingKey_ResetsEverySlot_SoTheNextOwnerNeverReusesTheFirstGeneration()
+    {
+        Assert.Equal(0, _slots.Store.GetOrAssign(Alice));
+        var aliceScope = _slots.Store.Scope(0);
+        File.Delete(Path.Combine(_slots.Directory, "slots.json"));
+
+        var reopened = _slots.Open();
+        Assert.Null(reopened.GetOrAssign(Bob)); // tout est en purge avant réaffectation
+        reopened.CompletePurge(0);
+        Assert.Equal(0, reopened.GetOrAssign(Bob));
+        Assert.NotEqual(1, reopened.Generation(0));
+        Assert.NotEqual(aliceScope, reopened.Scope(0));
+    }
+
+    [Fact]
+    public void FreshInstall_WritesAnEmptyStore_SoARestartBeforeAnyAssignmentIsNotAMissingStore()
+    {
+        // TestSlots simule une première installation (clé créée à l'ouverture).
+        Assert.True(File.Exists(Path.Combine(_slots.Directory, "slots.json")));
+        var reopened = _slots.Open();
+        Assert.Equal(0, reopened.GetOrAssign(Alice));
+        Assert.Equal(1, reopened.Generation(0));
+    }
+
+    [Fact]
+    public void CorruptSlotKey_KeepsTheStoredProviderNames_SoTheHostNeverWipesTheChannels()
+    {
+        var name = _slots.Store.ProviderName(3);
+        _slots.Keys.NextStatus = KeyLoadStatus.Corrupt;
+        var reopened = _slots.Open();
+        Assert.False(reopened.IsAvailable);
+        Assert.Equal(name, reopened.ProviderName(3));
+        Assert.Null(reopened.GetOrAssign(Alice)); // canaux désactivés, aucune affectation
+    }
+
+    [Fact]
     public void Capacity_IsBoundedBetween2And32()
     {
         _slots.Capacity = 1;
@@ -155,7 +192,7 @@ public sealed class PrivateChannelTests : IDisposable
     }
 
     [Fact]
-    public void Registrator_RegistersOneChannelPerSlot_AndNoneIsNamedLikeTheDisplayName()
+    public void Registrator_RegistersOneChannelPerSlot()
     {
         var services = new ServiceCollection();
         new PluginServiceRegistrator().RegisterServices(services, null!);
