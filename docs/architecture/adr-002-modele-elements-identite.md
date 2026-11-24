@@ -547,6 +547,92 @@ par l'API de l'hôte du canal partagé « Odysee » (`76d3c4b7…`), de ses él�
 (`retention:`, `search:`), et du registre partagé `retention.json`. Les positions de lecture des anciennes vidéos sont
 perdues (`ExternalId` différent) ; pas de migration par utilisateur.
 
+## 10. Chaînes, Abonnements, recherche `ody:` (v0.2.0, étape B)
+
+Sources : spike S5 (`docs/phase3/v02-spike-results.md`), jellyfin v12.4 (`83d0d0e`), api-inventory §2.1 (lighthouse
+`claimType=channel`, testé le 2026-11-24) et §2.2. Plan : `bright-munching-wall.md` §3-4.
+
+**Modèle.**
+- **Chaîne** = dossier ordinaire du canal privé (`ChannelItemType.Folder`, `ChannelFolderType.Container` → entité
+  `Folder`). `MusicArtist` interdit (S5 : appel MusicBrainz, fuite par `/Search/Hints`) ; `Series` écarté (rendu de
+  série, fournisseurs TMDB/TVDB non vérifiés).
+- `ExternalId` = `HMAC(cléIdentité, "odysee:slot-folder:" + portée + ":channel:" + claim_id)[0..32]`
+  (`ItemIdentity.CreatorFolderKey`) ; sous-dossier « Chaînes trouvées » : clé `search-channels`. Mêmes règles que §9 :
+  non calculable, change avec la génération de l'emplacement.
+- Nom = titre de la chaîne nettoyé (`TextSanitizer.SanitizeLine` : ni balise ni URL), à défaut `@nom`, à défaut
+  « Chaîne Odysee ». `ProviderIds["OdyseeChannel"]` = claim_id de la chaîne : clé DISTINCTE de celle des vidéos
+  (`Odysee`), qu'aucun composant de lecture, de conservation ou d'historique ne lit. `ImageUrl` jamais renseignée :
+  miniature servie par `OdyseeImageProvider` (redimensionneur d'Odysee, récupérateur anti-SSRF) après vérification de
+  l'Id externe de dossier de chaîne (`IItemIdentityVerifier.IsAuthenticChannelFolder`).
+- Contenu d'une chaîne : `claim_search` `channel_ids=[id]`, `order_by release_time`, `fee_amount "<=0"`, garde sur
+  chaque claim (`FolderCatalog.GetChannelVideosAsync`), cache mémoire borné de 5 min, jamais d'appel de flux ni RSS.
+- Garde d'une chaîne (`ClaimAccessGuard.IsListableChannel`) : claim_id valide, `value_type "channel"`, nom `@…` valide,
+  tags lisibles, ni mature, ni `c:unlisted`, ni `c:private`.
+
+**Dossier « Chaînes ».** Registre par emplacement `DataPath/odysee/channels-sNN.json` (0600, écriture atomique, 500 au
+plus, éviction de la plus anciennement rencontrée parmi les NON favorites ; fichier illisible mis de côté). Il est
+alimenté par les chaînes signataires des vidéos listées dans le canal de l'emplacement (`signing_channel`) et par les
+chaînes trouvées par `ody:`. Lister « Chaînes » ne fait AUCUN appel Odysee. Le registre est supprimé avec l'emplacement
+(`PrivateChannelMaintenance`) : le prochain occupant n'hérite ni des chaînes ni des favoris.
+
+**Favori et « Abonnements ».**
+- Le favori est le cœur Jellyfin (`IsFavorite`, par utilisateur) sur le dossier de la chaîne ; aucun système de favoris
+  parallèle. Le registre garde seulement un REFLET du cœur (protection contre l'éviction et mémoire quand le dossier
+  n'est pas en base, par exemple supprimé par `deadIds` puis recréé : l'hôte rattache alors les UserData par
+  `ExternalId`, `BaseItem.GetUserDataKeys` et `ItemPersistenceService` v12.4).
+- Lecture : `IUserDataManager.GetUserData(propriétaire, dossier)` pour chaque chaîne connue (`ChannelFavoritesHost`) ;
+  dossier absent : dernière valeur connue. Suivi : `UserDataSaved` sur un dossier de chaîne authentique du propriétaire
+  → reflet mis à jour et époque de cache de l'emplacement relevée (sinon le cache de listage de 3 h de l'hôte figerait
+  « Abonnements »).
+- Contenu : `claim_search` `channel_ids` par lots de 20, `order_by release_time`, gratuits, garde, fusion par date
+  décroissante, 50 vidéos au plus, 100 chaînes favorites au plus (5 requêtes), cache 5 min (clé : empreinte des chaînes
+  triées). Une chaîne dé-favorisée sort de la liste au listage suivant ; ses vidéos regardées passent dans « Conservées »
+  (§3, §9). Listage de l'hôte sans utilisateur : propriétaire de l'emplacement, sinon exception (jamais de liste vide).
+
+**Recherche `ody:`.**
+- `OdyseeSearchProvider.CanSearch` est faux sauf si le terme commence par le préfixe (`ody:` par défaut, réglable :
+  2 à 8 caractères parmi lettres ASCII, chiffres et `:` ; insensible à la casse, espaces tolérés). Sans préfixe :
+  aucun appel Odysee, aucune entrée, aucun quota consommé (vérifié de nouveau dans `SearchAsync`). Le terme utile est
+  ce qui suit le préfixe (3 caractères au moins) ; empreintes, cache et quotas portent sur lui. Réglage
+  `OdyseeSearchEnabled` faux : aucune recherche Odysee du tout (jamais de retour à la recherche sans préfixe).
+- Avec préfixe : vidéos (lighthouse `claimType=file`, inchangé) et, en parallèle, chaînes (lighthouse
+  `claimType=channel`, 10 au plus, hydratées par `claim_search claim_ids` et gardées). Un échec de la recherche de
+  chaînes n'affecte pas les vidéos. Le fournisseur ne rend que des vidéos ; les chaînes trouvées entrent au registre et
+  dans le sous-dossier « Chaînes trouvées » (toujours présent en tête de « Recherche », mémoire seulement, 1 h), où l'on
+  peut poser le cœur. La recherche Web ne remonte pas les dossiers (S5) : limite documentée.
+- Inchangé : terme jamais stocké ni journalisé, quotas, annulation, identité de session obligatoire.
+- Compteurs : `SearchPrefixMiss` (requêtes sans préfixe ignorées ; le client Web en lance ~7 par saisie),
+  `SearchChannelsFound`.
+
+**Isolation.** Les nouveaux Id sont des éléments du canal de l'emplacement (`ChannelId`) : `PrivateChannelAccessFilter`
+les couvre comme les autres (tests `CreatorFolderIsolationTests`).
+
+**Vérifié en conteneur (2026-11-24, ZIP de dev 0.2.0.0, alice et bob, conteneur restauré ensuite à l'identique :
+`Loaded plugin: Odysee 0.1.0.0`, canal `76d3c4b7…`, dossier du plugin identique).**
+- Sans préfixe (`/Items?searchTerm=linux`, `searchTerm=bitcoin news`, `/Search/Hints`) : `Search` 0 appel,
+  `Catalog` 0 appel, `SearchPrefixMiss` 3.
+- `ody: linux` : 20 vidéos (description avec « Chaîne : … »), 10 chaînes (`SearchChannelsFound` 10), 2 appels
+  lighthouse et 2 `claim_search`. « Recherche » contient « Chaînes trouvées » (10 dossiers) ; « Chaînes » 20 dossiers,
+  sans appel Odysee.
+- alice pose le cœur sur la chaîne « Linux » : « Abonnements » d'alice = 4 vidéos ; « Abonnements » de bob vide,
+  favoris de bob 0. Cœur retiré : « Abonnements » d'alice vide au listage suivant.
+- bob contre les Id d'alice (dossier de chaîne, « Chaînes trouvées », « Abonnements ») : réponses identiques à un Id
+  inconnu (statut, corps au `traceId` près) sur `/Items/{id}`, `/Items?ids=`, `/Items?parentId=`,
+  `/Channels/{canal d'alice}/Items?folderId=`, `/UserItems/{id}/UserData`, `/Users/{bob}/Items/{id}`,
+  `POST /UserFavoriteItems/{id}` (404). Exception connue (§9, résidu) : `/Items/{id}/Images/Primary` (contrôleur
+  `Image` exempté) rend la miniature du dossier de chaîne à qui connaît son Id.
+- Lecture : `PlaybackInfo` (DirectStream, pas de transcodage), `Range: bytes=0-1` → 206, 2 octets ; reprise à 25 %
+  visible dans « Reprendre » d'alice seulement. Total de la session : 2 appels lighthouse, 5 `claim_search`, 1
+  résolution RSS.
+
+**Résidus.**
+- Nouvelles vidéos d'une chaîne favorite : visibles au plus tard à l'expiration du cache de listage de 3 h de l'hôte
+  (le cœur, lui, relit tout de suite).
+- Première création de nombreux dossiers de chaînes : une miniature par dossier, `claim_search` par chaîne si l'URL
+  n'est plus en mémoire (5 min) ; borné par le débit Odysee du plugin.
+- `/Items/{id}/Images/Primary` : voir ci-dessus (même résidu que §9).
+- Android / Android TV : rendu des dossiers de chaînes et du cœur NON VÉRIFIÉ.
+
 ## Alternatives écartées
 
 | Alternative | Raison du rejet |

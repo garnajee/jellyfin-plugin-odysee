@@ -25,7 +25,8 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 ## Features
 
 - **Odysee channel** in Jellyfin with Trending and Recent videos: title, description, channel, duration, date and thumbnail.
-- **Global search**: Odysee results appear in Jellyfin's normal search (verified on Jellyfin Web).
+- **Odysee search from the Jellyfin search bar**, only when the term starts with `ody:` (for example `ody: linux`): videos appear in the normal results, channels in **Odysee → Recherche → Chaînes trouvées**. Other terms never contact Odysee.
+- **Channels and subscriptions** (v0.2.0): every Odysee channel you meet (in a list or a search) gets a folder in **Odysee → Chaînes**. Tap Jellyfin's heart on a channel folder and its latest free videos appear in your own **Odysee → Abonnements**. Hearts are per Jellyfin user; there is no Odysee account involved.
 - **Original-quality playback** of the source MP4, with seeking.
 - **Jellyfin owns progress**: resume position and watched state are kept per Jellyfin user. Videos opened from search, or that have left Trending, keep their position but do not appear in "Continue Watching".
 - **Never transcodes**: if a client can't play the original file, playback fails with a clear error instead of falling back to ffmpeg.
@@ -73,7 +74,8 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 ## Usage
 
 - Open the **Odysee** channel to browse Trending and Recent videos.
-- Use Jellyfin's normal **search** to find Odysee videos by title, channel or keyword. The first search for a new term may take a few seconds.
+- To search Odysee, type `ody:` then your terms in Jellyfin's normal **search** (`ody: linux`, `ODY:linux`). The first search for a new term may take a few seconds. Without the prefix, Jellyfin only searches what is already in your library. The prefix can be changed or the Odysee search turned off in the plugin settings.
+- To follow a channel: open **Odysee → Chaînes** (or **Recherche → Chaînes trouvées** after an `ody:` search), then tap the heart on the channel folder. **Odysee → Abonnements** lists the latest free videos of your hearted channels (50 at most). Remove the heart to drop a channel.
 - For guaranteed no-transcoding, an administrator can disable *Allow video playback that requires transcoding* and *Allow video playback that requires conversion without re-encoding* for each user. These options also apply to that user's local libraries.
 
 ## Limitations
@@ -83,7 +85,9 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 | Limitation | Why |
 |---|---|
 | No per-user Odysee login yet | Waiting for an OAuth client ID from Odysee. Anonymous mode only. |
-| No likes, comments or subscriptions from Jellyfin | No Jellyfin client has a button a plugin could hook into. |
+| No likes or comments from Jellyfin | No Jellyfin client has a button a plugin could hook into. Subscriptions use Jellyfin's own heart on a channel folder and stay on your server (nothing is sent to Odysee). |
+| Channels are not shown by the Web search | Jellyfin Web only asks for movies, series, episodes and similar types; a channel is a plain folder. Channels found by `ody:` are listed in **Odysee → Recherche → Chaînes trouvées** (for one hour), and kept in **Odysee → Chaînes**. |
+| Subscriptions refresh | Jellyfin caches a channel listing for up to 3 hours. Changing a heart refreshes **Abonnements** at once; new uploads of hearted channels may take up to 3 hours to show. |
 | Paid and members-only videos can't be played | Shown as unavailable. The plugin never buys content on your behalf. |
 | No quality selection | Only the original MP4 plays directly. Odysee's HLS variants would require ffmpeg. |
 | Video goes through your Jellyfin server | Odysee's stream URLs expire after about 10 minutes, and browsers would fail to seek after that. Jellyfin relays the bytes without transcoding, so expect upload bandwidth usage on your server. |

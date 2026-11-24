@@ -91,8 +91,20 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
   libération + purge à la suppression d'un utilisateur ; migration v0.1.0 (canal partagé supprimé, positions perdues).
   Détails et résidus : ADR-002 §9.
 - Non fait (décision) : `BlockedChannels` (désactiverait les restrictions de canaux d'autres plugins).
-- Étape B : abonnements (cœur sur un dossier « Chaîne »), dossier « Chaînes », recherche à préfixe `ody: `.
 - À vérifier par l'utilisateur : clients Android / Android TV (nom affiché, playlist, « Reprendre »).
+
+## v0.2.0 — étape B : chaînes, Abonnements, recherche `ody:` (2026-11-24, branche `feat/v0.2-private-channels`)
+
+- Fait : dossier de chaîne (`Container`, Id HMAC par portée, `ProviderIds[OdyseeChannel]`, dernières vidéos gratuites
+  par `claim_search channel_ids`) ; registre « Chaînes » par emplacement (`channels-sNN.json`, 0600, 500 au plus,
+  favorites jamais évincées, purgé avec l'emplacement) ; « Abonnements » = cœur Jellyfin du propriétaire
+  (`IUserDataManager`), lots de 20 chaînes, 50 vidéos, cache 5 min, époque de cache relevée à chaque cœur ;
+  recherche globale limitée aux termes préfixés `ody:` (réglable, désactivable), vidéos + chaînes (lighthouse
+  `claimType=channel`), sous-dossier « Chaînes trouvées » ; miniature de chaîne par `OdyseeImageProvider` ; nom de la
+  chaîne dans la description des vidéos ; compteurs `SearchPrefixMiss`, `SearchChannelsFound`. Détails : ADR-002 §10.
+- Vérifié en conteneur (ZIP 0.2.0.0, alice et bob, conteneur restauré ensuite) : voir ADR-002 §10.
+- Résidus : rafraîchissement des nouvelles vidéos des chaînes favorites borné par le cache de 3 h de l'hôte ; chaînes
+  absentes de la recherche Web (dossiers) ; clients Android / Android TV non vérifiés.
 
 ## Note sur les agents
 
