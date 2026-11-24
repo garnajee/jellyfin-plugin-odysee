@@ -106,7 +106,7 @@ public sealed class OdyseeItemLookup
             return false;
         }
 
-        var slot = _directory.SlotOfChannel(id) ?? _directory.SlotOfItem(_libraryManager.GetItemById(id));
+        var slot = _directory.SlotOfChannel(id) ?? _directory.Slots.SlotOfPlaylist(id) ?? _directory.SlotOfItem(_libraryManager.GetItemById(id));
         return _directory.IsForeign(slot, userId);
     }
 
@@ -118,5 +118,5 @@ public sealed class OdyseeItemLookup
     /// <param name="userId">Utilisateur du principal.</param>
     /// <returns>Vrai si interdit.</returns>
     public bool IsForeignDto(Guid id, Guid? channelId, Guid? userId)
-        => _directory.IsForeign((channelId is { } c ? _directory.SlotOfChannel(c) : null) ?? _directory.SlotOfChannel(id), userId);
+        => _directory.IsForeign((channelId is { } c ? _directory.SlotOfChannel(c) : null) ?? _directory.SlotOfChannel(id) ?? _directory.Slots.SlotOfPlaylist(id), userId);
 }

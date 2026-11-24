@@ -274,6 +274,25 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
+    /// Emplacement dont la playlist d'historique a cet Id.
+    /// </summary>
+    /// <param name="playlistId">Id d'un élément.</param>
+    /// <returns>L'emplacement, ou null.</returns>
+    public int? SlotOfPlaylist(Guid playlistId)
+    {
+        if (playlistId == Guid.Empty)
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            var index = Array.FindIndex(Slots(), e => e.Playlist == playlistId);
+            return index < 0 ? null : index;
+        }
+    }
+
+    /// <summary>
     /// Mémorise la playlist d'historique d'un emplacement affecté.
     /// </summary>
     /// <param name="slot">Emplacement.</param>

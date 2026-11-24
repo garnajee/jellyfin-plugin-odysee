@@ -93,6 +93,21 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
     }
 
     [Fact]
+    public async Task HistoryPlaylist_IsPrivateToItsOwner_EvenForApiKeys()
+    {
+        var playlist = Guid.NewGuid();
+        _fixture.Slots.Store.SetPlaylist(0, playlist);
+
+        var arguments = new Dictionary<string, object?> { ["playlistId"] = playlist };
+        Assert.Equal(1, _filter.Sanitize(arguments, null));
+        Assert.Equal(0, _filter.Sanitize(new Dictionary<string, object?> { ["playlistId"] = playlist }, PrivateFixture.Owner));
+
+        var query = new QueryResult<BaseItemDto>(0, 1, new[] { new BaseItemDto { Id = playlist } });
+        await RunResult(query, null);
+        Assert.Empty(query.Items);
+    }
+
+    [Fact]
     public async Task Action_ForAnotherUser_RunsTheHostActionWithAnUnknownId()
     {
         var context = ActionContext("Items", PrivateFixture.Other, new Dictionary<string, object?> { ["itemId"] = VideoId });

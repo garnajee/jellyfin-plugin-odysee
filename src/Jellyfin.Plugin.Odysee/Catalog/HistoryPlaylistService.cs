@@ -44,6 +44,7 @@ public sealed class HistoryPlaylistService : BackgroundService
     private readonly IHistoryHost _host;
     private readonly PrivateChannelDirectory _directory;
     private readonly IUserDataManager _userDataManager;
+    private readonly ILibraryManager? _libraryManager;
     private readonly ILogger<HistoryPlaylistService> _logger;
     private readonly TimeProvider _time;
     private readonly IOdyseeSettings? _settings;
@@ -60,8 +61,11 @@ public sealed class HistoryPlaylistService : BackgroundService
     /// <param name="logger">Journal.</param>
     /// <param name="time">Horloge.</param>
     /// <param name="settings">Réglages.</param>
-    public HistoryPlaylistService(IHistoryHost host, PrivateChannelDirectory directory, IUserDataManager userDataManager, ILogger<HistoryPlaylistService> logger, TimeProvider time, IOdyseeSettings? settings = null)
+    /// <param name="libraryManager">Bibliothèque : une vidéo recréée (Conservées) ou rafraîchie (UserData rattachées)
+    /// redéclenche la mise à jour, car la suppression d'un élément le retire des playlists.</param>
+    public HistoryPlaylistService(IHistoryHost host, PrivateChannelDirectory directory, IUserDataManager userDataManager, ILogger<HistoryPlaylistService> logger, TimeProvider time, IOdyseeSettings? settings = null, ILibraryManager? libraryManager = null)
     {
+        _libraryManager = libraryManager;
         _host = host;
         _directory = directory;
         _userDataManager = userDataManager;
@@ -77,6 +81,12 @@ public sealed class HistoryPlaylistService : BackgroundService
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved += OnUserDataSaved;
+        if (_libraryManager is not null)
+        {
+            _libraryManager.ItemAdded += OnItemChanged;
+            _libraryManager.ItemUpdated += OnItemChanged;
+        }
+
         return base.StartAsync(cancellationToken);
     }
 
@@ -84,6 +94,12 @@ public sealed class HistoryPlaylistService : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved -= OnUserDataSaved;
+        if (_libraryManager is not null)
+        {
+            _libraryManager.ItemAdded -= OnItemChanged;
+            _libraryManager.ItemUpdated -= OnItemChanged;
+        }
+
         await _stopping.CancelAsync().ConfigureAwait(false);
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -198,6 +214,23 @@ public sealed class HistoryPlaylistService : BackgroundService
         catch (OperationCanceledException)
         {
             // Arrêt du serveur.
+        }
+    }
+
+    private void OnItemChanged(object? sender, ItemChangeEventArgs e)
+    {
+        try
+        {
+            if (e.Item is { IsFolder: false } item
+                && _directory.SlotOfChannel(item.ChannelId) is { } slot
+                && _directory.Slots.Scope(slot) is not null)
+            {
+                Schedule(slot);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Historique Odysee : événement ignoré ({ErrorType})", ex.GetType().Name);
         }
     }
 

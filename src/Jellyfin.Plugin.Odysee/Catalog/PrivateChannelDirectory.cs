@@ -87,7 +87,7 @@ public sealed class PrivateChannelDirectory
     /// <param name="item">Élément.</param>
     /// <returns>L'emplacement, ou null.</returns>
     public int? SlotOfItem(BaseItem? item)
-        => item is null ? null : SlotOfChannel(item.ChannelId) ?? SlotOfChannel(item.Id);
+        => item is null ? null : SlotOfChannel(item.ChannelId) ?? SlotOfChannel(item.Id) ?? _slots.SlotOfPlaylist(item.Id);
 
     /// <summary>
     /// Id Jellyfin d'une vidéo d'un emplacement.
