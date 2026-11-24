@@ -97,6 +97,16 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
                     }
 
                     break;
+                case IEnumerable<SessionInfoDto> sessions:
+                    foreach (var session in sessions)
+                    {
+                        ScrubSession(session, userId);
+                    }
+
+                    break;
+                case SessionInfoDto session:
+                    ScrubSession(session, userId);
+                    break;
                 case SearchHintResult hints:
                     var visible = hints.SearchHints.Where(h => !_lookup.IsForeignDto(h.Id, h.ChannelId, userId)).ToArray();
                     if (visible.Length != hints.SearchHints.Count)
@@ -218,4 +228,38 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         => descriptor is ControllerActionDescriptor action && string.Equals(action.ControllerName, "Image", StringComparison.Ordinal);
 
     private bool IsForeign(BaseItemDto dto, Guid? userId) => dto is not null && _lookup.IsForeignDto(dto.Id, dto.ChannelId, userId);
+
+    /// <summary>
+    /// Sessions (<c>/Sessions</c> : administrateur, clé API ou contrôle à distance des autres utilisateurs, revue v0.2
+    /// M2) : élément en cours de lecture ou affiché d'un canal privé étranger retiré, file de lecture filtrée. Les
+    /// messages WebSocket « Sessions » et le journal d'activité ne passent pas par MVC (résidu, ADR-002 §9).
+    /// </summary>
+    private void ScrubSession(SessionInfoDto? session, Guid? userId)
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        if (session.NowPlayingItem is { } playing && IsForeign(playing, userId))
+        {
+            session.NowPlayingItem = null;
+            session.PlaylistItemId = null;
+            if (session.PlayState is { } state)
+            {
+                state.MediaSourceId = null;
+            }
+        }
+
+        if (session.NowViewingItem is { } viewing && IsForeign(viewing, userId))
+        {
+            session.NowViewingItem = null;
+        }
+
+        // Entrées de file : Id seul (sans canal), donc vérifiées par la base.
+        if (session.NowPlayingQueue is { Count: > 0 } queue && queue.Any(q => _lookup.IsForeignId(q.Id, userId)))
+        {
+            session.NowPlayingQueue = queue.Where(q => !_lookup.IsForeignId(q.Id, userId)).ToArray();
+        }
+    }
 }

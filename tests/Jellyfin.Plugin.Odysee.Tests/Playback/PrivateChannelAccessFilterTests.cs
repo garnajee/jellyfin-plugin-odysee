@@ -171,6 +171,36 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
         Assert.IsType<NotFoundResult>(single.Result);
     }
 
+    [Fact]
+    public async Task Sessions_HideForeignNowPlayingAndViewingItems_AndFilterTheQueue()
+    {
+        MediaBrowser.Model.Dto.SessionInfoDto Session() => new()
+        {
+            NowPlayingItem = new BaseItemDto { Id = VideoId, ChannelId = _fixture.ChannelId, Name = "Titre privé" },
+            NowViewingItem = new BaseItemDto { Id = FolderId, ChannelId = _fixture.ChannelId },
+            PlaylistItemId = "playlistItem0",
+            PlayState = new MediaBrowser.Model.Session.PlayerStateInfo { MediaSourceId = VideoId.ToString("N") },
+            NowPlayingQueue = new[] { new MediaBrowser.Model.Session.QueueItem { Id = VideoId }, new MediaBrowser.Model.Session.QueueItem { Id = OtherVideoId } },
+        };
+
+        foreach (var user in new Guid?[] { PrivateFixture.Other, null })
+        {
+            var session = Session();
+            await RunResult(new List<MediaBrowser.Model.Dto.SessionInfoDto> { session }, user);
+            Assert.Null(session.NowPlayingItem);
+            Assert.Null(session.NowViewingItem);
+            Assert.Null(session.PlaylistItemId);
+            Assert.Null(session.PlayState!.MediaSourceId);
+            Assert.Equal(OtherVideoId, Assert.Single(session.NowPlayingQueue!).Id);
+        }
+
+        var own = Session();
+        await RunResult(new[] { own }, PrivateFixture.Owner);
+        Assert.NotNull(own.NowPlayingItem);
+        Assert.NotNull(own.NowViewingItem);
+        Assert.Equal(2, own.NowPlayingQueue!.Count);
+    }
+
     private static ActionExecutingContext ActionContext(string controller, Guid? user, Dictionary<string, object?> arguments)
     {
         var http = new DefaultHttpContext();
