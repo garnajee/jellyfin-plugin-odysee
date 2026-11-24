@@ -156,5 +156,6 @@ public sealed class PrivateChannelWiringTests : IDisposable
         Assert.True(provider.GetRequiredService<OdyseeItemLookup>().VerifiesScope);
         Assert.True(provider.GetRequiredService<RetentionRegistries>().IsScopeBound);
         Assert.True(provider.GetRequiredService<ChannelRegistries>().IsScopeBound);
+        Assert.NotNull(provider.GetRequiredService<SlotAssignment>()); // M3 : résolu pour les canaux et la recherche
     }
 }

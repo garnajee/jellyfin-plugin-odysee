@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Jellyfin.Plugin.Odysee.Diagnostics;
 
 /// <summary>État des emplacements de canaux privés, sans aucune donnée d'utilisateur (page d'administration).</summary>
@@ -6,7 +8,8 @@ namespace Jellyfin.Plugin.Odysee.Diagnostics;
 /// <param name="Assigned">Emplacements affectés.</param>
 /// <param name="Purging">Emplacements libérés en attente de purge.</param>
 /// <param name="Available">Clé des emplacements chargée.</param>
-public sealed record PrivateChannelStatus(int Capacity, int Registered, int Assigned, int Purging, bool Available);
+/// <param name="AssignedSlots">Index des emplacements affectés (aucun Id ni nom d'utilisateur).</param>
+public sealed record PrivateChannelStatus(int Capacity, int Registered, int Assigned, int Purging, bool Available, IReadOnlyList<int>? AssignedSlots = null);
 
 /// <summary>Source de l'état des emplacements de canaux privés.</summary>
 public interface IPrivateChannelStatus
@@ -14,4 +17,12 @@ public interface IPrivateChannelStatus
     /// <summary>État courant.</summary>
     /// <returns>L'état.</returns>
     PrivateChannelStatus GetStatus();
+
+    /// <summary>
+    /// Libère un emplacement affecté (action d'administration) : il passe en purge, son occupant recevra un canal
+    /// neuf à sa prochaine requête si un emplacement est libre.
+    /// </summary>
+    /// <param name="slot">Index de l'emplacement (affiché par les statistiques).</param>
+    /// <returns>Vrai si l'emplacement était affecté.</returns>
+    bool ReleaseSlot(int slot);
 }

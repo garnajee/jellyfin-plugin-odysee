@@ -226,22 +226,44 @@ public sealed class PrivateChannelTests : IDisposable
     }
 
     // ----- canal : visibilité, garde, cache, Id -----
-    private OdyseeChannel Channel(int slot, FakeIdentity? identity = null)
+    private OdyseeChannel Channel(int slot, FakeIdentity? identity = null, SlotAssignment? assignment = null)
     {
         var time = new FixedTimeProvider(Claims.Now);
         var cache = new Jellyfin.Plugin.Odysee.Caching.BoundedMemoryCache(timeProvider: time);
         var catalog = new FolderCatalog(new NoCatalog(), new NoText(), cache, new FakeSettings(), new Jellyfin.Plugin.Odysee.Caching.ThumbnailUrlCache(cache), time);
-        return new OdyseeChannel(slot, catalog, null!, new NoSearches(), null!, new FakeSettings(), identity ?? new FakeIdentity(), _slots.Store, NullLogger<OdyseeChannel>.Instance, time);
+        return new OdyseeChannel(slot, catalog, null!, new NoSearches(), null!, new FakeSettings(), identity ?? new FakeIdentity(), _slots.Store, NullLogger<OdyseeChannel>.Instance, time, assignment: assignment);
     }
 
     [Fact]
     public void IsEnabledFor_IsTrueOnlyForTheSlotOwner_AndNeverThrows()
     {
-        var first = Channel(0);
-        var second = Channel(1);
-        Assert.True(first.IsEnabledFor(Alice.ToString("N")));  // affectation à la première requête
+        var http = new Microsoft.AspNetCore.Http.HttpContextAccessor();
+        var users = Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<MediaBrowser.Controller.Library.IUserManager>((method, args) =>
+        {
+            if (method.Name != "GetUserById" || args?[0] is not Guid id)
+            {
+                return null;
+            }
+
+            var user = new Jellyfin.Database.Implementations.Entities.User("u", "default", "default") { Id = id };
+            Jellyfin.Data.UserEntityExtensions.SetPermission(user, Jellyfin.Database.Implementations.Enums.PermissionKind.EnableAllChannels, true);
+            return user;
+        });
+        var assignment = new SlotAssignment(_slots.ChannelDirectory, http, new Lazy<MediaBrowser.Controller.Library.IUserManager>(() => users));
+        void As(Guid user) => http.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+        {
+            User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                new[] { new System.Security.Claims.Claim(OdyseeConstants.UserIdClaimType, user.ToString("N")) }, "Test")),
+        };
+
+        var first = Channel(0, assignment: assignment);
+        var second = Channel(1, assignment: assignment);
+        Assert.False(first.IsEnabledFor(Alice.ToString("N")));  // hors requête d'Alice : jamais d'affectation
+        As(Alice);
+        Assert.True(first.IsEnabledFor(Alice.ToString("N")));  // affectation à sa première requête
         Assert.False(second.IsEnabledFor(Alice.ToString("N")));
         Assert.False(first.IsEnabledFor(Bob.ToString("N")));    // Bob reçoit l'emplacement 1…
+        As(Bob);
         Assert.True(second.IsEnabledFor(Bob.ToString("N")));
         Assert.False(first.IsEnabledFor("not-a-guid"));
         Assert.False(first.IsEnabledFor(null!));

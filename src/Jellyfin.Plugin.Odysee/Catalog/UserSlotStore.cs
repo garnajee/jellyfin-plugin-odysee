@@ -530,7 +530,30 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             slots.Count,
             slots.Count(s => s.State == SlotState.Assigned),
             slots.Count(s => s.State == SlotState.Purging),
-            IsAvailable);
+            IsAvailable,
+            slots.Where(s => s.State == SlotState.Assigned).Select(s => s.Slot).ToList());
+    }
+
+    /// <inheritdoc />
+    public bool ReleaseSlot(int slot)
+    {
+        if (slot is < 0 or >= ItemIdentity.MaxSlots)
+        {
+            return false;
+        }
+
+        lock (_lock)
+        {
+            if (Slots()[slot].State != SlotState.Assigned)
+            {
+                return false;
+            }
+
+            MarkPurgingLocked(slot);
+        }
+
+        _logger.LogInformation("Canal Odysee privé : emplacement {Slot} libéré par un administrateur", slot);
+        return true;
     }
 
     private static bool FixedEquals(string? left, string right)

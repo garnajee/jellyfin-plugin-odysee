@@ -19,6 +19,7 @@ public sealed class SearchHost : ISearchHost
     private readonly IFileSystem _fileSystem;
     private readonly PrivateChannelDirectory _directory;
     private readonly PrivateChannelLister _lister;
+    private readonly SlotAssignment? _assignment;
 
     // Résolu à la demande : IChannelManager construit les IChannel, dont OdyseeChannel dépend de la recherche.
     private readonly Lazy<IProviderManager> _providerManager;
@@ -32,8 +33,10 @@ public sealed class SearchHost : ISearchHost
     /// <param name="fileSystem">Système de fichiers de l'hôte (service de répertoire du rafraîchissement).</param>
     /// <param name="directory">Canaux privés.</param>
     /// <param name="lister">Listage des dossiers des canaux privés.</param>
-    public SearchHost(ILibraryManager libraryManager, IServiceProvider services, IUserManager userManager, IFileSystem fileSystem, PrivateChannelDirectory directory, PrivateChannelLister lister)
+    /// <param name="assignment">Affectation des emplacements (null : aucune affectation).</param>
+    public SearchHost(ILibraryManager libraryManager, IServiceProvider services, IUserManager userManager, IFileSystem fileSystem, PrivateChannelDirectory directory, PrivateChannelLister lister, SlotAssignment? assignment = null)
     {
+        _assignment = assignment;
         ArgumentNullException.ThrowIfNull(services);
         _libraryManager = libraryManager;
         _userManager = userManager;
@@ -45,7 +48,7 @@ public sealed class SearchHost : ISearchHost
 
     /// <inheritdoc />
     public int? SlotOf(Guid userId)
-        => _userManager.GetUserById(userId) is null ? null : _directory.Slots.GetOrAssign(userId);
+        => _assignment is not null ? _assignment.SlotFor(userId) : _directory.Slots.FindSlot(userId);
 
     /// <inheritdoc />
     public string? ScopeOf(int slot) => _directory.Slots.Scope(slot);

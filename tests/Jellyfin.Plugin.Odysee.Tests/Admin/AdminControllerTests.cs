@@ -166,6 +166,31 @@ public sealed class AdminControllerTests : IDisposable
         Assert.DoesNotContain("innerHTML", html, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void SlotRelease_NeedsTheExactConfirmation_AndAnAssignedSlotIndex()
+    {
+        using var slots = new TestSlots();
+        slots.Store.GetOrAssign(PrivateFixture.Owner);
+        var controller = new AdminController(_disk, _memory, _metrics, _errors, _limiter, _identity, _settings, slots.Store)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+        var stats = Assert.IsType<StatsView>(controller.Stats().Value);
+        Assert.Equal(new[] { 0 }, stats.PrivateChannels!.AssignedSlots);
+
+        Assert.IsType<BadRequestObjectResult>(controller.ReleaseSlot(null));
+        Assert.IsType<BadRequestObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 0, Confirm = "yes" }));
+        Assert.IsType<BadRequestObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.Equal(0, slots.Store.FindSlot(PrivateFixture.Owner));
+
+        Assert.IsType<NotFoundObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 5, Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.IsType<NotFoundObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 99, Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.IsType<NoContentResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 0, Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.Null(slots.Store.FindSlot(PrivateFixture.Owner));
+        Assert.Equal(Jellyfin.Plugin.Odysee.Catalog.SlotState.Purging, slots.Store.Snapshot()[0].State);
+    }
+
     private AdminController Controller()
         => new(_disk, _memory, _metrics, _errors, _limiter, _identity, _settings)
         {

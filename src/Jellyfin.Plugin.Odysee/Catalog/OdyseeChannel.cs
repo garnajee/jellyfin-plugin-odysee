@@ -42,6 +42,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     private readonly UserSlotStore _slots;
     private readonly ILogger<OdyseeChannel> _logger;
     private readonly CreatorFolders? _creators;
+    private readonly SlotAssignment? _assignment;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeChannel"/> class.
@@ -57,6 +58,8 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     /// <param name="logger">Journal.</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
     /// <param name="creators">Dossiers de chaînes, « Abonnements » (null : dossiers vides, tests de l'étape A).</param>
+    /// <param name="assignment">Affectation des emplacements (null : aucune affectation, seul un emplacement existant
+    /// ouvre le canal).</param>
     public OdyseeChannel(
         int slot,
         FolderCatalog catalog,
@@ -68,7 +71,8 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         UserSlotStore slots,
         ILogger<OdyseeChannel> logger,
         TimeProvider? timeProvider = null,
-        CreatorFolders? creators = null)
+        CreatorFolders? creators = null,
+        SlotAssignment? assignment = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, ItemIdentity.MaxSlots);
@@ -83,6 +87,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         _mapper = new CatalogItemMapper(identity, settings, timeProvider);
         _logger = logger;
         _creators = creators;
+        _assignment = assignment;
     }
 
     /// <summary>Gets l'emplacement du canal.</summary>
@@ -154,7 +159,9 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     /// <inheritdoc />
     /// <remarks>
     /// Appelé à chaque requête et pour chaque canal (spike S3) : dictionnaire en mémoire, jamais d'exception (elle vaut
-    /// « faux » chez l'hôte). Affecte le premier emplacement libre à un utilisateur qui n'en a pas.
+    /// « faux » chez l'hôte). Un utilisateur sans emplacement n'en reçoit un que par sa propre requête interactive, s'il
+    /// existe, n'est pas désactivé et a accès au canal (<see cref="SlotAssignment"/>, revue v0.2 M3) ; jamais pour un
+    /// Guid quelconque passé par une tâche de fond.
     /// </remarks>
     public bool IsEnabledFor(string userId)
     {
@@ -164,7 +171,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
                 && _identity.IsAvailable
                 && Guid.TryParse(userId, CultureInfo.InvariantCulture, out var id)
                 && id != Guid.Empty
-                && _slots.GetOrAssign(id) == _slot;
+                && (_assignment is not null ? _assignment.SlotFor(id) : _slots.FindSlot(id)) == _slot;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

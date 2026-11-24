@@ -51,6 +51,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<UserSlotStore>();
         serviceCollection.AddSingleton<IPrivateChannelStatus>(provider => provider.GetRequiredService<UserSlotStore>());
         serviceCollection.AddSingleton<PrivateChannelDirectory>();
+        serviceCollection.AddSingleton<SlotAssignment>();
         serviceCollection.AddSingleton<IOdyseeItemCensus, LibraryItemCensus>();
         serviceCollection.AddSingleton<ItemIdentityProvider>();
         serviceCollection.AddSingleton<IItemIdentityProvider>(provider => provider.GetRequiredService<ItemIdentityProvider>());
