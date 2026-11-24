@@ -6,11 +6,11 @@
    git tag -a v0.1.0 -m "v0.1.0" && git push origin v0.1.0
    ```
 3. The **Release** workflow (`.github/workflows/release.yml`) rebuilds, runs every CI check, packages
-   `odysee_X.Y.Z.0.zip` (DLL + `meta.json`), and publishes a GitHub release with the ZIP, its MD5/SHA-256 and
-   `manifest-entry.json`.
+   `odysee_X.Y.Z.0.zip` (DLL + `meta.json`), and publishes a GitHub release with the ZIP, its MD5/SHA-256 and the single-version
+   `manifest.json` entry.
 4. Add the version to the plugin repository manifest and commit it:
    ```bash
-   gh release download v0.1.0 -p manifest-entry.json -O /tmp/entry.json
+   gh release download v0.1.0 -p manifest.json -O /tmp/entry.json
    scripts/update-manifest.py /tmp/entry.json
    git commit -m "chore: add v0.1.0 to plugin manifest" -- manifest.json && git push
    ```
