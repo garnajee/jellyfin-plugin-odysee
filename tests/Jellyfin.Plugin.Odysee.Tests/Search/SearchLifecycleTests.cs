@@ -81,7 +81,7 @@ public class SearchLifecycleTests
 
         public List<string> Listed { get; } = new();
 
-        public List<Guid> Refreshed { get; } = new();
+        public System.Collections.Concurrent.ConcurrentQueue<Guid> Refreshed { get; } = new(); // appelé en parallèle (RefreshParallelism)
 
         public List<SearchFolderRef> Folders { get; } = new();
 
@@ -104,7 +104,7 @@ public class SearchLifecycleTests
 
         public Task RefreshAsync(Guid itemId, CancellationToken cancellationToken)
         {
-            Refreshed.Add(itemId);
+            Refreshed.Enqueue(itemId);
             return Task.CompletedTask;
         }
 

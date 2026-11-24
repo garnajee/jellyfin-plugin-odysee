@@ -63,3 +63,19 @@ Ligne de journal attendue : `Loaded plugin: Odysee <version>`.
 
 Tout `pull`/`build` Docker passe par `scripts/docker-build-lock.sh` (un seul à la fois), voir
 `docs/docker-build-lock.md`. `test-env.sh pull` le fait déjà.
+
+## Tester l'installation d'un ZIP publié (ADR-008 V2)
+
+Jellyfin supprime au démarrage les anciennes versions d'un même plugin. Le montage de développement
+(`PLUGIN_DIR`, par défaut `Odysee_0.0.1.0`) fausse ce tri et peut faire supprimer le dossier installé.
+Pour tester un ZIP comme une vraie installation :
+
+```bash
+sed -i '' 's/^PLUGIN_DIR=.*/PLUGIN_DIR=odysee-dev/' docker/test/.env   # nom sans point : ignoré par Jellyfin
+scripts/test-env.sh down
+mkdir -p docker/test/config/data/plugins/Odysee_0.1.0.0
+unzip -o artifacts/package/odysee_0.1.0.0.zip -d docker/test/config/data/plugins/Odysee_0.1.0.0
+scripts/test-env.sh up
+```
+
+Vérifié le 2026-11-24 : `Odysee 0.1.0.0 Active`, canal listé.

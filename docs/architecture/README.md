@@ -263,7 +263,7 @@ fuite ; pas de DLNA en 12.4 (constats de la revue, non re-vérifiés dans ce doc
 | L0.9 premier appel de recherche **expliqué** | 002 §8 | Attente bornée couvrant le rafraîchissement de création ; entrée « en vol » conservée jusqu'à la fin de la matérialisation |
 | L0.10 adresse loopback **confirmée** | 003 §3b, §4 | Interface précise vérifiée ; HTTPS seul non testé ; proxy du même hôte en réseau hôte non distingué |
 
-Non couverts par L0 : L0.11 à L0.13 (non exécutés), Android et Android TV (humain), WebKit, HTTPS seul.
+Non couverts par L0 : L0.11 (vérifié ensuite au lot L5, 2026-11-23), L0.12, L0.13 (partiellement levé au lot L7), Android et Android TV (humain), WebKit, HTTPS seul.
 
 Les marqueurs « VÉRIFIÉ (L0.x, 2026-11-22) » des ADR portent la date du rapport L0 ; les dates des essais
 (2026-11-20 ou 2026-11-22) figurent dans `docs/phase3/l0-results.md`.

@@ -33,6 +33,11 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Tag must point to a commit on main
+        run: |
+          git fetch --quiet origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::tag ${GITHUB_REF_NAME} is not on main"; exit 1; }
+
       - name: Restore (locked)
         run: dotnet restore Jellyfin.Plugin.Odysee.sln --locked-mode
 

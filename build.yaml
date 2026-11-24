@@ -2,15 +2,20 @@
 # version : X.Y.Z.0 (4 parties) ; surchargée en CI par l'étiquette vX.Y.Z.
 name: "Odysee"
 guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
-version: "0.0.1.0"
+version: "0.1.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 owner: "garnajee"
-overview: "Parcourir et lire les vidéos gratuites d'Odysee dans Jellyfin"
-description: "Canal Odysee pour Jellyfin 12 : vidéos gratuites, lecture directe MP4 par le relais du serveur, aucun transcodage. Les contenus payants ou réservés aux membres ne sont jamais lus ni achetés."
+overview: "Odysee channel and global search for Jellyfin 12"
+description: "Browse, search and watch free Odysee videos in Jellyfin 12, with direct playback and no transcoding. Paid and members-only content is never played or purchased."
 category: "Channel"
 imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
-  - Phase 3 : socle, garde financière durcie, identité des éléments à clé secrète, configuration sans secret.
+  First release (anonymous mode).
+  - Odysee channel (Trending, Recent) and Jellyfin global search, with thumbnails fetched through an SSRF-safe fetcher.
+  - Original MP4 playback through Jellyfin's relay with seeking; no transcoding, no full downloads; resume handled by Jellyfin.
+  - Paid and members-only videos shown as unavailable and never played or purchased; mature content excluded.
+  - Admin page: master switch, cache and playback-budget settings, statistics and recent API errors.
+  - Not yet: per-user Odysee sign-in, Android/Android TV validation.

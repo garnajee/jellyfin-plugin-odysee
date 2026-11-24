@@ -22,12 +22,12 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 | 2 — Architecture | TERMINÉE — ADR amendés (revue sécurité + résultats L0), `docs/architecture/` | architecte, sécurité, auditeur |
 | 3 — Socle du plugin | TERMINÉE — L0 (risques), L1 (socle, CI), L2 (garde financière) ; 476 tests | backend, docker, tests |
 | 4 — Catalogue et recherche | TERMINÉE — L3, L4, L5, L6 livrés et testés en conteneur (relecture sécurité de L5 reportée à l'audit L13) | bibliothèque, backend |
-| 5 — Authentification | à faire | auth, sécurité |
+| 5 — Authentification | BLOQUÉE — en attente d'un `client_id` OIDC d'Odysee (l'humain doit les contacter) | auth, sécurité |
 | 6 — Lecture | L7 livré et testé en conteneur (Web/Chromium) ; essais humains Android/Android TV restants (`docs/playback/README.md`) | lecture vidéo |
-| 7 — Interactions | à faire | bibliothèque, auth |
-| 8 — Cache et optimisation | à faire | cache, performance |
-| 9 — Tests complets | à faire | tests, docker, auditeur |
-| 10 — Distribution | à faire | documentation |
+| 7 — Interactions | REPORTÉE — aucune écriture Odysee en V1 (A6) ; dépend de l'authentification | bibliothèque, auth |
+| 8 — Cache et optimisation | TERMINÉE (L6, L8) ; mesure sur NAS (L12) à faire | cache, performance |
+| 9 — Tests complets | EN COURS — audit L13 : v0.1.0 validée avec réserves après correctifs B1/B2 | tests, docker, auditeur |
+| 10 — Distribution | EN COURS — release privée v0.1.0 ; dépôt public / catalogue officiel soumis à l'accord humain | documentation |
 
 ## Phase 0 — tâches
 
@@ -47,11 +47,11 @@ Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.m
 - [x] M1 supprimer le jeton relais permanent stocké dans `Path` (L7 : source dynamique, migration de la base)
 - [x] M2 supprimer ou restreindre `/Odysee/Play` (L7 : routes `/Odysee/Play` et `/Odysee/Stream` supprimées)
 - [x] M3 jeton client lié à la session, court ; jamais d'identité Odysee via un paramètre d'URL (L7 : session Jellyfin revérifiée à chaque requête, aucun jeton du plugin)
-- [ ] M4 filtre contenu mature + `OfficialRating`
-- [ ] M5 purge / quota des éléments créés par la recherche, conception par utilisateur
+- [x] M4 filtre contenu mature + `OfficialRating`
+- [x] M5 purge / quota des éléments créés par la recherche, conception par utilisateur
 - [ ] Disparition des éléments sortis d'un dossier (dossier persistant « En cours »)
 - [x] Stratégie de codec (L7 : sonde MP4 bornée, 3 requêtes / 4 Mio, cache `codecs/`)
-- [ ] Erreur explicite pour contenus payants / membres (§5.2, §7.4)
+- [x] Erreur explicite pour contenus payants / membres (§5.2, §7.4) — affichés indisponibles, `NotAllowed`
 
 ## Avant de figer l'architecture de lecture
 
