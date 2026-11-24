@@ -1,0 +1,171 @@
+using System;
+using System.Collections.Generic;
+using System.Security.Claims;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Playback;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Querying;
+using MediaBrowser.Model.Search;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.Odysee.Tests.Playback;
+
+/// <summary>ADR-002 §9 couche (d) : un Id d'un canal privé étranger reçoit la réponse d'un Id inconnu.</summary>
+public sealed class PrivateChannelAccessFilterTests : IDisposable
+{
+    private static readonly Guid VideoId = Guid.NewGuid();
+    private static readonly Guid FolderId = Guid.NewGuid();
+    private static readonly Guid OtherVideoId = Guid.NewGuid();
+    private readonly PrivateFixture _fixture;
+    private readonly PrivateChannelAccessFilter _filter;
+
+    public PrivateChannelAccessFilterTests()
+    {
+        var library = Proxy.Create<ILibraryManager>((_, _) => null);
+        _fixture = new PrivateFixture(library);
+        var video = new Video { Id = VideoId, ChannelId = _fixture.ChannelId };
+        var folder = new Folder { Id = FolderId, ChannelId = _fixture.ChannelId };
+        var other = new Video { Id = OtherVideoId, ChannelId = Guid.NewGuid() }; // autre plugin ou bibliothèque
+        ((Proxy)(object)library).Handler = (method, args) => method.Name switch
+        {
+            "GetNewItemId" => ItemIdentity.ComputeNewItemId((string)args![0]!, ((Type)args[1]!).FullName!),
+            "GetItemById" when args is { Length: 1 } && args[0] is Guid g => g == VideoId ? video : g == FolderId ? folder : g == OtherVideoId ? other : null,
+            _ => null,
+        };
+        _filter = new PrivateChannelAccessFilter(_fixture.Lookup, NullLogger<PrivateChannelAccessFilter>.Instance);
+    }
+
+    public void Dispose() => _fixture.Slots.Dispose();
+
+    [Fact]
+    public void ForeignItemFolderAndChannelIds_AreReplaced_ForAnotherUserAndForApiKeys()
+    {
+        foreach (var user in new Guid?[] { PrivateFixture.Other, null })
+        {
+            var arguments = new Dictionary<string, object?>
+            {
+                ["itemId"] = VideoId,
+                ["parentId"] = FolderId,
+                ["channelId"] = _fixture.ChannelId,
+                ["ids"] = new[] { OtherVideoId, VideoId },
+                ["folderId"] = FolderId.ToString("N"),
+                ["userId"] = VideoId, // jamais un Id d'élément : ignoré
+            };
+
+            Assert.Equal(5, _filter.Sanitize(arguments, user));
+            Assert.NotEqual(VideoId, arguments["itemId"]);
+            Assert.NotEqual(FolderId, arguments["parentId"]);
+            Assert.NotEqual(_fixture.ChannelId, arguments["channelId"]);
+            var ids = (Guid[])arguments["ids"]!;
+            Assert.Equal(OtherVideoId, ids[0]);
+            Assert.NotEqual(VideoId, ids[1]);
+            Assert.NotEqual(Guid.Empty, ids[1]); // jamais un tableau vide (« pas de filtre »)
+            Assert.NotEqual(FolderId.ToString("N"), arguments["folderId"]);
+            Assert.Equal(VideoId, arguments["userId"]);
+        }
+    }
+
+    [Fact]
+    public void OwnerAndUnrelatedItems_AreUntouched()
+    {
+        var arguments = new Dictionary<string, object?>
+        {
+            ["itemId"] = VideoId,
+            ["parentId"] = FolderId,
+            ["channelId"] = _fixture.ChannelId,
+            ["ids"] = new[] { VideoId },
+        };
+        Assert.Equal(0, _filter.Sanitize(arguments, PrivateFixture.Owner));
+        Assert.Equal(VideoId, arguments["itemId"]);
+
+        var unrelated = new Dictionary<string, object?> { ["itemId"] = OtherVideoId };
+        Assert.Equal(0, _filter.Sanitize(unrelated, PrivateFixture.Other));
+        Assert.Equal(OtherVideoId, unrelated["itemId"]);
+    }
+
+    [Fact]
+    public async Task Action_ForAnotherUser_RunsTheHostActionWithAnUnknownId()
+    {
+        var context = ActionContext("Items", PrivateFixture.Other, new Dictionary<string, object?> { ["itemId"] = VideoId });
+        var called = false;
+        await _filter.OnActionExecutionAsync(context, () =>
+        {
+            called = true;
+            return Task.FromResult(new ActionExecutedContext(context, new List<IFilterMetadata>(), null!));
+        });
+        Assert.True(called); // l'action de l'hôte répond elle-même « Id inconnu »
+        Assert.Null(context.Result);
+        Assert.NotEqual(VideoId, context.ActionArguments["itemId"]);
+    }
+
+    [Fact]
+    public async Task ImageController_IsExempt()
+    {
+        var context = ActionContext("Image", null, new Dictionary<string, object?> { ["itemId"] = VideoId });
+        await _filter.OnActionExecutionAsync(context, () => Task.FromResult(new ActionExecutedContext(context, new List<IFilterMetadata>(), null!)));
+        Assert.Equal(VideoId, context.ActionArguments["itemId"]);
+    }
+
+    [Fact]
+    public async Task Results_DropForeignItems_AndAdjustTheCount()
+    {
+        var own = new BaseItemDto { Id = VideoId, ChannelId = _fixture.ChannelId };
+        var unrelated = new BaseItemDto { Id = OtherVideoId };
+        var query = new QueryResult<BaseItemDto>(0, 10, new[] { own, unrelated });
+
+        await RunResult(query, PrivateFixture.Other);
+        Assert.Equal(new[] { unrelated }, query.Items);
+        Assert.Equal(9, query.TotalRecordCount);
+
+        var mine = new QueryResult<BaseItemDto>(0, 2, new[] { own, unrelated });
+        await RunResult(mine, PrivateFixture.Owner);
+        Assert.Equal(2, mine.Items.Count);
+
+        var hints = new SearchHintResult(new[] { new SearchHint { Id = VideoId, ChannelId = _fixture.ChannelId }, new SearchHint { Id = OtherVideoId } }, 2);
+        var result = await RunResult(hints, PrivateFixture.Other);
+        var filtered = Assert.IsType<SearchHintResult>(((ObjectResult)result.Result).Value);
+        Assert.Single(filtered.SearchHints);
+        Assert.Equal(1, filtered.TotalRecordCount);
+
+        var single = await RunResult(own, null);
+        Assert.IsType<NotFoundResult>(single.Result);
+    }
+
+    private static ActionExecutingContext ActionContext(string controller, Guid? user, Dictionary<string, object?> arguments)
+    {
+        var http = new DefaultHttpContext();
+        if (user is { } id)
+        {
+            http.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(OdyseeConstants.UserIdClaimType, id.ToString("N")) }, "Test"));
+        }
+
+        var descriptor = new ControllerActionDescriptor { ControllerName = controller, ActionName = "Get" };
+        return new ActionExecutingContext(new ActionContext(http, new RouteData(), descriptor), new List<IFilterMetadata>(), arguments, controller: null!);
+    }
+
+    private async Task<ResultExecutingContext> RunResult(object value, Guid? user)
+    {
+        var http = new DefaultHttpContext();
+        if (user is { } id)
+        {
+            http.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(OdyseeConstants.UserIdClaimType, id.ToString("N")) }, "Test"));
+        }
+
+        var context = new ResultExecutingContext(
+            new ActionContext(http, new RouteData(), new ControllerActionDescriptor { ControllerName = "Items", ActionName = "Get" }),
+            new List<IFilterMetadata>(),
+            new ObjectResult(value),
+            controller: null!);
+        await _filter.OnResultExecutionAsync(context, () => Task.FromResult(new ResultExecutedContext(context, new List<IFilterMetadata>(), context.Result, null!)));
+        return context;
+    }
+}

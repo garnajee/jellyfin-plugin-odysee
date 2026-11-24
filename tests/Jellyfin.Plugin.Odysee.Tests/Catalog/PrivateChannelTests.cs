@@ -1,0 +1,283 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Catalog;
+using Jellyfin.Plugin.Odysee.Domain;
+using MediaBrowser.Controller.Channels;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
+
+/// <summary>ADR-002 §9 : emplacements, générations, noms opaques, garde du canal, Id isolés par utilisateur.</summary>
+public sealed class PrivateChannelTests : IDisposable
+{
+    private static readonly Guid Alice = PrivateFixture.Owner;
+    private static readonly Guid Bob = PrivateFixture.Other;
+    private readonly TestSlots _slots = new(capacity: 2);
+
+    public void Dispose() => _slots.Dispose();
+
+    // ----- affectation et génération -----
+    [Fact]
+    public void FirstRequest_AssignsTheFirstFreeSlot_Once_AndPersistsIt()
+    {
+        Assert.Equal(0, _slots.Store.GetOrAssign(Alice));
+        Assert.Equal(0, _slots.Store.GetOrAssign(Alice));
+        Assert.Equal(1, _slots.Store.GetOrAssign(Bob));
+        Assert.Null(_slots.Store.GetOrAssign(Guid.NewGuid())); // capacité 2 : pool plein, aucun canal
+        Assert.Null(_slots.Store.GetOrAssign(Guid.Empty));
+
+        var reopened = _slots.Open(); // redémarrage : jamais de redistribution
+        Assert.Equal(0, reopened.FindSlot(Alice));
+        Assert.Equal(1, reopened.FindSlot(Bob));
+        Assert.Equal(1, reopened.Generation(0));
+    }
+
+    [Fact]
+    public void Store_IsA0600File_WithoutAnyUserIdInClear()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var path = Path.Combine(_slots.Directory, "slots.json");
+        var json = File.ReadAllText(path);
+        Assert.DoesNotContain(Alice.ToString("N"), json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Alice.ToString("D"), json, StringComparison.OrdinalIgnoreCase);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+        }
+    }
+
+    [Fact]
+    public void ReleasedSlot_IsNeverReassignedBeforeThePurge_AndTheNextOwnerGetsANewGeneration()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var aliceScope = _slots.Store.Scope(0);
+        _slots.Store.GetOrAssign(Bob);
+
+        Assert.Equal(0, _slots.Store.Release(Alice));
+        Assert.Null(_slots.Store.Scope(0));
+        Assert.Null(_slots.Store.FindSlot(Alice));
+        var carol = Guid.NewGuid();
+        Assert.Null(_slots.Store.GetOrAssign(carol)); // emplacement 0 en purge, 1 occupé
+
+        _slots.Store.CompletePurge(0);
+        Assert.Equal(0, _slots.Store.GetOrAssign(carol));
+        Assert.Equal(2, _slots.Store.Generation(0));
+        Assert.NotEqual(aliceScope, _slots.Store.Scope(0));
+
+        // Même claim, même emplacement : Id externes différents pour l'ancien et le nouvel occupant.
+        var key = TestKeys.Sequential();
+        Assert.NotEqual(
+            ItemIdentity.ComputeSlotItemExternalId(key, aliceScope!, Claims.FreeId),
+            ItemIdentity.ComputeSlotItemExternalId(key, _slots.Store.Scope(0)!, Claims.FreeId));
+    }
+
+    [Fact]
+    public void ReleaseMissing_ReleasesSlotsOfDeletedUsers_Only()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        _slots.Store.GetOrAssign(Bob);
+        Assert.Equal(new[] { 1 }, _slots.Store.ReleaseMissing(new[] { Alice }));
+        Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[1].State);
+        Assert.Equal(0, _slots.Store.FindSlot(Alice));
+    }
+
+    [Fact]
+    public void CorruptStore_IsSetAside_AndEverySlotIsPurgedWithAFreshGeneration_NeverRedistributed()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        File.WriteAllText(Path.Combine(_slots.Directory, "slots.json"), "{not json");
+
+        var reopened = _slots.Open();
+        Assert.Null(reopened.GetOrAssign(Bob)); // tout est en purge
+        Assert.True(reopened.Snapshot().All(s => s.State == SlotState.Purging));
+        Assert.True(reopened.Generation(0) > 1);
+        Assert.True(File.Exists(Path.Combine(_slots.Directory, "slots.json.corrupt")));
+    }
+
+    [Fact]
+    public void LostSlotKey_WithAnExistingStore_ResetsEverySlot()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        _slots.Keys.FileExists = false; // clé recréée : les empreintes ne correspondent plus
+
+        var reopened = _slots.Open();
+        Assert.Null(reopened.FindSlot(Alice));
+        Assert.True(reopened.Snapshot().All(s => s.State == SlotState.Purging));
+    }
+
+    [Fact]
+    public void Capacity_IsBoundedBetween2And32()
+    {
+        _slots.Capacity = 1;
+        Assert.Equal(2, _slots.Store.Capacity);
+        _slots.Capacity = 99;
+        Assert.Equal(ItemIdentity.MaxSlots, _slots.Store.Capacity);
+    }
+
+    // ----- noms opaques (piège S1) -----
+    [Fact]
+    public void ProviderNames_AreOpaque_Unique_StableAndNeverTheDisplayName()
+    {
+        var names = Enumerable.Range(0, ItemIdentity.MaxSlots).Select(_slots.Store.ProviderName).ToList();
+        Assert.Equal(ItemIdentity.MaxSlots, names.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(names, n =>
+        {
+            Assert.Matches("^odysee-[0-9a-f]{20}$", n);
+            Assert.False(string.Equals(n, ItemIdentity.ChannelName, StringComparison.OrdinalIgnoreCase));
+        });
+        Assert.Equal(names, Enumerable.Range(0, ItemIdentity.MaxSlots).Select(_slots.Open().ProviderName));
+
+        // Dépend de la clé : non calculable sans elle.
+        var other = new byte[32];
+        Assert.NotEqual(names[0], ItemIdentity.ComputeProviderName(other, 0));
+    }
+
+    [Fact]
+    public void Formulas_AreFrozen_ForAFixedTestKey()
+    {
+        var key = TestKeys.Sequential();
+        Assert.Equal(ItemIdentity.ComputeProviderName(key, 0), ItemIdentity.ComputeProviderName(TestKeys.Sequential(), 0));
+        Assert.Equal("s00g1", ItemIdentity.SlotScope(0, 1));
+        Assert.Equal("s31g12", ItemIdentity.SlotScope(31, 12));
+        Assert.Matches("^[0-9a-f]{32}$", ItemIdentity.ComputeSlotItemExternalId(key, "s00g1", Claims.FreeId));
+        Assert.NotEqual(
+            ItemIdentity.ComputeSlotItemExternalId(key, "s00g1", Claims.FreeId),
+            ItemIdentity.ComputeSlotFolderExternalId(key, "s00g1", Claims.FreeId)); // domaines séparés
+        Assert.NotEqual(
+            ItemIdentity.ComputeSlotItemExternalId(key, "s00g1", Claims.FreeId),
+            ItemIdentity.ComputeItemExternalId(key, Claims.FreeId)); // distinct de la formule v0.1.0
+    }
+
+    [Fact]
+    public void Registrator_RegistersOneChannelPerSlot_AndNoneIsNamedLikeTheDisplayName()
+    {
+        var services = new ServiceCollection();
+        new PluginServiceRegistrator().RegisterServices(services, null!);
+        Assert.Equal(ItemIdentity.MaxSlots, services.Count(d => d.ServiceType == typeof(IChannel)));
+    }
+
+    // ----- canal : visibilité, garde, cache, Id -----
+    private OdyseeChannel Channel(int slot, FakeIdentity? identity = null)
+    {
+        var time = new FixedTimeProvider(Claims.Now);
+        var cache = new Jellyfin.Plugin.Odysee.Caching.BoundedMemoryCache(timeProvider: time);
+        var catalog = new FolderCatalog(new NoCatalog(), new NoText(), cache, new FakeSettings(), new Jellyfin.Plugin.Odysee.Caching.ThumbnailUrlCache(cache), time);
+        return new OdyseeChannel(slot, catalog, null!, new NoSearches(), null!, new FakeSettings(), identity ?? new FakeIdentity(), _slots.Store, NullLogger<OdyseeChannel>.Instance, time);
+    }
+
+    [Fact]
+    public void IsEnabledFor_IsTrueOnlyForTheSlotOwner_AndNeverThrows()
+    {
+        var first = Channel(0);
+        var second = Channel(1);
+        Assert.True(first.IsEnabledFor(Alice.ToString("N")));  // affectation à la première requête
+        Assert.False(second.IsEnabledFor(Alice.ToString("N")));
+        Assert.False(first.IsEnabledFor(Bob.ToString("N")));    // Bob reçoit l'emplacement 1…
+        Assert.True(second.IsEnabledFor(Bob.ToString("N")));
+        Assert.False(first.IsEnabledFor("not-a-guid"));
+        Assert.False(first.IsEnabledFor(null!));
+        Assert.NotEqual(first.Name, second.Name);
+    }
+
+    [Fact]
+    public async Task Listing_ByAnotherUser_Throws_NeverAnEmptyList_ButHostTasksWithoutUserAreAllowed()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var channel = Channel(0);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => channel.GetChannelItems(new InternalChannelItemQuery { UserId = Bob }, CancellationToken.None));
+        Assert.Equal(6, (await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None)).Items.Count);
+        Assert.Equal(6, (await channel.GetChannelItems(new InternalChannelItemQuery(), CancellationToken.None)).Items.Count);
+    }
+
+    [Fact]
+    public async Task UnassignedSlot_NeverLists()
+        => await Assert.ThrowsAsync<InvalidOperationException>(() => Channel(1).GetChannelItems(new InternalChannelItemQuery(), CancellationToken.None));
+
+    [Fact]
+    public async Task RootFolderIds_AreOpaque_AndDifferPerSlotAndGeneration()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        _slots.Store.GetOrAssign(Bob);
+        var alice = (await Channel(0).GetChannelItems(new InternalChannelItemQuery(), CancellationToken.None)).Items.Select(i => i.Id).ToList();
+        var bob = (await Channel(1).GetChannelItems(new InternalChannelItemQuery(), CancellationToken.None)).Items.Select(i => i.Id).ToList();
+
+        Assert.All(alice.Concat(bob), id => Assert.Matches("^[0-9a-f]{32}$", id));
+        Assert.DoesNotContain("trending", alice);
+        Assert.Empty(alice.Intersect(bob));
+
+        _slots.Store.Release(Alice);
+        _slots.Store.CompletePurge(0);
+        _slots.Store.GetOrAssign(Guid.NewGuid());
+        var next = (await Channel(0).GetChannelItems(new InternalChannelItemQuery(), CancellationToken.None)).Items.Select(i => i.Id).ToList();
+        Assert.Empty(alice.Intersect(next)); // le nouvel occupant n'hérite d'aucun dossier
+    }
+
+    [Fact]
+    public async Task FolderOfAPreviousGeneration_ListsEmpty()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var stale = ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), "s00g9", "trending");
+        var result = await Channel(0).GetChannelItems(new InternalChannelItemQuery { FolderId = stale }, CancellationToken.None);
+        Assert.Empty(result.Items);
+    }
+
+    [Fact]
+    public void CacheKey_DependsOnTheUser_AndOnTheSlotEpoch()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var channel = Channel(0);
+        var alice = channel.GetCacheKey(Alice.ToString("N"));
+        Assert.NotEqual(alice, channel.GetCacheKey(Bob.ToString("N")));
+        Assert.NotEqual(alice, channel.GetCacheKey(null));
+        _slots.Store.BumpCacheEpoch(0);
+        Assert.NotEqual(alice, channel.GetCacheKey(Alice.ToString("N")));
+    }
+
+    // ----- Id isolés entre utilisateurs, appartenance -----
+    [Fact]
+    public void Directory_MapsChannels_AndForeignnessFollowsTheOwner()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        _slots.Store.GetOrAssign(Bob);
+        var directory = _slots.ChannelDirectory;
+        Assert.Equal(ItemIdentity.MaxSlots, directory.ChannelIds.Distinct().Count());
+        Assert.Equal(0, directory.SlotOfChannel(directory.ChannelId(0)));
+        Assert.Null(directory.SlotOfChannel(directory.LegacyChannelId));
+        Assert.False(directory.IsForeign(0, Alice));
+        Assert.True(directory.IsForeign(0, Bob));
+        Assert.True(directory.IsForeign(0, null)); // clé API, anonyme
+        Assert.True(directory.IsForeign(5, Alice)); // emplacement libre : à personne
+        Assert.False(directory.IsForeign(null, Bob)); // pas un élément privé
+        Assert.NotEqual(directory.VideoId(0, "x"), directory.VideoId(1, "x"));
+    }
+
+    private sealed class NoSearches : ISearchClaimSource
+    {
+        public IReadOnlyList<CatalogEntry> ClaimsForSlot(int slot) => Array.Empty<CatalogEntry>();
+
+        public void ForgetSlot(int slot)
+        {
+        }
+    }
+
+    private sealed class NoCatalog : Jellyfin.Plugin.Odysee.Odysee.Abstractions.IOdyseeCatalogApi
+    {
+        public Task<IReadOnlyList<Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models.OdyseeClaim>> SearchClaimsAsync(Jellyfin.Plugin.Odysee.Odysee.Abstractions.ClaimQuery query, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("aucun appel Odysee attendu");
+
+        public Task<Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models.OdyseeClaim?> ResolveAsync(string lbryUrl, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("aucun appel Odysee attendu");
+    }
+
+    private sealed class NoText : Jellyfin.Plugin.Odysee.Odysee.Abstractions.IOdyseeTextSearchApi
+    {
+        public Task<IReadOnlyList<string>> SearchAsync(string term, int from, int size, CancellationToken cancellationToken)
+            => throw new InvalidOperationException("aucun appel Odysee attendu");
+    }
+}
