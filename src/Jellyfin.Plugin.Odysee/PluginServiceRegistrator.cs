@@ -127,7 +127,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService<RuntimeSettingsService>();
 
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
-        serviceCollection.AddSingleton<IChannel, OdyseeChannel>();
+        // SPIKE v0.2: synthetic per-user channels replace OdyseeChannel (throwaway).
+        serviceCollection.AddSingleton<Spike.SpikeSlotStore>();
+        serviceCollection.AddSingleton<IChannel>(sp => new Spike.SpikeChannel(1, "Odysee 1", sp.GetRequiredService<Spike.SpikeSlotStore>(), sp.GetRequiredService<ILogger<Spike.SpikeChannel>>()));
+        serviceCollection.AddSingleton<IChannel>(sp => new Spike.SpikeChannel(2, "Odysee\u200B", sp.GetRequiredService<Spike.SpikeSlotStore>(), sp.GetRequiredService<ILogger<Spike.SpikeChannel>>()));
+        serviceCollection.AddSingleton<IChannel>(sp => new Spike.SpikeChannelB(3, "Odysee 3", sp.GetRequiredService<Spike.SpikeSlotStore>(), sp.GetRequiredService<ILogger<Spike.SpikeChannel>>()));
 
         // Filtres MVC globaux : garde des routes de flux et de la liste de refus, réécriture de PlaybackInfo.
         serviceCollection.Configure<MvcOptions>(options =>
