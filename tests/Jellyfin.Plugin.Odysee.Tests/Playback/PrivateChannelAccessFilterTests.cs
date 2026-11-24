@@ -186,11 +186,24 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
     }
 
     [Fact]
-    public async Task ImageController_IsExempt()
+    public async Task ImageRendering_IsExempt_ButNotImageInfosNorImageWrites()
     {
-        var context = ActionContext("Image", null, new Dictionary<string, object?> { ["itemId"] = VideoId });
-        await _filter.OnActionExecutionAsync(context, () => Task.FromResult(new ActionExecutedContext(context, new List<IFilterMetadata>(), null!)));
-        Assert.Equal(VideoId, context.ActionArguments["itemId"]);
+        async Task<object?> Run(string method, string template, bool anonymous)
+        {
+            var context = ActionContext("Image", PrivateFixture.Other, new Dictionary<string, object?> { ["itemId"] = VideoId });
+            context.HttpContext.Request.Method = method;
+            var descriptor = (ControllerActionDescriptor)context.ActionDescriptor;
+            descriptor.AttributeRouteInfo = new Microsoft.AspNetCore.Mvc.Routing.AttributeRouteInfo { Template = template };
+            descriptor.EndpointMetadata = anonymous ? new List<object> { new Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute() } : new List<object>();
+            await _filter.OnActionExecutionAsync(context, () => Task.FromResult(new ActionExecutedContext(context, new List<IFilterMetadata>(), null!)));
+            return context.ActionArguments["itemId"];
+        }
+
+        Assert.Equal(VideoId, await Run("GET", "Items/{itemId}/Images/{imageType}", anonymous: true));
+        Assert.Equal(VideoId, await Run("HEAD", "Items/{itemId}/Images/{imageType}/{imageIndex}", anonymous: true));
+        Assert.NotEqual(VideoId, await Run("GET", "Items/{itemId}/Images", anonymous: false)); // ImageInfo.Path
+        Assert.NotEqual(VideoId, await Run("POST", "Items/{itemId}/Images/{imageType}", anonymous: false));
+        Assert.NotEqual(VideoId, await Run("DELETE", "Items/{itemId}/Images/{imageType}", anonymous: false));
     }
 
     [Fact]

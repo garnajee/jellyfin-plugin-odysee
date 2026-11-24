@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Odysee.Catalog;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Search;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -28,7 +29,7 @@ namespace Jellyfin.Plugin.Odysee.Playback;
 /// <c>QueryResult&lt;BaseItemDto&gt;</c> ou <c>SearchHintResult</c> (défense en profondeur, requêtes « au nom de »
 /// d'un autre utilisateur par un administrateur).</item>
 /// </list>
-/// Exception : le contrôleur <c>Image</c> (routes anonymes par conception, Id non calculables, ADR-002 §1).
+/// Exception : le rendu anonyme des images du contrôleur <c>Image</c> (GET/HEAD, Id non calculables, ADR-002 §1).
 /// </summary>
 public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResultFilter
 {
@@ -60,7 +61,7 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
-        if (!IsExempt(context.ActionDescriptor))
+        if (!IsExempt(context.ActionDescriptor, context.HttpContext.Request.Method))
         {
             var replaced = Sanitize(context.ActionArguments, PlaybackGate.PrincipalUserId(context.HttpContext.User));
             if (replaced > 0)
@@ -77,7 +78,7 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
-        if (!IsExempt(context.ActionDescriptor) && context.Result is ObjectResult { Value: { } value } result)
+        if (!IsExempt(context.ActionDescriptor, context.HttpContext.Request.Method) && context.Result is ObjectResult { Value: { } value } result)
         {
             var userId = PlaybackGate.PrincipalUserId(context.HttpContext.User);
             switch (value)
@@ -314,8 +315,18 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
     private static bool IsIgnored(string argument)
         => _ignoredArgumentFragments.Any(f => argument.Contains(f, StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsExempt(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor descriptor)
-        => descriptor is ControllerActionDescriptor action && string.Equals(action.ControllerName, "Image", StringComparison.Ordinal);
+    /// <summary>
+    /// Exemption (revue v0.2, F4) : seulement le RENDU d'une image du contrôleur <c>Image</c> — GET ou HEAD, route
+    /// anonyme (<c>[AllowAnonymous]</c>, <c>ImageController.cs</c> L552-553, v12.4, ADR-002 §1) portant un type d'image
+    /// (<c>{imageType}</c>) — car les clients chargent les images sans jeton. Tout le reste (POST, DELETE, et
+    /// <c>GET /Items/{id}/Images</c> qui expose <c>ImageInfo.Path</c>, authentifié) passe par le filtre.
+    /// </summary>
+    private static bool IsExempt(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor descriptor, string? method)
+        => descriptor is ControllerActionDescriptor action
+           && string.Equals(action.ControllerName, "Image", StringComparison.Ordinal)
+           && (HttpMethods.IsGet(method ?? string.Empty) || HttpMethods.IsHead(method ?? string.Empty))
+           && action.EndpointMetadata.OfType<Microsoft.AspNetCore.Authorization.IAllowAnonymous>().Any()
+           && action.AttributeRouteInfo?.Template?.Contains("{imageType}", StringComparison.OrdinalIgnoreCase) == true;
 
     private bool IsForeign(BaseItemDto dto, Guid? userId) => dto is not null && _lookup.IsForeignDto(dto.Id, dto.ChannelId, userId);
 
