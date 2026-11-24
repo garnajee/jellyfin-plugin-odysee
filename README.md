@@ -87,14 +87,13 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 | No per-user Odysee login yet | Waiting for an OAuth client ID from Odysee. Anonymous mode only. |
 | No likes or comments from Jellyfin | No Jellyfin client has a button a plugin could hook into. Subscriptions use Jellyfin's own heart on a channel folder and stay on your server (nothing is sent to Odysee). |
 | Channels are not shown by the Web search | Jellyfin Web only asks for movies, series, episodes and similar types; a channel is a plain folder. Channels found by `ody:` are listed in **Odysee → Recherche → Chaînes trouvées** (for one hour), and kept in **Odysee → Chaînes**. |
+| Private search results | Videos found by your `ody:` searches live in your own private Odysee channel; other users never see them. Search terms are never stored. |
 | Subscriptions refresh | Jellyfin caches a channel listing for up to 3 hours. Changing a heart refreshes **Abonnements** at once; new uploads of hearted channels may take up to 3 hours to show. |
 | Paid and members-only videos can't be played | Shown as unavailable. The plugin never buys content on your behalf. |
 | No quality selection | Only the original MP4 plays directly. Odysee's HLS variants would require ffmpeg. |
 | Video goes through your Jellyfin server | Odysee's stream URLs expire after about 10 minutes, and browsers would fail to seek after that. Jellyfin relays the bytes without transcoding, so expect upload bandwidth usage on your server. |
 | Shared rate limit | Odysee rate-limits by IP address. Everyone in your home shares the same budget of new videos started per minute. |
 | Client support | Validated on Jellyfin Web (Chromium, Firefox). Android and Android TV are not validated yet. |
-| "Continue Watching" | Videos opened from search or no longer in Trending keep their resume position but are not listed in "Continue Watching" (Jellyfin only lists items under a visible folder). |
-| Shared search results | Videos found by one user's search become findable by other users' searches (Jellyfin's shared database). Search terms themselves are never stored. |
 
 ## Administration notes
 

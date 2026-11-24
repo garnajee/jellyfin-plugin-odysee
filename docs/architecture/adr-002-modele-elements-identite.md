@@ -587,7 +587,9 @@ chaînes trouvées par `ody:`. Lister « Chaînes » ne fait AUCUN appel Odysee.
 - Contenu : `claim_search` `channel_ids` par lots de 20, `order_by release_time`, gratuits, garde, fusion par date
   décroissante, 50 vidéos au plus, 100 chaînes favorites au plus (5 requêtes), cache 5 min (clé : empreinte des chaînes
   triées). Une chaîne dé-favorisée sort de la liste au listage suivant ; ses vidéos regardées passent dans « Conservées »
-  (§3, §9). Listage de l'hôte sans utilisateur : propriétaire de l'emplacement, sinon exception (jamais de liste vide).
+  (§3, §9) : vérifié par lecture seulement (`RetentionService.OnUserDataSaved` et `OnItemRemoved` suivent tout élément
+  non-dossier du canal de l'emplacement, quel que soit son dossier ; `RetentionCatalog.GetEntriesAsync` ne dépend que
+  du registre et de la présence), non exercé en conteneur pour « Abonnements » ou un dossier de chaîne. Listage de l'hôte sans utilisateur : propriétaire de l'emplacement, sinon exception (jamais de liste vide).
 
 **Recherche `ody:`.**
 - `OdyseeSearchProvider.CanSearch` est faux sauf si le terme commence par le préfixe (`ody:` par défaut, réglable :
@@ -630,7 +632,15 @@ les couvre comme les autres (tests `CreatorFolderIsolationTests`).
   (le cœur, lui, relit tout de suite).
 - Première création de nombreux dossiers de chaînes : une miniature par dossier, `claim_search` par chaîne si l'URL
   n'est plus en mémoire (5 min) ; borné par le débit Odysee du plugin.
-- `/Items/{id}/Images/Primary` : voir ci-dessus (même résidu que §9).
+- `/Items/{id}/Images/Primary` : voir ci-dessus (même résidu que §9). Ce 200 montre aussi que la miniature d'un
+  dossier de chaîne est bien servie de bout en bout.
+- L'époque de cache des emplacements vit en mémoire : après un redémarrage, elle repart de 0 et le cache disque de 3 h
+  de l'hôte écrit sous l'époque 0 peut resservir un « Abonnements » ancien jusqu'à 3 h (un cœur posé ensuite relève
+  l'époque et corrige).
+- La ligne « Chaîne : … » de la description n'atteint que les vidéos créées après la mise à jour : l'hôte n'écrit
+  `Overview` qu'à la création (`ChannelManager.cs` L1027-1033, v12.4).
+- Réglages `OdyseeSearchEnabled` et `SearchPrefix` (page d'administration) : testés unitairement, NON VÉRIFIÉS en
+  conteneur.
 - Android / Android TV : rendu des dossiers de chaînes et du cœur NON VÉRIFIÉ.
 
 ## Alternatives écartées

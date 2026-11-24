@@ -21,4 +21,4 @@ changelog: |-
   - Channels: every Odysee channel met in a list or a search gets a folder in Odysee > Chaînes (its latest free videos).
   - Subscriptions: tap Jellyfin's heart on a channel folder; Odysee > Abonnements lists the latest free videos of your hearted channels (50 at most), for you only.
   - Search: Jellyfin's search bar queries Odysee only for terms starting with "ody:" (videos and channels); channels found are in Odysee > Recherche > Chaînes trouvées. Without the prefix, no Odysee request. Prefix and on/off switch in the plugin settings.
-  - Video descriptions now name the Odysee channel.
+  - Descriptions of newly listed videos name the Odysee channel.
