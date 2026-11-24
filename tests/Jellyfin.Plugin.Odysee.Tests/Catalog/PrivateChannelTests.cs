@@ -85,9 +85,33 @@ public sealed class PrivateChannelTests : IDisposable
     {
         _slots.Store.GetOrAssign(Alice);
         _slots.Store.GetOrAssign(Bob);
-        Assert.Equal(new[] { 1 }, _slots.Store.ReleaseMissing(new[] { Alice }));
+        Assert.Equal(new[] { 1 }, _slots.Store.ReleaseMissing(() => new[] { Alice }).Released);
         Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[1].State);
         Assert.Equal(0, _slots.Store.FindSlot(Alice));
+    }
+
+    [Fact]
+    public void ReleaseMissing_ReleasesNothing_WhenTheUserListIsEmptyOrAMassDepartureLooksSuspicious()
+    {
+        using var slots = new TestSlots(capacity: 12);
+        var users = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToArray();
+        foreach (var user in users)
+        {
+            slots.Store.GetOrAssign(user);
+        }
+
+        var empty = slots.Store.ReleaseMissing(() => Array.Empty<Guid>()); // hôte pas prêt
+        Assert.Empty(empty.Released);
+        Assert.Equal(0, empty.Withheld);
+
+        var mass = slots.Store.ReleaseMissing(() => users.Take(3).ToArray()); // 3 > max(2, 25 % de 6)
+        Assert.Empty(mass.Released);
+        Assert.Equal(3, mass.Withheld);
+        Assert.Equal(6, slots.Store.Snapshot().Count(s => s.State == SlotState.Assigned));
+
+        var few = slots.Store.ReleaseMissing(() => users.Take(4).ToArray());
+        Assert.Equal(2, few.Released.Count);
+        Assert.Equal(0, few.Withheld);
     }
 
     [Fact]

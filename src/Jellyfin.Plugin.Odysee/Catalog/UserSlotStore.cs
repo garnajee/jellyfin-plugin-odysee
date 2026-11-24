@@ -36,6 +36,11 @@ public enum SlotState
 /// <param name="PlaylistId">Playlist « Historique Odysee » du propriétaire, si créée.</param>
 public sealed record SlotInfo(int Slot, SlotState State, int Generation, Guid? PlaylistId);
 
+/// <summary>Résultat d'un balayage des propriétaires disparus.</summary>
+/// <param name="Released">Emplacements libérés.</param>
+/// <param name="Withheld">Libérations retenues (départ massif suspect), 0 sinon.</param>
+public sealed record SlotSweep(IReadOnlyList<int> Released, int Withheld);
+
 /// <summary>Affectation d'un emplacement.</summary>
 /// <param name="slot">Emplacement affecté.</param>
 public sealed class SlotAssignedEventArgs(int slot) : EventArgs
@@ -457,29 +462,46 @@ public sealed class UserSlotStore : IPrivateChannelStatus
 
     /// <summary>
     /// Libère les emplacements dont le propriétaire n'est plus un utilisateur existant (balayage périodique, au cas où
-    /// l'événement de suppression aurait été manqué).
+    /// l'événement de suppression aurait été manqué). Échec fermé (revue v0.2, F3) : la liste des utilisateurs est lue
+    /// SOUS le verrou (aucune affectation concurrente ne peut la précéder) ; liste vide (hôte pas prêt), clé
+    /// indisponible ou départ massif (plus de max(2, 25 %) des emplacements affectés) : rien n'est libéré.
     /// </summary>
-    /// <param name="existingUsers">Utilisateurs existants.</param>
-    /// <returns>Les emplacements libérés.</returns>
-    public IReadOnlyList<int> ReleaseMissing(IEnumerable<Guid> existingUsers)
+    /// <param name="existingUsers">Lecture des utilisateurs existants (appelée sous le verrou).</param>
+    /// <returns>Les emplacements libérés et le nombre de libérations retenues.</returns>
+    public SlotSweep ReleaseMissing(Func<IReadOnlyCollection<Guid>> existingUsers)
     {
         ArgumentNullException.ThrowIfNull(existingUsers);
-        var live = existingUsers.Select(Fingerprint).Where(f => f is not null).ToHashSet(StringComparer.Ordinal);
-        var released = new List<int>();
         lock (_lock)
         {
-            var slots = Slots();
-            for (var i = 0; i < slots.Length; i++)
+            if (EnsureKey() is null)
             {
-                if (slots[i].State == SlotState.Assigned && !live.Contains(slots[i].Owner!))
-                {
-                    MarkPurgingLocked(i);
-                    released.Add(i);
-                }
+                return new SlotSweep(Array.Empty<int>(), 0);
             }
-        }
 
-        return released;
+            var users = existingUsers();
+            if (users.Count == 0)
+            {
+                return new SlotSweep(Array.Empty<int>(), 0);
+            }
+
+            var live = users.Where(u => u != Guid.Empty).Select(Fingerprint).Where(f => f is not null).ToHashSet(StringComparer.Ordinal);
+            var slots = Slots();
+            var assigned = slots.Count(s => s.State == SlotState.Assigned);
+            var missing = Enumerable.Range(0, slots.Length)
+                .Where(i => slots[i].State == SlotState.Assigned && !live.Contains(slots[i].Owner!))
+                .ToList();
+            if (missing.Count > Math.Max(2, assigned / 4))
+            {
+                return new SlotSweep(Array.Empty<int>(), missing.Count);
+            }
+
+            foreach (var slot in missing)
+            {
+                MarkPurgingLocked(slot);
+            }
+
+            return new SlotSweep(missing, 0);
+        }
     }
 
     /// <summary>

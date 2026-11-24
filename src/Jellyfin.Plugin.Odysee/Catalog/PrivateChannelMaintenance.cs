@@ -1,10 +1,12 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Events.Users;
 using Jellyfin.Plugin.Odysee.Configuration;
+using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Domain;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Entities;
@@ -156,6 +158,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     private readonly ILogger<PrivateChannelMaintenance> _logger;
     private readonly TimeProvider _time;
     private readonly ChannelRegistries? _channels;
+    private readonly RecentErrors? _errors;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
 
@@ -170,6 +173,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     /// <param name="logger">Journal.</param>
     /// <param name="time">Horloge.</param>
     /// <param name="channels">Registres des chaînes (supprimés avec l'emplacement).</param>
+    /// <param name="errors">Erreurs récentes (page d'administration).</param>
     public PrivateChannelMaintenance(
         IPrivateChannelMaintenanceHost host,
         PrivateChannelDirectory directory,
@@ -178,9 +182,11 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         IPluginConfigurationAccessor configuration,
         ILogger<PrivateChannelMaintenance> logger,
         TimeProvider time,
-        ChannelRegistries? channels = null)
+        ChannelRegistries? channels = null,
+        RecentErrors? errors = null)
     {
         _channels = channels;
+        _errors = errors;
         _host = host;
         _directory = directory;
         _registries = registries;
@@ -256,9 +262,17 @@ public sealed class PrivateChannelMaintenance : BackgroundService
             await Step("migration", () => MigrateLegacyAsync(cancellationToken)).ConfigureAwait(false);
             await Step("release", () =>
             {
-                foreach (var slot in _directory.Slots.ReleaseMissing(_host.GetUserIds()))
+                var sweep = _directory.Slots.ReleaseMissing(_host.GetUserIds);
+                foreach (var slot in sweep.Released)
                 {
                     _logger.LogInformation("Propriétaire disparu : emplacement {Slot} libéré", slot);
+                }
+
+                if (sweep.Withheld > 0)
+                {
+                    // Aucune donnée personnelle : seulement un nombre.
+                    _logger.LogWarning("Canaux Odysee privés : {Count} propriétaires introuvables d'un coup, aucune libération (à vérifier ; libération manuelle possible)", sweep.Withheld);
+                    _errors?.Record(OdyseeCapability.Catalog, "slot-sweep", "release", sweep.Withheld.ToString(CultureInfo.InvariantCulture) + " private channel owners missing at once: no slot released");
                 }
 
                 return Task.CompletedTask;
