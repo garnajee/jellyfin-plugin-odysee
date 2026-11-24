@@ -77,29 +77,33 @@ public class SearchLifecycleTests
 
         public FakeHost(SearchFolderStore store) => _store = store;
 
-        public HashSet<Guid> Existing { get; } = new();
+        public Dictionary<Guid, Guid> Existing { get; } = new();
 
         public List<string> Listed { get; } = new();
 
         public System.Collections.Concurrent.ConcurrentQueue<Guid> Refreshed { get; } = new(); // appelé en parallèle (RefreshParallelism)
 
-        public List<SearchFolderRef> Folders { get; } = new();
-
-        public List<Guid> Deleted { get; } = new();
-
         public HashSet<Guid> Hidden { get; } = new();
 
         public bool ThrowOnVisible { get; set; }
 
-        public Guid GetVideoId(string externalId) => ItemIdentity.ComputeVideoId(externalId);
+        public static string ScopeFor(int slot) => ItemIdentity.SlotScope(slot, 1);
 
-        public ItemPresence GetPresence(Guid itemId) => new(Existing.Contains(itemId), Guid.Empty);
+        public int? SlotOf(Guid userId) => userId == Alice ? 0 : userId == Bob ? 1 : 2;
 
-        public Task<IReadOnlyList<Guid>> ListFolderAsync(string externalId, CancellationToken cancellationToken)
+        public string? ScopeOf(int slot) => ScopeFor(slot);
+
+        public Guid GetVideoId(int slot, string externalId) => ItemIdentity.ComputeChannelItemId(externalId, "slot" + slot, ItemIdentity.VideoTypeFullName);
+
+        public Guid GetSearchFolderId(int slot) => new(slot + 1, 0, 0, new byte[8]);
+
+        public ItemPresence GetPresence(Guid itemId) => Existing.TryGetValue(itemId, out var parent) ? new ItemPresence(true, parent) : new ItemPresence(false, Guid.Empty);
+
+        public Task<IReadOnlyList<Guid>> ListSearchFolderAsync(int slot, CancellationToken cancellationToken)
         {
-            Listed.Add(externalId);
-            var claims = _store.ResolveClaims(externalId[ItemIdentity.SearchFolderPrefix.Length..]) ?? Array.Empty<CatalogEntry>();
-            return Task.FromResult<IReadOnlyList<Guid>>(claims.Select(c => GetVideoId(new FakeIdentity().GetItemExternalId(c.Claim.ClaimId!))).ToList());
+            Listed.Add(slot.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var claims = _store.ClaimsForSlot(slot);
+            return Task.FromResult<IReadOnlyList<Guid>>(claims.Select(c => GetVideoId(slot, new FakeIdentity().GetSlotItemExternalId(ScopeFor(slot), c.Claim.ClaimId!))).ToList());
         }
 
         public Task RefreshAsync(Guid itemId, CancellationToken cancellationToken)
@@ -109,14 +113,6 @@ public class SearchLifecycleTests
         }
 
         public bool IsVisibleTo(Guid userId) => ThrowOnVisible ? throw new InvalidOperationException("boom " + Secret) : !Hidden.Contains(userId);
-
-        public IReadOnlyList<SearchFolderRef> ListSearchFolders() => Folders.ToList();
-
-        public void DeleteFolder(Guid folderId)
-        {
-            Deleted.Add(folderId);
-            Folders.RemoveAll(f => f.Id == folderId);
-        }
     }
 
     private sealed class FakePrincipal : ISearchPrincipalAccessor
@@ -178,8 +174,8 @@ public class SearchLifecycleTests
         var rig = new Rig();
         rig.Text.Ids = new[] { Rig.Id('b'), Rig.Id('a'), Rig.Id('c') };
         rig.Principal.User = Alice;
-        var existing = rig.Host.GetVideoId(new FakeIdentity().GetItemExternalId(Rig.Id('a')));
-        rig.Host.Existing.Add(existing);
+        var existing = rig.Host.GetVideoId(0, new FakeIdentity().GetSlotItemExternalId(FakeHost.ScopeFor(0), Rig.Id('a')));
+        rig.Host.Existing[existing] = Guid.NewGuid(); // déjà dans « Tendances » du canal d'Alice
 
         var results = await rig.Search(Alice, "linux");
 
@@ -202,7 +198,7 @@ public class SearchLifecycleTests
         await rig.Search(Alice, Secret + "2");
 
         Assert.DoesNotContain(rig.Host.Listed, e => e.Contains(Secret, StringComparison.OrdinalIgnoreCase));
-        Assert.All(rig.Host.Listed, e => Assert.Matches("^search:[a-z2-7]{26}:[a-z2-7]{16}$", e));
+        Assert.All(rig.Host.Listed, e => Assert.Equal("0", e)); // dossier « Recherche » de l'emplacement d'Alice
         Assert.All(rig.ProviderLog.Lines.Concat(rig.MaterializerLog.Lines), l => Assert.DoesNotContain(Secret, l.Text, StringComparison.OrdinalIgnoreCase));
         Assert.Contains(rig.MaterializerLog.Lines, l => l.Level == LogLevel.Warning);
 
@@ -270,25 +266,23 @@ public class SearchLifecycleTests
     }
 
     [Fact]
-    public async Task Identity_RequestedUserDifferentFromPrincipal_ApiKey_OrNoContext_IsAnonymous()
+    public async Task Identity_RequestedUserDifferentFromPrincipal_ApiKey_OrNoContext_GetsNothing_OwnerSearchGoesToHisSlot()
     {
         var rig = new Rig();
         rig.Text.Ids = new[] { Rig.Id('a') };
-        Assert.True(rig.Store.TryFingerprint(Guid.Empty, "linux", out var anonymous, out _));
-        Assert.True(rig.Store.TryFingerprint(Bob, "linux", out var bobFingerprint, out _));
 
         rig.Principal.User = Alice; // administrateur Alice, userId=Bob
-        await rig.Search(Bob, "linux");
+        Assert.Empty(await rig.Search(Bob, "linux"));
         rig.Principal.User = null; // clé API ou aucun contexte
-        await rig.Search(Bob, "linux2");
-        rig.Principal.User = Bob;
-        await rig.Search(Bob, "linux3");
+        Assert.Empty(await rig.Search(Bob, "linux2"));
+        Assert.Empty(rig.Host.Listed);
+        Assert.Equal(0, rig.Text.Calls);
 
-        Assert.StartsWith("search:" + anonymous + ":", rig.Host.Listed[0], StringComparison.Ordinal);
-        Assert.NotEqual(anonymous, bobFingerprint);
-        Assert.DoesNotContain(rig.Host.Listed.Take(2), e => e.Contains(bobFingerprint, StringComparison.Ordinal));
-        Assert.True(rig.Store.TryFingerprint(Bob, "linux3", out var bob3, out _));
-        Assert.StartsWith("search:" + bob3 + ":", rig.Host.Listed[2], StringComparison.Ordinal);
+        rig.Principal.User = Bob;
+        Assert.Single(await rig.Search(Bob, "linux3"));
+        Assert.Equal(new[] { "1" }, rig.Host.Listed);
+        Assert.Single(rig.Store.ClaimsForSlot(1));
+        Assert.Empty(rig.Store.ClaimsForSlot(0)); // rien chez Alice
     }
 
     [Fact]
@@ -370,53 +364,40 @@ public class SearchLifecycleTests
     }
 
     [Fact]
-    public void Purge_RemovesExpiredOrphanedAndLegacyClearTermFolders_KeepsLiveOnes()
+    public async Task Purge_RelistsTheSearchFolder_OnlyWhenTheLiveSearchesOfASlotChange()
     {
         var time = new FixedTimeProvider(Claims.Now);
         var store = new SearchFolderStore(new FakeKeyStore(), time);
         var host = new FakeHost(store);
-        var liveEntry = store.Acquire(Alice, "live", "live").Entry!;
-        liveEntry.Done.TrySetResult();
-        var oldEntry = store.Acquire(Alice, "old", "old").Entry!;
-        oldEntry.Done.TrySetResult();
-        var (liveId, oldId, legacyId, orphanId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        host.Folders.AddRange(new[]
-        {
-            new SearchFolderRef(liveId, liveEntry.ExternalId),
-            new SearchFolderRef(oldId, oldEntry.ExternalId),
-            new SearchFolderRef(legacyId, "search:" + Secret),
-            new SearchFolderRef(orphanId, "search:abcdefghijklmnopqrstuvwxyz:aaaaaaaaaaaaaaaa"),
-        });
-        var purge = new SearchPurgeService(store, host, NullLogger<SearchPurgeService>.Instance, time);
+        using var slots = new TestSlots();
+        Assert.Equal(0, slots.Store.GetOrAssign(Alice));
+        store.Acquire(Alice, "live", "live", 0).Entry!.Done.TrySetResult();
+        var purge = new SearchPurgeService(store, host, slots.Store, NullLogger<SearchPurgeService>.Instance, time);
 
-        Assert.Equal(2, purge.PurgeOnce()); // prototype en clair et orphelin (après redémarrage)
-        Assert.Equivalent(new[] { legacyId, orphanId }, host.Deleted);
+        Assert.Equal(1, await purge.PurgeOnceAsync(default)); // premier passage (après un redémarrage : purge de tout)
+        Assert.Equal(0, await purge.PurgeOnceAsync(default)); // rien n'a changé
 
-        time.Now = time.Now.AddMinutes(30);
-        _ = store.Resolve(liveEntry.Fingerprint + ":" + liveEntry.Nonce); // utilisé : reste
-        time.Now = time.Now.AddMinutes(31);
-        host.Deleted.Clear();
-        purge.PurgeOnce();
-        Assert.Equal(new[] { oldId }, host.Deleted);
-        Assert.Equal(1, store.Count);
+        time.Now = time.Now.AddMinutes(61); // recherche expirée
+        Assert.Equal(1, await purge.PurgeOnceAsync(default));
+        Assert.Empty(store.ClaimsForSlot(0));
+        Assert.Equal(new[] { "0", "0" }, host.Listed);
     }
 
     [Fact]
-    public async Task StaleTermRecreated_KeepsPreviousFolderAliveFor1h_SoReturnedIdsSurvivePurge()
+    public async Task StaleTermRecreated_KeepsItsResultsInTheSearchFolder()
     {
         var rig = new Rig();
         rig.Principal.User = Alice;
         rig.Text.Ids = new[] { Rig.Id('a') };
-        await rig.Search(Alice, "linux");
-        var firstFolder = Assert.Single(rig.Host.Listed);
+        var first = Assert.Single(await rig.Search(Alice, "linux"));
+        rig.Host.Existing[first.ItemId] = rig.Host.GetSearchFolderId(0); // créé sous « Recherche »
         rig.Time.Now = rig.Time.Now.AddMinutes(6);
-        await rig.Search(Alice, "linux");
 
-        Assert.Equal(2, rig.Host.Listed.Count);
-        Assert.NotEqual(firstFolder, rig.Host.Listed[1]);
-        Assert.Contains(firstFolder, rig.Store.LiveExternalIds());
-        rig.Time.Now = rig.Time.Now.AddMinutes(61);
-        Assert.DoesNotContain(firstFolder, rig.Store.LiveExternalIds());
+        var second = Assert.Single(await rig.Search(Alice, "linux"));
+
+        Assert.Equal(first.ItemId, second.ItemId);
+        Assert.Single(rig.Host.Listed); // déjà présent : aucun nouveau listage
+        Assert.Single(rig.Store.ClaimsForSlot(0)); // gardé par la nouvelle entrée, sans doublon
     }
 
     [Fact]
@@ -464,7 +445,7 @@ public class SearchLifecycleTests
         var results = await rig.Search(Alice, "linux");
 
         Assert.Equal(2, results.Count);
-        Assert.Equal(2, rig.Store.Resolve(rig.Host.Listed[0][ItemIdentity.SearchFolderPrefix.Length..])!.Claims.Count);
+        Assert.Equal(2, rig.Store.ClaimsForSlot(0).Count);
     }
 
     [Fact]

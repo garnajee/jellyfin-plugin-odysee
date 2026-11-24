@@ -1,0 +1,568 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+using Jellyfin.Plugin.Odysee.Configuration;
+using Jellyfin.Plugin.Odysee.Diagnostics;
+using Jellyfin.Plugin.Odysee.Domain;
+using Jellyfin.Plugin.Odysee.Security;
+using MediaBrowser.Common.Configuration;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.Odysee.Catalog;
+
+/// <summary>État d'un emplacement de canal privé.</summary>
+public enum SlotState
+{
+    /// <summary>Libre : peut être affecté.</summary>
+    Free = 0,
+
+    /// <summary>Affecté à un utilisateur.</summary>
+    Assigned,
+
+    /// <summary>Libéré, en attente de purge de ses lignes en base : jamais réaffecté avant la purge.</summary>
+    Purging,
+}
+
+/// <summary>Instantané d'un emplacement (aucun Id utilisateur en clair).</summary>
+/// <param name="Slot">Emplacement.</param>
+/// <param name="State">État.</param>
+/// <param name="Generation">Génération d'affectation (0 : jamais affecté).</param>
+/// <param name="PlaylistId">Playlist « Historique Odysee » du propriétaire, si créée.</param>
+public sealed record SlotInfo(int Slot, SlotState State, int Generation, Guid? PlaylistId);
+
+/// <summary>Affectation d'un emplacement.</summary>
+/// <param name="slot">Emplacement affecté.</param>
+public sealed class SlotAssignedEventArgs(int slot) : EventArgs
+{
+    /// <summary>Gets l'emplacement affecté.</summary>
+    public int Slot { get; } = slot;
+}
+
+/// <summary>
+/// Magasin persistant des emplacements de canaux privés (ADR-002 §9) : <c>DataPath/odysee/slots.json</c> en 0600,
+/// écriture atomique. Les propriétaires y sont des empreintes HMAC (clé <c>slots</c> du magasin de clés), jamais
+/// des Id en clair. Chaque affectation incrémente la génération de l'emplacement, qui entre dans tous les Id externes
+/// (<see cref="ItemIdentity.SlotScope"/>) : un nouvel occupant n'hérite d'aucune ligne de l'ancien, même si la purge a
+/// échoué. Un emplacement libéré passe par l'état <see cref="SlotState.Purging"/> et n'est réaffecté qu'après la purge.
+/// </summary>
+public sealed class UserSlotStore : IPrivateChannelStatus
+{
+    /// <summary>Nom de la clé des emplacements (noms de fournisseur et empreintes).</summary>
+    public const string KeyName = "slots";
+
+    private const string FileName = "slots.json";
+
+    private readonly IPluginKeyStore _keys;
+    private readonly string _directory;
+    private readonly string _path;
+    private readonly Func<int> _capacity;
+    private readonly ILogger<UserSlotStore> _logger;
+    private readonly object _lock = new();
+    private readonly ConcurrentDictionary<Guid, string> _fingerprints = new();
+    private readonly long[] _epochs = new long[ItemIdentity.MaxSlots];
+    private Entry[]? _slots;
+    private byte[]? _key;
+    private string[]? _names;
+    private bool _keyChecked;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UserSlotStore"/> class.
+    /// </summary>
+    /// <param name="keys">Magasin de clés.</param>
+    /// <param name="paths">Chemins du serveur.</param>
+    /// <param name="configuration">Configuration (capacité).</param>
+    /// <param name="logger">Journal.</param>
+    public UserSlotStore(IPluginKeyStore keys, IApplicationPaths paths, IPluginConfigurationAccessor configuration, ILogger<UserSlotStore> logger)
+        : this(
+            keys,
+            Path.Combine((paths ?? throw new ArgumentNullException(nameof(paths))).DataPath, "odysee"),
+            () => configuration.Current.UserChannelSlots,
+            logger)
+    {
+    }
+
+    internal UserSlotStore(IPluginKeyStore keys, string directory, Func<int> capacity, ILogger<UserSlotStore> logger)
+    {
+        _keys = keys;
+        _directory = directory;
+        _path = Path.Combine(directory, FileName);
+        _capacity = capacity;
+        _logger = logger;
+
+        // Époque de cache initiale tirée de l'horloge : une époque déjà vue avant un redémarrage (fichier de cache de
+        // 3 h encore frais) n'est jamais réutilisée.
+        var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Array.Fill(_epochs, start);
+    }
+
+    /// <summary>Raised when un emplacement vient d'être affecté (hors verrou).</summary>
+    public event EventHandler<SlotAssignedEventArgs>? SlotAssigned;
+
+    /// <summary>Gets a value indicating whether la clé des emplacements est chargée.</summary>
+    public bool IsAvailable => EnsureKey() is not null;
+
+    /// <summary>Gets la capacité courante (emplacements affectables), bornée à [2, 32].</summary>
+    public int Capacity => Math.Clamp(_capacity(), ConfigurationValidator.MinUserChannelSlots, ItemIdentity.MaxSlots);
+
+    /// <summary>
+    /// Nom de fournisseur d'un emplacement. Clé indisponible : nom de repli fixe, jamais « Odysee » (le canal est alors
+    /// désactivé pour tous).
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>Le nom.</returns>
+    public string ProviderName(int slot)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, ItemIdentity.MaxSlots);
+        if (_names is { } names)
+        {
+            return names[slot];
+        }
+
+        lock (_lock)
+        {
+            if (_names is null && EnsureKey() is { } key)
+            {
+                _names = Enumerable.Range(0, ItemIdentity.MaxSlots).Select(s => ItemIdentity.ComputeProviderName(key, s)).ToArray();
+            }
+
+            return _names?[slot] ?? "odysee-unavailable-" + slot.ToString("D2", CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>
+    /// Emplacement d'un utilisateur, sans affectation.
+    /// </summary>
+    /// <param name="userId">Utilisateur.</param>
+    /// <returns>L'emplacement, ou null.</returns>
+    public int? FindSlot(Guid userId)
+    {
+        if (userId == Guid.Empty || Fingerprint(userId) is not { } fingerprint)
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            var slots = Slots();
+            for (var i = 0; i < slots.Length; i++)
+            {
+                if (slots[i].State == SlotState.Assigned && FixedEquals(slots[i].Owner, fingerprint))
+                {
+                    return i;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Emplacement d'un utilisateur ; affecte le premier emplacement libre (sous la capacité) s'il n'en a pas.
+    /// </summary>
+    /// <param name="userId">Utilisateur existant.</param>
+    /// <returns>L'emplacement, ou null (pool plein, clé indisponible).</returns>
+    public int? GetOrAssign(Guid userId)
+    {
+        if (FindSlot(userId) is { } existing)
+        {
+            return existing;
+        }
+
+        if (userId == Guid.Empty || Fingerprint(userId) is not { } fingerprint)
+        {
+            return null;
+        }
+
+        int assigned;
+        lock (_lock)
+        {
+            var slots = Slots();
+            for (var i = 0; i < slots.Length; i++)
+            {
+                if (slots[i].State == SlotState.Assigned && FixedEquals(slots[i].Owner, fingerprint))
+                {
+                    return i;
+                }
+            }
+
+            var capacity = Capacity;
+            var free = Array.FindIndex(slots, 0, capacity, s => s.State == SlotState.Free);
+            if (free < 0)
+            {
+                return null;
+            }
+
+            var entry = slots[free];
+            entry.State = SlotState.Assigned;
+            entry.Owner = fingerprint;
+            entry.Generation = checked(entry.Generation + 1);
+            entry.Playlist = null;
+            Interlocked.Increment(ref _epochs[free]);
+            Save();
+            assigned = free;
+        }
+
+        _logger.LogInformation("Canal Odysee privé : emplacement {Slot} affecté (génération {Generation})", assigned, Generation(assigned));
+        SlotAssigned?.Invoke(this, new SlotAssignedEventArgs(assigned));
+        return assigned;
+    }
+
+    /// <summary>
+    /// Indique si l'utilisateur est le propriétaire de l'emplacement.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <param name="userId">Utilisateur.</param>
+    /// <returns>Vrai si propriétaire.</returns>
+    public bool IsOwner(int slot, Guid userId) => userId != Guid.Empty && FindSlot(userId) == slot;
+
+    /// <summary>
+    /// Génération d'affectation d'un emplacement (0 s'il n'a jamais été affecté).
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>La génération.</returns>
+    public int Generation(int slot)
+    {
+        lock (_lock)
+        {
+            return Slots()[slot].Generation;
+        }
+    }
+
+    /// <summary>
+    /// Portée d'identité d'un emplacement affecté (null s'il ne l'est pas).
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>La portée.</returns>
+    public string? Scope(int slot)
+    {
+        lock (_lock)
+        {
+            var entry = Slots()[slot];
+            return entry.State == SlotState.Assigned ? ItemIdentity.SlotScope(slot, entry.Generation) : null;
+        }
+    }
+
+    /// <summary>
+    /// Époque de cache d'un emplacement (clé <c>IHasCacheKey</c>) : l'incrémenter force un listage frais de tous ses
+    /// dossiers au prochain accès.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>L'époque.</returns>
+    public long CacheEpoch(int slot) => Interlocked.Read(ref _epochs[slot]);
+
+    /// <summary>
+    /// Incrémente l'époque de cache d'un emplacement.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    public void BumpCacheEpoch(int slot) => Interlocked.Increment(ref _epochs[slot]);
+
+    /// <summary>Instantané de tous les emplacements.</summary>
+    /// <returns>Les emplacements.</returns>
+    public IReadOnlyList<SlotInfo> Snapshot()
+    {
+        lock (_lock)
+        {
+            return Slots().Select((e, i) => new SlotInfo(i, e.State, e.Generation, e.Playlist)).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Mémorise la playlist d'historique d'un emplacement affecté.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <param name="playlistId">Playlist (null : oubliée).</param>
+    public void SetPlaylist(int slot, Guid? playlistId)
+    {
+        lock (_lock)
+        {
+            var entry = Slots()[slot];
+            if (entry.State == SlotState.Assigned && entry.Playlist != playlistId)
+            {
+                entry.Playlist = playlistId;
+                Save();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Libère l'emplacement d'un utilisateur (suppression de l'utilisateur) : il passe en attente de purge.
+    /// </summary>
+    /// <param name="userId">Utilisateur.</param>
+    /// <returns>L'emplacement libéré, ou null.</returns>
+    public int? Release(Guid userId)
+    {
+        if (FindSlot(userId) is not { } slot)
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            MarkPurgingLocked(slot);
+        }
+
+        _fingerprints.TryRemove(userId, out _);
+        return slot;
+    }
+
+    /// <summary>
+    /// Libère les emplacements dont le propriétaire n'est plus un utilisateur existant (balayage périodique, au cas où
+    /// l'événement de suppression aurait été manqué).
+    /// </summary>
+    /// <param name="existingUsers">Utilisateurs existants.</param>
+    /// <returns>Les emplacements libérés.</returns>
+    public IReadOnlyList<int> ReleaseMissing(IEnumerable<Guid> existingUsers)
+    {
+        ArgumentNullException.ThrowIfNull(existingUsers);
+        var live = existingUsers.Select(Fingerprint).Where(f => f is not null).ToHashSet(StringComparer.Ordinal);
+        var released = new List<int>();
+        lock (_lock)
+        {
+            var slots = Slots();
+            for (var i = 0; i < slots.Length; i++)
+            {
+                if (slots[i].State == SlotState.Assigned && !live.Contains(slots[i].Owner!))
+                {
+                    MarkPurgingLocked(i);
+                    released.Add(i);
+                }
+            }
+        }
+
+        return released;
+    }
+
+    /// <summary>
+    /// Termine la purge d'un emplacement : il redevient libre.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    public void CompletePurge(int slot)
+    {
+        lock (_lock)
+        {
+            var entry = Slots()[slot];
+            if (entry.State == SlotState.Purging)
+            {
+                entry.State = SlotState.Free;
+                Save();
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public PrivateChannelStatus GetStatus()
+    {
+        var slots = Snapshot();
+        return new PrivateChannelStatus(
+            Capacity,
+            slots.Count,
+            slots.Count(s => s.State == SlotState.Assigned),
+            slots.Count(s => s.State == SlotState.Purging),
+            IsAvailable);
+    }
+
+    private static bool FixedEquals(string? left, string right)
+        => left is not null && CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.ASCII.GetBytes(left),
+            System.Text.Encoding.ASCII.GetBytes(right));
+
+    private void MarkPurgingLocked(int slot)
+    {
+        var entry = Slots()[slot];
+        entry.State = SlotState.Purging;
+        entry.Owner = null;
+        entry.Playlist = null;
+        Interlocked.Increment(ref _epochs[slot]);
+        Save();
+        _logger.LogInformation("Canal Odysee privé : emplacement {Slot} libéré, purge en attente", slot);
+    }
+
+    private string? Fingerprint(Guid userId)
+    {
+        if (_fingerprints.TryGetValue(userId, out var cached))
+        {
+            return cached;
+        }
+
+        if (EnsureKey() is not { } key)
+        {
+            return null;
+        }
+
+        var value = ItemIdentity.ComputeOwnerFingerprint(key, userId);
+        if (_fingerprints.Count > 4096)
+        {
+            _fingerprints.Clear();
+        }
+
+        _fingerprints[userId] = value;
+        return value;
+    }
+
+    private byte[]? EnsureKey()
+    {
+        if (_keyChecked)
+        {
+            return _key;
+        }
+
+        lock (_lock)
+        {
+            if (!_keyChecked)
+            {
+                var existed = _keys.KeyFileExists(KeyName);
+                var result = _keys.GetOrCreateKey(KeyName, CorruptKeyPolicy.Fail);
+                _key = result.Key?.ToArray();
+                if (_key is null)
+                {
+                    _logger.LogError("Clé des canaux Odysee privés illisible ({Status}) : canaux désactivés", result.Status);
+                }
+                else if (!existed && File.Exists(_path))
+                {
+                    // Clé perdue alors que des emplacements existent : les empreintes ne correspondent plus. Tous les
+                    // emplacements passent en purge, avec une génération neuve (jamais d'héritage de lignes).
+                    _logger.LogWarning("Clé des canaux Odysee privés recréée : tous les emplacements sont réinitialisés");
+                    ResetAllLocked();
+                }
+
+                _keyChecked = true;
+            }
+
+            return _key;
+        }
+    }
+
+    private Entry[] Slots()
+    {
+        if (_slots is not null)
+        {
+            return _slots;
+        }
+
+        _slots = Load();
+        return _slots;
+    }
+
+    private Entry[] Load()
+    {
+        var slots = Enumerable.Range(0, ItemIdentity.MaxSlots).Select(_ => new Entry()).ToArray();
+        try
+        {
+            if (!File.Exists(_path))
+            {
+                return slots;
+            }
+
+            var state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(_path)) ?? throw new JsonException("vide");
+            foreach (var stored in state.Slots ?? new List<StoredSlot>())
+            {
+                if (stored.Slot is < 0 or >= ItemIdentity.MaxSlots || stored.Generation < 0)
+                {
+                    throw new JsonException("emplacement invalide");
+                }
+
+                var entry = slots[stored.Slot];
+                entry.Generation = stored.Generation;
+                entry.State = stored.State;
+                entry.Owner = stored.State == SlotState.Assigned ? stored.Owner : null;
+                entry.Playlist = stored.Playlist;
+                if (entry.State == SlotState.Assigned && (entry.Owner is not { Length: ItemIdentity.ExternalIdLength } || entry.Generation < 1))
+                {
+                    throw new JsonException("propriétaire invalide");
+                }
+            }
+
+            return slots;
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // Jamais de redistribution silencieuse (fuite : un utilisateur recevrait le canal d'un autre) : le fichier
+            // est mis de côté, tous les emplacements passent en purge avec une génération neuve.
+            _logger.LogError("Magasin des canaux Odysee privés illisible ({ErrorType}) : emplacements réinitialisés", ex.GetType().Name);
+            try
+            {
+                File.Move(_path, _path + ".corrupt", overwrite: true);
+            }
+            catch (Exception moveEx) when (moveEx is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning("Magasin illisible non déplacé ({ErrorType})", moveEx.GetType().Name);
+            }
+
+            _slots = slots;
+            ResetAllLocked();
+            return slots;
+        }
+    }
+
+    private void ResetAllLocked()
+    {
+        var slots = Slots();
+        var generation = RandomNumberGenerator.GetInt32(1_000_000, 1_000_000_000);
+        foreach (var entry in slots)
+        {
+            entry.State = SlotState.Purging;
+            entry.Owner = null;
+            entry.Playlist = null;
+            entry.Generation = Math.Max(entry.Generation, generation);
+        }
+
+        Save();
+    }
+
+    private void Save()
+    {
+        var state = new State
+        {
+            Slots = (_slots ?? Array.Empty<Entry>())
+                .Select((e, i) => new StoredSlot { Slot = i, State = e.State, Generation = e.Generation, Owner = e.Owner, Playlist = e.Playlist })
+                .Where(s => s.Generation > 0 || s.State != SlotState.Free)
+                .ToList(),
+        };
+
+        try
+        {
+            AtomicFile.EnsurePrivateDirectory(_directory);
+            AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(state), overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError("Magasin des canaux Odysee privés non enregistré ({ErrorType})", ex.GetType().Name);
+        }
+    }
+
+    private sealed class Entry
+    {
+        public SlotState State { get; set; }
+
+        public int Generation { get; set; }
+
+        public string? Owner { get; set; }
+
+        public Guid? Playlist { get; set; }
+    }
+
+    private sealed class State
+    {
+        public List<StoredSlot>? Slots { get; set; }
+    }
+
+    private sealed class StoredSlot
+    {
+        public int Slot { get; set; }
+
+        public SlotState State { get; set; }
+
+        public int Generation { get; set; }
+
+        public string? Owner { get; set; }
+
+        public Guid? Playlist { get; set; }
+    }
+}

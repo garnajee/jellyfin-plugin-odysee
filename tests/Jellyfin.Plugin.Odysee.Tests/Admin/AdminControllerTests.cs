@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Odysee.Admin;
 using Jellyfin.Plugin.Odysee.Caching;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Playback;
 using Jellyfin.Plugin.Odysee.Security;
@@ -63,7 +62,7 @@ public sealed class AdminControllerTests : IDisposable
     [Fact]
     public void Stats_AreSerializable_AndCarryNoUserIdNorName_OnlyFingerprints()
     {
-        var gate = new PlaybackGate(new OdyseeItemLookup(Proxy.Create<ILibraryManager>((_, _) => null)), new TestVerifier());
+        var gate = new PlaybackGate(new PrivateFixture(Proxy.Create<ILibraryManager>((_, _) => null)).Lookup, new TestVerifier());
         var user = Guid.Parse("9b2f1c3e-aaaa-4bbb-8ccc-1234567890ab");
         var key = gate.UserKey(user);
         Assert.Equal(key, gate.UserKey(user)); // stable pour un même utilisateur

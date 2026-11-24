@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -9,10 +11,10 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Search;
 
 /// <summary>
-/// Purge des dossiers de recherche (ADR-002 §7) : toutes les 15 min, supprime par l'API officielle les dossiers du canal
-/// dont l'Id externe <c>search:...</c> ne correspond à aucune entrée vivante de la table en mémoire. Le balayage part
-/// de la base, pas de la table : après un redémarrage la table est vide, et les dossiers du prototype
-/// (<c>search:&lt;terme en clair&gt;</c>) sont supprimés eux aussi, ce qui retire tout terme déjà écrit.
+/// Purge des résultats de recherche expirés (ADR-002 §7, §9) : toutes les 15 min, relit le dossier « Recherche » de
+/// chaque canal privé dont l'ensemble des recherches vivantes a changé (expiration après 1 h sans usage, éviction) ;
+/// le listage supprime par l'API officielle les vidéos qui n'y figurent plus (les vidéos regardées passent dans
+/// « Conservées »). Aucun terme n'est jamais en base.
 /// </summary>
 public sealed class SearchPurgeService : BackgroundService
 {
@@ -21,64 +23,69 @@ public sealed class SearchPurgeService : BackgroundService
 
     private readonly SearchFolderStore _store;
     private readonly ISearchHost _host;
+    private readonly UserSlotStore _slots;
     private readonly ILogger<SearchPurgeService> _logger;
     private readonly TimeProvider _time;
     private readonly IOdyseeSettings? _settings;
+    private readonly Dictionary<int, string> _signatures = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchPurgeService"/> class.
     /// </summary>
-    /// <param name="store">Dossiers en mémoire.</param>
+    /// <param name="store">Recherches en mémoire.</param>
     /// <param name="host">Opérations de l'hôte.</param>
+    /// <param name="slots">Emplacements.</param>
     /// <param name="logger">Journal.</param>
     /// <param name="time">Horloge.</param>
     /// <param name="settings">Réglages (interrupteur général).</param>
-    public SearchPurgeService(SearchFolderStore store, ISearchHost host, ILogger<SearchPurgeService> logger, TimeProvider time, IOdyseeSettings? settings = null)
+    public SearchPurgeService(SearchFolderStore store, ISearchHost host, UserSlotStore slots, ILogger<SearchPurgeService> logger, TimeProvider time, IOdyseeSettings? settings = null)
     {
         _settings = settings;
         _store = store;
         _host = host;
+        _slots = slots;
         _logger = logger;
         _time = time;
     }
 
     /// <summary>Une passe de purge ; ne lève jamais.</summary>
-    /// <returns>Le nombre de dossiers supprimés.</returns>
-    public int PurgeOnce()
+    /// <param name="cancellationToken">Annulation.</param>
+    /// <returns>Le nombre de dossiers « Recherche » relus.</returns>
+    public async Task<int> PurgeOnceAsync(CancellationToken cancellationToken)
     {
-        var removed = 0;
+        var relisted = 0;
         if (_settings is { Enabled: false })
         {
-            return removed;
+            return relisted;
         }
 
-        try
+        foreach (var slot in _slots.Snapshot().Where(s => s.State == SlotState.Assigned).Select(s => s.Slot))
         {
-            var live = _store.LiveExternalIds();
-            foreach (var folder in _host.ListSearchFolders().Where(f => !live.Contains(f.ExternalId)))
+            var signature = _store.LiveSignature(slot);
+            if (_signatures.TryGetValue(slot, out var previous) && string.Equals(previous, signature, StringComparison.Ordinal))
             {
-                try
-                {
-                    _host.DeleteFolder(folder.Id);
-                    removed++;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning("Purge d'un dossier de recherche impossible ({Type})", ex.GetType().Name);
-                }
+                continue;
+            }
+
+            try
+            {
+                // Premier passage après le démarrage : la table est vide, les résultats d'avant le redémarrage partent.
+                await _host.ListSearchFolderAsync(slot, cancellationToken).ConfigureAwait(false);
+                _signatures[slot] = signature;
+                relisted++;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning("Purge des résultats de recherche impossible ({Type})", ex.GetType().Name);
             }
         }
-        catch (Exception ex)
+
+        if (relisted > 0)
         {
-            _logger.LogWarning("Purge des dossiers de recherche impossible ({Type})", ex.GetType().Name);
+            _logger.LogDebug("Dossiers « Recherche » relus : {Count}", relisted);
         }
 
-        if (removed > 0)
-        {
-            _logger.LogDebug("Dossiers de recherche purgés : {Count}", removed);
-        }
-
-        return removed;
+        return relisted;
     }
 
     /// <inheritdoc />
@@ -87,11 +94,11 @@ public sealed class SearchPurgeService : BackgroundService
         try
         {
             // Délai initial : la base peut ne pas être prête au démarrage.
-            await Task.Delay(TimeSpan.FromMinutes(1), _time, stoppingToken).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMinutes(2), _time, stoppingToken).ConfigureAwait(false);
             using var timer = new PeriodicTimer(Period, _time);
             do
             {
-                PurgeOnce();
+                await PurgeOnceAsync(stoppingToken).ConfigureAwait(false);
             }
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
         }

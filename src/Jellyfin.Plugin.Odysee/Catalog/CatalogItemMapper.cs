@@ -41,6 +41,21 @@ public sealed class CatalogItemMapper
     /// <param name="entries">Entrées retenues par <see cref="FolderCatalog"/>.</param>
     /// <returns>Les éléments de canal.</returns>
     public List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries)
+        => Map(entries, _identity.GetItemExternalId);
+
+    /// <summary>
+    /// Convertit les entrées d'un dossier d'un canal privé : Id externes de la portée de l'emplacement.
+    /// </summary>
+    /// <param name="entries">Entrées retenues.</param>
+    /// <param name="scope">Portée de l'emplacement (<see cref="ItemIdentity.SlotScope"/>).</param>
+    /// <returns>Les éléments de canal.</returns>
+    public List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries, string scope)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scope);
+        return Map(entries, claimId => _identity.GetSlotItemExternalId(scope, claimId));
+    }
+
+    private List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries, Func<string, string> externalId)
     {
         ArgumentNullException.ThrowIfNull(entries);
         var rating = _settings.OfficialRating;
@@ -57,14 +72,14 @@ public sealed class CatalogItemMapper
                 case ClaimAvailability.Playable:
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
-                        _identity.GetItemExternalId(claimId),
+                        externalId(claimId),
                         rating,
                         includeStudios: PopulateStudios));
                     break;
                 case ClaimAvailability.Unavailable when _settings.ShowRestrictedAsUnavailable:
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
-                        _identity.GetItemExternalId(claimId),
+                        externalId(claimId),
                         rating,
                         decision.Reason,
                         PopulateStudios));

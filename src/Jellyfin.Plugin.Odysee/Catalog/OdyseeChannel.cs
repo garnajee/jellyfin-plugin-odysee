@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
@@ -15,23 +16,22 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Canal « Odysee » : dossiers Tendances et Récents ; dossiers cachés « search:&lt;terme&gt; » (recherche, lot L5) et
-/// « retention:&lt;n&gt; » (conservation). Il implémente <see cref="IDisableMediaSourceDisplay"/> : sans lui l'hôte
-/// n'appelle pas le fournisseur d'images dynamique pour les éléments du canal (ADR-005 §1, VÉRIFIÉ L0.5). Il
-/// implémente <see cref="IRequiresMediaInfoCallback"/> (source dynamique, ADR-003 §2, VÉRIFIÉ L0.1) et jamais
-/// <c>ISupportsMediaProbe</c> (ffprobe distant, ADR-002 §6 bis).
+/// Canal Odysee PRIVÉ d'un emplacement (ADR-002 §9) : le plugin en enregistre <see cref="ItemIdentity.MaxSlots"/>
+/// instances, chacune visible du seul utilisateur affecté à son emplacement (<see cref="IsEnabledFor"/>, filtre de
+/// <c>ChannelManager.GetChannelsInternalAsync</c> L219-237, v12.4). Racine : Abonnements, Chaînes, Tendances, Récents,
+/// Recherche, Conservées. Tous les Id externes (dossiers fixes compris) sont des HMAC de la portée de l'emplacement
+/// (emplacement + génération d'affectation) : non calculables, jamais hérités par un nouvel occupant.
+/// <para>
+/// Garde : un listage demandé au nom d'un autre utilisateur lève une exception (jamais une liste vide, qui ferait
+/// purger les éléments du propriétaire, <c>ChannelManager.cs</c> L755-776) ; <see cref="IHasCacheKey"/> sépare le cache
+/// de listage de 3 h par utilisateur et par époque de l'emplacement (spike v0.2 S2).
+/// </para>
+/// Il implémente <see cref="IDisableMediaSourceDisplay"/> (fournisseur d'images dynamique, ADR-005 §1) et
+/// <see cref="IRequiresMediaInfoCallback"/> (source dynamique, ADR-003 §2), jamais <c>ISupportsMediaProbe</c>.
 /// </summary>
-public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequiresMediaInfoCallback
+public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceDisplay, IRequiresMediaInfoCallback
 {
-    /// <summary>Identifiant du dossier Tendances.</summary>
-    public const string TrendingFolderId = ItemIdentity.TrendingFolderId;
-
-    /// <summary>Identifiant du dossier Récents.</summary>
-    public const string RecentFolderId = ItemIdentity.RecentFolderId;
-
-    /// <summary>Préfixe des dossiers de recherche (jamais listés à la racine).</summary>
-    public const string SearchFolderPrefix = ItemIdentity.SearchFolderPrefix;
-
+    private readonly int _slot;
     private readonly FolderCatalog _catalog;
     private readonly RetentionCatalog _retention;
     private readonly ISearchClaimSource _searches;
@@ -39,44 +39,64 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequi
     private readonly CatalogItemMapper _mapper;
     private readonly IOdyseeSettings _settings;
     private readonly IItemIdentityProvider _identity;
+    private readonly UserSlotStore _slots;
     private readonly ILogger<OdyseeChannel> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeChannel"/> class.
     /// </summary>
-    /// <param name="catalog">Contenu des dossiers (tendances, récents, recherche, conservation).</param>
-    /// <param name="retention">Contenu du dossier de conservation.</param>
-    /// <param name="searches">Dossiers de recherche en mémoire (le terme n'existe que là).</param>
+    /// <param name="slot">Emplacement (0 à 31).</param>
+    /// <param name="catalog">Contenu des dossiers (tendances, récents).</param>
+    /// <param name="retention">Contenu du dossier Conservées.</param>
+    /// <param name="searches">Résultats des recherches en mémoire.</param>
     /// <param name="sources">Fabrique de la source dynamique.</param>
     /// <param name="settings">Réglages.</param>
-    /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
+    /// <param name="identity">Identité des éléments.</param>
+    /// <param name="slots">Emplacements.</param>
     /// <param name="logger">Journal.</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
-    public OdyseeChannel(FolderCatalog catalog, RetentionCatalog retention, ISearchClaimSource searches, DynamicSourceFactory sources, IOdyseeSettings settings, IItemIdentityProvider identity, ILogger<OdyseeChannel> logger, TimeProvider? timeProvider = null)
+    public OdyseeChannel(
+        int slot,
+        FolderCatalog catalog,
+        RetentionCatalog retention,
+        ISearchClaimSource searches,
+        DynamicSourceFactory sources,
+        IOdyseeSettings settings,
+        IItemIdentityProvider identity,
+        UserSlotStore slots,
+        ILogger<OdyseeChannel> logger,
+        TimeProvider? timeProvider = null)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, ItemIdentity.MaxSlots);
+        _slot = slot;
         _identity = identity;
         _catalog = catalog;
         _retention = retention;
         _searches = searches;
         _sources = sources;
         _settings = settings;
+        _slots = slots;
         _mapper = new CatalogItemMapper(identity, settings, timeProvider);
         _logger = logger;
     }
 
+    /// <summary>Gets l'emplacement du canal.</summary>
+    public int Slot => _slot;
+
     /// <inheritdoc />
-    public string Name => OdyseeConstants.ChannelName;
+    /// <remarks>Nom de fournisseur opaque (<c>odysee-&lt;hex&gt;</c>), jamais le nom affiché « Odysee » (spike S1).</remarks>
+    public string Name => _slots.ProviderName(_slot);
 
     /// <inheritdoc />
     public string Description => "Vidéos gratuites d'Odysee, lecture directe sans transcodage.";
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format, pour ne pas servir un
-    /// listage en cache de l'ancien format. « 4 » : source dynamique, plus aucune source enregistrée (lot L7).
-    /// « 3- » : champs nettoyés, plus d'ImageUrl, éléments indisponibles (lot L4). « 2- » : Id externes à clé secrète.
+    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 5 » : canaux privés
+    /// (v0.2.0). « 4 » : source dynamique (lot L7). « 3- » : champs nettoyés (lot L4). « 2- » : Id externes à clé.
     /// </remarks>
-    public string DataVersion => "4";
+    public string DataVersion => "5";
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
@@ -95,16 +115,69 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequi
         DefaultSortFields = new List<ChannelItemSortField>(),
     };
 
+    /// <summary>
+    /// Clé logique d'un dossier fixe (entre dans son Id externe : ne jamais la changer).
+    /// </summary>
+    /// <param name="folder">Dossier.</param>
+    /// <returns>La clé.</returns>
+    public static string FolderKey(PrivateFolder folder) => folder switch
+    {
+        PrivateFolder.Subscriptions => "subscriptions",
+        PrivateFolder.Creators => "creators",
+        PrivateFolder.Trending => "trending",
+        PrivateFolder.Recent => "recent",
+        PrivateFolder.Search => "search",
+        PrivateFolder.Kept => "kept",
+        _ => throw new ArgumentOutOfRangeException(nameof(folder)),
+    };
+
+    /// <summary>
+    /// Nom affiché d'un dossier fixe.
+    /// </summary>
+    /// <param name="folder">Dossier.</param>
+    /// <returns>Le nom.</returns>
+    public static string FolderName(PrivateFolder folder) => folder switch
+    {
+        PrivateFolder.Subscriptions => "Abonnements",
+        PrivateFolder.Creators => "Chaînes",
+        PrivateFolder.Trending => "Tendances",
+        PrivateFolder.Recent => "Récents",
+        PrivateFolder.Search => "Recherche",
+        PrivateFolder.Kept => "Conservées",
+        _ => throw new ArgumentOutOfRangeException(nameof(folder)),
+    };
+
     /// <inheritdoc />
-    /// <remarks>Faux tant que la clé d'identité est indisponible (jamais régénérée silencieusement).</remarks>
-    public bool IsEnabledFor(string userId) => _settings.Enabled && _identity.IsAvailable;
+    /// <remarks>
+    /// Appelé à chaque requête et pour chaque canal (spike S3) : dictionnaire en mémoire, jamais d'exception (elle vaut
+    /// « faux » chez l'hôte). Affecte le premier emplacement libre à un utilisateur qui n'en a pas.
+    /// </remarks>
+    public bool IsEnabledFor(string userId)
+    {
+        try
+        {
+            return _settings.Enabled
+                && _identity.IsAvailable
+                && Guid.TryParse(userId, CultureInfo.InvariantCulture, out var id)
+                && id != Guid.Empty
+                && _slots.GetOrAssign(id) == _slot;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Canal Odysee privé : contrôle d'accès en échec ({ErrorType})", ex.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Cache de listage séparé par utilisateur et par époque de l'emplacement (aucun cache servi à un autre).</remarks>
+    public string GetCacheKey(string? userId)
+        => (userId ?? string.Empty) + "-" + _slots.CacheEpoch(_slot).ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public async Task<ChannelItemResult> GetChannelItems(InternalChannelItemQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        var folderId = query.FolderId;
-
         if (!_settings.Enabled)
         {
             // Interrupteur général coupé (ADR-006 §1) : exception plutôt que liste vide (qui ferait purger les éléments).
@@ -113,44 +186,49 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequi
 
         if (!_identity.IsAvailable)
         {
-            // Exception plutôt que liste vide : une liste vide ferait purger les éléments existants (deadIds).
             throw new InvalidOperationException("Clé d'identité Odysee indisponible : canal désactivé.");
         }
 
-        if (string.IsNullOrEmpty(folderId))
+        var scope = _slots.Scope(_slot) ?? throw new InvalidOperationException("Canal Odysee privé non affecté.");
+        if (query.UserId != Guid.Empty && !_slots.IsOwner(_slot, query.UserId))
         {
-            return RootFolders();
+            // Garde (spike S2) : jamais de liste vide, qui purgerait les éléments du propriétaire.
+            _logger.LogDebug("Canal Odysee privé {Slot} : listage refusé (utilisateur non propriétaire)", _slot);
+            throw new InvalidOperationException("Canal Odysee privé : accès refusé.");
+        }
+
+        if (string.IsNullOrEmpty(query.FolderId))
+        {
+            return RootFolders(scope);
         }
 
         IReadOnlyList<CatalogEntry> claims;
-        if (string.Equals(folderId, TrendingFolderId, StringComparison.Ordinal))
+        var folder = Resolve(scope, query.FolderId);
+        switch (folder)
         {
-            claims = await _catalog.GetTrendingAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
-        }
-        else if (string.Equals(folderId, RecentFolderId, StringComparison.Ordinal))
-        {
-            claims = await _catalog.GetRecentAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
-        }
-        else if (folderId.StartsWith(ItemIdentity.RetentionFolderPrefix, StringComparison.Ordinal))
-        {
-            // Le suffixe de génération est ignoré : seul le préfixe est analysé (ADR-002 §3 bis).
-            claims = await _retention.GetEntriesAsync(cancellationToken).ConfigureAwait(false);
-        }
-        else if (folderId.StartsWith(SearchFolderPrefix, StringComparison.Ordinal) && folderId.Length > SearchFolderPrefix.Length)
-        {
-            // Aucun appel Odysee : la matérialisation a déjà retenu les claims. Sans entrée (redémarrage, purge), liste
-            // vide : les enfants sont purgés, acceptable pour une recherche (ADR-002 §7).
-            claims = _searches.ResolveClaims(folderId[SearchFolderPrefix.Length..]) ?? Array.Empty<CatalogEntry>();
-        }
-        else
-        {
-            return new ChannelItemResult { Items = Array.Empty<ChannelItemInfo>(), TotalRecordCount = 0 };
+            case PrivateFolder.Trending:
+                claims = await _catalog.GetTrendingAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+                break;
+            case PrivateFolder.Recent:
+                claims = await _catalog.GetRecentAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
+                break;
+            case PrivateFolder.Kept:
+                claims = await _retention.GetEntriesAsync(_slot, scope, cancellationToken).ConfigureAwait(false);
+                break;
+            case PrivateFolder.Search:
+                // Aucun appel Odysee : la matérialisation a déjà retenu les claims. Après un redémarrage, liste vide :
+                // les résultats sont purgés (les vidéos regardées passent dans Conservées).
+                claims = _searches.ClaimsForSlot(_slot);
+                break;
+            default:
+                // Abonnements, Chaînes (étape B) ; dossier d'une génération antérieure : vide.
+                return new ChannelItemResult { Items = Array.Empty<ChannelItemInfo>(), TotalRecordCount = 0 };
         }
 
         // En cas d'échec Odysee, OdyseeApiException remonte volontairement : un résultat vide ferait purger
         // les éléments existants du dossier par ChannelManager (deadIds).
-        var items = MapClaims(claims);
-        _logger.LogDebug("Dossier {Folder} : {Count} éléments", folderId.StartsWith(SearchFolderPrefix, StringComparison.Ordinal) ? "search" : folderId.StartsWith(ItemIdentity.RetentionFolderPrefix, StringComparison.Ordinal) ? "retention" : folderId, items.Count);
+        var items = _mapper.Map(claims, scope);
+        _logger.LogDebug("Canal Odysee privé {Slot}, dossier {Folder} : {Count} éléments", _slot, folder, items.Count);
         return new ChannelItemResult { Items = items, TotalRecordCount = items.Count };
     }
 
@@ -169,9 +247,6 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequi
     public Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
         => _sources.GetMediaSourcesAsync(id, cancellationToken);
 
-    internal List<ChannelItemInfo> MapClaims(IReadOnlyList<CatalogEntry> entries)
-        => _mapper.Map(entries);
-
     /// <summary>
     /// Classification du canal correspondant à la classification des éléments (ADR-002 §5).
     /// </summary>
@@ -187,13 +262,33 @@ public sealed class OdyseeChannel : IChannel, IDisableMediaSourceDisplay, IRequi
             _ => ChannelParentalRating.UsPG13,
         };
 
-    private static ChannelItemResult RootFolders() => new()
+    private PrivateFolder? Resolve(string scope, string folderId)
     {
-        Items = new List<ChannelItemInfo>
+        foreach (var folder in Enum.GetValues<PrivateFolder>())
         {
-            new() { Id = TrendingFolderId, Name = "Tendances", Type = ChannelItemType.Folder, FolderType = ChannelFolderType.Container },
-            new() { Id = RecentFolderId, Name = "Récents", Type = ChannelItemType.Folder, FolderType = ChannelFolderType.Container },
-        },
-        TotalRecordCount = 2,
-    };
+            if (string.Equals(folderId, _identity.GetSlotFolderExternalId(scope, FolderKey(folder)), StringComparison.Ordinal))
+            {
+                return folder;
+            }
+        }
+
+        return null;
+    }
+
+    private ChannelItemResult RootFolders(string scope)
+    {
+        var items = new List<ChannelItemInfo>();
+        foreach (var folder in Enum.GetValues<PrivateFolder>())
+        {
+            items.Add(new ChannelItemInfo
+            {
+                Id = _identity.GetSlotFolderExternalId(scope, FolderKey(folder)),
+                Name = FolderName(folder),
+                Type = ChannelItemType.Folder,
+                FolderType = ChannelFolderType.Container,
+            });
+        }
+
+        return new ChannelItemResult { Items = items, TotalRecordCount = items.Count };
+    }
 }

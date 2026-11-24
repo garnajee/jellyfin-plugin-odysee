@@ -55,17 +55,26 @@ public sealed class SearchMaterializer
         try
         {
             // Pas de jeton de requête : le travail profite aux appels suivants ; les délais Odysee bornent la durée.
+            var scope = _host.ScopeOf(entry.Slot) ?? throw new InvalidOperationException("Emplacement non affecté.");
             var claims = await _catalog.SearchAsync(entry.Term, entry.TermKey, OdyseeConstants.FolderItemCount, CancellationToken.None).ConfigureAwait(false);
             var kept = new List<CatalogEntry>(claims.Count);
             var ranks = new Dictionary<Guid, int>();
             var rank = 0;
+            var searchFolder = _host.GetSearchFolderId(entry.Slot);
             foreach (var claim in claims)
             {
-                var id = _host.GetVideoId(_identity.GetItemExternalId(claim.Claim.ClaimId!));
-                if (_host.GetPresence(id).Exists)
+                var id = _host.GetVideoId(entry.Slot, _identity.GetSlotItemExternalId(scope, claim.Claim.ClaimId!));
+                var presence = _host.GetPresence(id);
+                if (presence.Exists)
                 {
-                    // Déjà en base : Id rendu tel quel (pas de bascule de parent), disponible immédiatement.
+                    // Déjà dans le canal privé de l'utilisateur (l'Id dépend de l'emplacement) : rendu tel quel,
+                    // disponible immédiatement. Déjà sous « Recherche » (recherche antérieure) : gardé dans cette
+                    // entrée, pour ne pas être purgé à l'expiration de l'autre.
                     entry.Publish(rank, id);
+                    if (presence.ParentId == searchFolder)
+                    {
+                        kept.Add(claim);
+                    }
                 }
                 else
                 {
@@ -77,9 +86,9 @@ public sealed class SearchMaterializer
             }
 
             entry.Claims = kept;
-            if (kept.Count > 0)
+            if (ranks.Count > 0)
             {
-                var created = await _host.ListFolderAsync(entry.ExternalId, CancellationToken.None).ConfigureAwait(false);
+                var created = await _host.ListSearchFolderAsync(entry.Slot, CancellationToken.None).ConfigureAwait(false);
                 await Parallel.ForEachAsync(
                     created.Where(ranks.ContainsKey),
                     new ParallelOptions { MaxDegreeOfParallelism = RefreshParallelism, CancellationToken = CancellationToken.None },

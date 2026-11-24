@@ -13,9 +13,10 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Registre de conservation (ADR-002 §3) : <c>claim_id</c> à garder et date de dernière activité, plus le compteur de
-/// génération du dossier de conservation (§3 bis). Fichier <c>DataPath/odysee/retention.json</c> en 0600, écriture
-/// atomique. <b>Aucun Id utilisateur.</b> Plafond de 2 000 claims, les plus anciens retirés en premier.
+/// Registre de conservation d'un emplacement (ADR-002 §3, §9) : <c>claim_id</c> regardés par le propriétaire et date de
+/// dernière activité. Fichier <c>DataPath/odysee/retention-sNN.json</c> en 0600, écriture atomique. <b>Aucun Id
+/// utilisateur.</b> Plafond de 2 000 claims, les plus anciens retirés en premier. (v0.1.0 : un seul registre partagé,
+/// <c>retention.json</c>, supprimé par la migration.)
 /// </summary>
 public sealed class RetentionRegistry : IDisposable
 {
@@ -49,9 +50,20 @@ public sealed class RetentionRegistry : IDisposable
     /// <param name="pluginDirectory">Dossier de données du plugin.</param>
     /// <param name="logger">Journal.</param>
     internal RetentionRegistry(string pluginDirectory, ILogger<RetentionRegistry> logger)
+        : this(pluginDirectory, FileName, logger)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RetentionRegistry"/> class (registre d'un emplacement).
+    /// </summary>
+    /// <param name="pluginDirectory">Dossier de données du plugin.</param>
+    /// <param name="fileName">Nom du fichier.</param>
+    /// <param name="logger">Journal.</param>
+    internal RetentionRegistry(string pluginDirectory, string fileName, ILogger<RetentionRegistry> logger)
     {
         _directory = pluginDirectory;
-        _path = Path.Combine(pluginDirectory, FileName);
+        _path = Path.Combine(pluginDirectory, fileName);
         _logger = logger;
         Load();
     }
@@ -210,6 +222,25 @@ public sealed class RetentionRegistry : IDisposable
     /// <inheritdoc />
     public void Dispose() => _flushGate.Dispose();
 
+    /// <summary>Supprime le fichier du registre et vide la mémoire (purge d'un emplacement).</summary>
+    internal void DeleteFile()
+    {
+        lock (_lock)
+        {
+            _claims.Clear();
+            _dirty = false;
+        }
+
+        try
+        {
+            File.Delete(_path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Registre de conservation non supprimé ({ErrorType})", ex.GetType().Name);
+        }
+    }
+
     private void Load()
     {
         try
@@ -251,4 +282,82 @@ public sealed class RetentionRegistry : IDisposable
 
         public Dictionary<string, long> Claims { get; set; } = new();
     }
+}
+
+/// <summary>Registres de conservation, un par emplacement de canal privé (chargés à la demande).</summary>
+public sealed class RetentionRegistries : IDisposable
+{
+    private readonly string _directory;
+    private readonly ILogger<RetentionRegistry> _logger;
+    private readonly RetentionRegistry?[] _registries = new RetentionRegistry?[ItemIdentity.MaxSlots];
+    private readonly object _lock = new();
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RetentionRegistries"/> class.
+    /// </summary>
+    /// <param name="applicationPaths">Chemins du serveur.</param>
+    /// <param name="logger">Journal.</param>
+    public RetentionRegistries(IApplicationPaths applicationPaths, ILogger<RetentionRegistry> logger)
+        : this(Path.Combine((applicationPaths ?? throw new ArgumentNullException(nameof(applicationPaths))).DataPath, "odysee"), logger)
+    {
+    }
+
+    internal RetentionRegistries(string pluginDirectory, ILogger<RetentionRegistry> logger)
+    {
+        _directory = pluginDirectory;
+        _logger = logger;
+    }
+
+    /// <summary>Gets le nom du fichier de registre de v0.1.0 (partagé, supprimé par la migration).</summary>
+    public static string LegacyFileName => "retention.json";
+
+    /// <summary>Gets le dossier de données du plugin.</summary>
+    public string Directory => _directory;
+
+    /// <summary>
+    /// Registre d'un emplacement.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>Le registre.</returns>
+    public RetentionRegistry For(int slot)
+    {
+        lock (_lock)
+        {
+            return _registries[slot] ??= new RetentionRegistry(_directory, FileNameOf(slot), _logger);
+        }
+    }
+
+    /// <summary>
+    /// Vide et supprime le registre d'un emplacement (purge).
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    public void Delete(int slot) => For(slot).DeleteFile();
+
+    /// <summary>Persiste les registres chargés.</summary>
+    /// <param name="cancellationToken">Annulation.</param>
+    /// <returns>Une tâche.</returns>
+    public async Task FlushAllAsync(CancellationToken cancellationToken)
+    {
+        RetentionRegistry[] loaded;
+        lock (_lock)
+        {
+            loaded = _registries.Where(r => r is not null).ToArray()!;
+        }
+
+        foreach (var registry in loaded)
+        {
+            await registry.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        foreach (var registry in _registries)
+        {
+            registry?.Dispose();
+        }
+    }
+
+    private static string FileNameOf(int slot) => "retention-s" + slot.ToString("D2", System.Globalization.CultureInfo.InvariantCulture) + ".json";
 }

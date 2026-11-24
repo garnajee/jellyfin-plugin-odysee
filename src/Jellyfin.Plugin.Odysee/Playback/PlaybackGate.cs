@@ -86,6 +86,15 @@ public sealed class PlaybackGate : IDisposable
     public bool IsChannelItem(Guid itemId) => _lookup.GetOdyseeItem(itemId) is not null;
 
     /// <summary>
+    /// Indique si l'élément Odysee appartient au canal privé d'un autre utilisateur que <paramref name="userId"/>.
+    /// </summary>
+    /// <param name="item">Élément Odysee.</param>
+    /// <param name="userId">Utilisateur du principal (null : anonyme ou clé API).</param>
+    /// <returns>Vrai si l'utilisateur n'en est pas le propriétaire.</returns>
+    public bool IsForeign(BaseItem item, Guid? userId)
+        => _lookup.IsForeign(item, userId);
+
+    /// <summary>
     /// Utilisateur du principal : Guid non vide du claim <c>Jellyfin-UserId</c>, sinon null (anonyme ou clé API,
     /// dont le Guid vaut <c>000…0</c>, VÉRIFIÉ L0.3).
     /// </summary>
@@ -158,7 +167,8 @@ public sealed class PlaybackGate : IDisposable
         if (item is null || item.IsFolder
             || !item.ProviderIds.TryGetValue(ItemIdentity.ProviderKey, out var claimId)
             || !ClaimAccessGuard.IsClaimId(claimId)
-            || !_verifier.IsAuthentic(item.ExternalId, claimId))
+            || _lookup.ScopeOf(item) is not { } scope
+            || !_verifier.IsAuthentic(item.ExternalId, claimId, scope))
         {
             return null;
         }

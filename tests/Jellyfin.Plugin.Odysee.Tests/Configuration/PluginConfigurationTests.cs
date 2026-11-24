@@ -191,5 +191,7 @@ public class PluginConfigurationTests
         public void SetIdentityCheckValue(string value) => Current.IdentityCheckValue = value;
 
         public void AcceptIdentityReset(string value) => Current.IdentityResetAcceptedValue = value;
+
+        public void SetUserChannelMigrationVersion(int version) => Current.UserChannelMigrationVersion = version;
     }
 }

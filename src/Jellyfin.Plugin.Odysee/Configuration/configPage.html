@@ -47,6 +47,11 @@
 
                 <h3 data-t="secCache"></h3>
                 <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odySlots" data-t="slots"></label>
+                    <input is="emby-input" type="number" id="odySlots" min="2" max="32" step="1" />
+                    <div class="fieldDescription" data-t="slotsD"></div>
+                </div>
+                <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="odyDiskMb" data-t="diskMb"></label>
                     <input is="emby-input" type="number" id="odyDiskMb" min="50" max="500" step="1" />
                     <div class="fieldDescription" data-t="diskMbD"></div>
@@ -131,6 +136,8 @@
                     restricted: 'Show paid and members-only videos as unavailable', restrictedD: 'They are never playable. Off: they are left out of the lists instead.',
                     pathMode: 'Playback mode', pathModeD: 'Flags (default, verified on Jellyfin Web). PathApiKey is a fallback to try only if Android or Android TV refuse Flags.',
                     pathWarning: 'Warning: with PathApiKey the user access token appears in the media URL path, so it can end up in server, proxy and browser logs and history. Keep this server behind HTTPS, do not share logs, and prefer Flags.',
+                    slots: 'Users with a private Odysee channel (2 to 32)', slotsD: 'Each user gets a private Odysee channel (history, resume, searches), invisible to other users. Applied immediately to new users; lowering it never removes an existing channel. Extra users get no Odysee channel.',
+                    kSlots: 'Private channels (assigned / capacity)', kSlotsPurging: 'awaiting purge',
                     secCache: 'Cache', diskMb: 'Disk cache size (MB, 50 to 500)', diskMbD: 'Thumbnails and codec results only; never any video. Applied immediately; shrinking it evicts the oldest entries.',
                     thumbMin: 'Thumbnail cache duration (minutes, 1 to 60)', thumbMinD: 'Default 15.',
                     secPlayback: 'Playback budget', playbackIntro: 'Odysee rate-limits by IP address, and the real production values are not verified: lower these values if you see "rate limit" errors. Values are kept inside safe bounds.',
@@ -164,6 +171,8 @@
                     restricted: 'Afficher les vidéos payantes et réservées aux membres comme indisponibles', restrictedD: 'Elles ne sont jamais lisibles. Désactivé : elles sont écartées des listes.',
                     pathMode: 'Mode de lecture', pathModeD: 'Flags (défaut, vérifié sur Jellyfin Web). PathApiKey est un repli à n\'essayer que si Android ou Android TV refusent Flags.',
                     pathWarning: 'Attention : avec PathApiKey, le jeton d\'accès de l\'utilisateur figure dans le chemin de l\'URL du média ; il peut donc se retrouver dans les journaux du serveur, d\'un proxy et du navigateur, et dans l\'historique. Gardez ce serveur derrière HTTPS, ne partagez pas les journaux et préférez Flags.',
+                    slots: 'Utilisateurs avec un canal Odysee privé (2 à 32)', slotsD: 'Chaque utilisateur reçoit un canal Odysee privé (historique, reprise, recherches), invisible des autres. Appliqué immédiatement aux nouveaux utilisateurs ; une réduction ne retire jamais un canal existant. Les utilisateurs en surnombre n\'ont pas de canal Odysee.',
+                    kSlots: 'Canaux privés (affectés / capacité)', kSlotsPurging: 'en attente de purge',
                     secCache: 'Cache', diskMb: 'Taille du cache disque (Mo, 50 à 500)', diskMbD: 'Miniatures et résultats de codecs seulement, jamais de vidéo. Appliqué immédiatement ; une réduction évince les entrées les plus anciennes.',
                     thumbMin: 'Durée du cache des miniatures (minutes, 1 à 60)', thumbMinD: 'Défaut 15.',
                     secPlayback: 'Budget de lecture', playbackIntro: 'Odysee limite le débit par adresse IP et les valeurs réelles de production ne sont pas vérifiées : baissez ces valeurs si vous voyez des erreurs de limite. Les valeurs sont maintenues dans des bornes sûres.',
@@ -238,6 +247,7 @@
                     el('odyRating').value = get(c, 'OfficialRating') || 'PG-13';
                     el('odyRestricted').checked = get(c, 'ShowRestrictedAsUnavailable') !== false;
                     el('odyPathMode').value = get(c, 'PlaybackPathMode') === 'PathApiKey' ? 'PathApiKey' : 'Flags';
+                    el('odySlots').value = get(c, 'UserChannelSlots') || 12;
                     el('odyDiskMb').value = get(c, 'DiskCacheMaxMegabytes') || 500;
                     el('odyThumbMin').value = get(c, 'ThumbnailCacheMinutes') || 15;
                     el('odyClaims').value = get(c, 'GlobalNewClaimsPerWindow') || 2;
@@ -258,6 +268,7 @@
                     set(c, 'OfficialRating', el('odyRating').value.trim() || 'PG-13');
                     set(c, 'ShowRestrictedAsUnavailable', el('odyRestricted').checked);
                     set(c, 'PlaybackPathMode', el('odyPathMode').value);
+                    set(c, 'UserChannelSlots', intOf('odySlots', 2, 32, 12));
                     set(c, 'DiskCacheMaxMegabytes', intOf('odyDiskMb', 50, 500, 500));
                     set(c, 'ThumbnailCacheMinutes', intOf('odyThumbMin', 1, 60, 15));
                     set(c, 'GlobalNewClaimsPerWindow', intOf('odyClaims', 1, 10, 2));
@@ -291,6 +302,10 @@
                 function line(label, value) { add(list, 'li', label + ': ' + value); }
                 line(T.kEnabled, get(s, 'Enabled') ? T.yes : T.no);
                 line(T.kStarted, new Date(get(s, 'StartedAtUtc')).toLocaleString());
+                var pc = get(s, 'PrivateChannels');
+                if (pc) {
+                    line(T.kSlots, get(pc, 'Assigned') + ' / ' + get(pc, 'Capacity') + (get(pc, 'Purging') ? ' (' + get(pc, 'Purging') + ' ' + T.kSlotsPurging + ')' : ''));
+                }
                 line(T.kIdentity, ok ? T.kIdentityOk : (pending ? T.kIdentityPending : (get(s, 'IdentityReason') || '')));
                 function cache(label, c) {
                     var evictions = get(c, 'Evictions');

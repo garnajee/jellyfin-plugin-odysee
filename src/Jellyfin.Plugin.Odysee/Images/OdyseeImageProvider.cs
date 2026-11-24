@@ -4,12 +4,11 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Caching;
+using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 using Jellyfin.Plugin.Odysee.Security;
-using MediaBrowser.Controller.Channels;
 using MediaBrowser.Controller.Entities;
-using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
@@ -33,7 +32,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     /// <summary>Hauteur demandée au redimensionneur.</summary>
     public const int ThumbnailHeight = 220;
 
-    private readonly ILibraryManager _libraryManager;
+    private readonly OdyseeItemLookup _lookup;
     private readonly IItemIdentityVerifier _verifier;
     private readonly ThumbnailUrlCache _thumbnails;
     private readonly IOdyseeCatalogApi _catalog;
@@ -42,12 +41,11 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     private readonly DiskCache _cache;
     private readonly ILogger<OdyseeImageProvider> _logger;
     private readonly IOdyseeSettings? _settings;
-    private Guid? _channelId;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeImageProvider"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque (Id du canal).</param>
+    /// <param name="lookup">Canaux Odysee du plugin (Id et portée des emplacements).</param>
     /// <param name="verifier">Vérification d'identité (HMAC).</param>
     /// <param name="thumbnails">URL de miniatures connues.</param>
     /// <param name="catalog">Catalogue Odysee (repli : <c>claim_search claim_ids</c>, sans appel de flux).</param>
@@ -57,7 +55,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     /// <param name="logger">Journal.</param>
     /// <param name="settings">Réglages (interrupteur général, durée des miniatures).</param>
     public OdyseeImageProvider(
-        ILibraryManager libraryManager,
+        OdyseeItemLookup lookup,
         IItemIdentityVerifier verifier,
         ThumbnailUrlCache thumbnails,
         IOdyseeCatalogApi catalog,
@@ -68,7 +66,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
         IOdyseeSettings? settings = null)
     {
         _settings = settings;
-        _libraryManager = libraryManager;
+        _lookup = lookup;
         _verifier = verifier;
         _thumbnails = thumbnails;
         _catalog = catalog;
@@ -81,17 +79,16 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     /// <inheritdoc />
     public string Name => "Odysee";
 
-    private Guid ChannelId => _channelId ??= _libraryManager.GetNewItemId("Channel " + OdyseeConstants.ChannelName, typeof(Channel));
-
     /// <inheritdoc />
-    /// <remarks>Aucune entrée-sortie : élément du canal, non dossier, dont l'Id externe est authentique (HMAC).</remarks>
+    /// <remarks>
+    /// Aucune entrée-sortie : élément d'un canal privé du plugin, non dossier, dont l'Id externe est authentique pour la
+    /// portée de son emplacement (HMAC).
+    /// </remarks>
     public bool Supports(BaseItem item)
         => item is not null
            && (_settings?.Enabled ?? true)
            && !item.IsFolder
-           && item.ChannelId.Equals(ChannelId)
-           && item.ProviderIds.TryGetValue(OdyseeConstants.ChannelName, out var claimId)
-           && _verifier.IsAuthentic(item.ExternalId, claimId);
+           && IsAuthentic(item, out _);
 
     /// <inheritdoc />
     public IEnumerable<ImageType> GetSupportedImages(BaseItem item) => new[] { ImageType.Primary };
@@ -101,9 +98,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     {
         ArgumentNullException.ThrowIfNull(item);
         var none = new DynamicImageResponse { HasImage = false };
-        if (type != ImageType.Primary
-            || !item.ProviderIds.TryGetValue(OdyseeConstants.ChannelName, out var claimId)
-            || !_verifier.IsAuthentic(item.ExternalId, claimId))
+        if (type != ImageType.Primary || !IsAuthentic(item, out var claimId))
         {
             return none;
         }
@@ -167,5 +162,14 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
         }
 
         return Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null;
+    }
+
+    private bool IsAuthentic(BaseItem item, out string? claimId)
+    {
+        claimId = null;
+        return _lookup.IsOdyseeChannel(item.ChannelId)
+            && item.ProviderIds.TryGetValue(OdyseeConstants.ChannelName, out claimId)
+            && _lookup.ScopeOf(item) is { } scope
+            && _verifier.IsAuthentic(item.ExternalId, claimId, scope);
     }
 }

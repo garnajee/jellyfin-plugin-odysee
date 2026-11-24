@@ -32,6 +32,20 @@ public sealed class RetentionTests : IDisposable
     private readonly RecentErrors _errors = new();
     private readonly List<RetentionRegistry> _registries = [];
     private readonly List<RetentionService> _services = [];
+    private readonly TestSlots _slots = new();
+    private RetentionRegistries? _set;
+
+    public RetentionTests()
+    {
+        _slots.Store.GetOrAssign(PrivateFixture.Owner); // emplacement 0
+        _host.Owner = PrivateFixture.Owner;
+    }
+
+    private string Scope => _slots.Store.Scope(0)!;
+
+    private RetentionRegistries Set => _set ??= new RetentionRegistries(_dir, NullLogger<RetentionRegistry>.Instance);
+
+    private string Ext(string claim) => _identity.GetSlotItemExternalId(Scope, claim);
 
     public void Dispose()
     {
@@ -44,6 +58,9 @@ public sealed class RetentionTests : IDisposable
         {
             registry.Dispose();
         }
+
+        _set?.Dispose();
+        _slots.Dispose();
 
         if (Directory.Exists(_dir))
         {
@@ -58,16 +75,16 @@ public sealed class RetentionTests : IDisposable
         return registry;
     }
 
-    private RetentionService NewService(RetentionRegistry registry, Func<TimeSpan, CancellationToken, Task>? delay = null)
+    private RetentionService NewService(Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         var service = new RetentionService(
-            registry,
+            Set,
             _host,
             _identity,
             new FakeVerifier(),
             DispatchProxy.Create<ILibraryManager, LibraryProxy>(),
             DispatchProxy.Create<IUserDataManager, LibraryProxy>(),
-            new OdyseeItemLookup(DispatchProxy.Create<ILibraryManager, LibraryProxy>()),
+            _slots.ChannelDirectory,
             _errors,
             NullLogger<RetentionService>.Instance,
             _time,
@@ -134,8 +151,24 @@ public sealed class RetentionTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_dir, "retention.json.corrupt")));
     }
 
+    [Fact]
+    public async Task Registries_AreOnePerSlot_InSeparate0600Files_AndDeletable()
+    {
+        Set.For(0).Touch(_a, _time.Now);
+        Set.For(1).Touch(_b, _time.Now);
+        await Set.FlushAllAsync(default);
+        Assert.True(File.Exists(Path.Combine(_dir, "retention-s00.json")));
+        Assert.True(File.Exists(Path.Combine(_dir, "retention-s01.json")));
+        Assert.False(Set.For(0).Contains(_b));
+
+        Set.Delete(0);
+        Assert.Empty(Set.For(0).Claims);
+        Assert.False(File.Exists(Path.Combine(_dir, "retention-s00.json")));
+        Assert.True(Set.For(1).Contains(_b));
+    }
+
     // ----- contenu du dossier -----
-    private RetentionCatalog NewCatalog(RetentionRegistry registry, out List<IReadOnlyList<string>> hydrated)
+    private RetentionCatalog NewCatalog(out List<IReadOnlyList<string>> hydrated)
     {
         var calls = new List<IReadOnlyList<string>>();
         hydrated = calls;
@@ -146,21 +179,20 @@ public sealed class RetentionTests : IDisposable
         });
         var cache = new BoundedMemoryCache(timeProvider: _time);
         var folderCatalog = new FolderCatalog(api, new NoText(), cache, new FakeSettings(), new ThumbnailUrlCache(cache), _time);
-        return new RetentionCatalog(registry, _host, _identity, folderCatalog);
+        return new RetentionCatalog(Set, _host, _identity, folderCatalog);
     }
 
     [Fact]
     public async Task Folder_ListsMissingClaims_AndOwnChildren_ButNeverStealsAnItemFromAnotherParent()
     {
-        var registry = NewRegistry();
+        var registry = Set.For(0);
         registry.Touch(_a, _time.Now); // absent de la base
-        registry.Touch(_b, _time.Now); // enfant de retention
+        registry.Touch(_b, _time.Now); // enfant de « Conservées »
         registry.Touch(_c, _time.Now); // encore dans « Tendances »
-        var folderId = _identity.GetFolderId("retention");
-        _host.Present[_host.GetVideoId(_identity.GetItemExternalId(_b))] = folderId;
-        _host.Present[_host.GetVideoId(_identity.GetItemExternalId(_c))] = Guid.NewGuid();
+        _host.Present[_host.GetVideoId(0, Ext(_b))] = _host.GetKeptFolderId(0);
+        _host.Present[_host.GetVideoId(0, Ext(_c))] = Guid.NewGuid();
 
-        var entries = await NewCatalog(registry, out var hydrated).GetEntriesAsync(default);
+        var entries = await NewCatalog(out var hydrated).GetEntriesAsync(0, Scope, default);
 
         Assert.Equal(new[] { _a, _b }.Order(), entries.Select(e => e.Claim.ClaimId!).Order());
         Assert.Equal(new[] { _a, _b }.Order(), Assert.Single(hydrated).Order());
@@ -169,23 +201,25 @@ public sealed class RetentionTests : IDisposable
     [Fact]
     public async Task EmptyRegistry_MakesNoOdyseeCall()
     {
-        var entries = await NewCatalog(NewRegistry(), out var hydrated).GetEntriesAsync(default);
+        var entries = await NewCatalog(out var hydrated).GetEntriesAsync(0, Scope, default);
         Assert.Empty(entries);
         Assert.Empty(hydrated);
     }
 
     // ----- service -----
     [Fact]
-    public async Task Track_RecordsOnlyAuthenticItemsWithProgress()
+    public async Task Track_RecordsOnlyTheOwnersAuthenticItemsWithProgress()
     {
-        var registry = NewRegistry();
-        var service = NewService(registry);
-        service.Track("ext-" + _a, _a, resumable: true, played: false, favorite: false);
-        service.Track("forged", _b, resumable: true, played: false, favorite: false);
-        service.Track("ext-" + _c, _c, resumable: false, played: false, favorite: false);
-        service.Track("ext-x", null, resumable: true, played: false, favorite: false);
-        await registry.FlushAsync(default);
-        Assert.Equal(new[] { _a }, registry.Claims);
+        var service = NewService();
+        service.Track(0, PrivateFixture.Owner, Ext(_a), _a, resumable: true, played: false, favorite: false);
+        service.Track(0, PrivateFixture.Owner, "forged", _b, resumable: true, played: false, favorite: false);
+        service.Track(0, PrivateFixture.Owner, Ext(_c), _c, resumable: false, played: false, favorite: false);
+        service.Track(0, PrivateFixture.Owner, "ext-x", null, resumable: true, played: false, favorite: false);
+        service.Track(0, PrivateFixture.Other, Ext(_c), _c, resumable: true, played: false, favorite: false); // pas le propriétaire
+        service.Track(1, PrivateFixture.Owner, Ext(_c), _c, resumable: true, played: false, favorite: false); // autre emplacement
+        await Set.FlushAllAsync(default);
+        Assert.Equal(new[] { _a }, Set.For(0).Claims);
+        Assert.Empty(Set.For(1).Claims);
     }
 
     [Theory]
@@ -194,110 +228,109 @@ public sealed class RetentionTests : IDisposable
     [InlineData(false, false, true)]
     public void Track_KeepsResumablePlayedAndFavorite(bool resumable, bool played, bool favorite)
     {
-        var registry = NewRegistry();
-        NewService(registry).Track("ext-" + _a, _a, resumable, played, favorite);
-        Assert.True(registry.Contains(_a));
+        NewService().Track(0, PrivateFixture.Owner, Ext(_a), _a, resumable, played, favorite);
+        Assert.True(Set.For(0).Contains(_a));
     }
 
     [Fact]
     public async Task Removal_RecreatesInTheBackground_AfterTheDebounce_NeverSynchronously()
     {
-        var registry = NewRegistry();
-        registry.Touch(_a, _time.Now);
+        Set.For(0).Touch(_a, _time.Now);
         var release = new TaskCompletionSource();
-        var service = NewService(registry, (_, _) => release.Task);
+        var service = NewService((_, _) => release.Task);
 
-        service.OnRemoved("ext-" + _a, _a);
+        service.OnRemoved(0, Ext(_a), _a);
 
         Assert.Empty(_host.Refreshes); // l'événement rend la main sans appeler l'hôte
         release.SetResult();
         await service.LastScheduled!;
-        var refresh = Assert.Single(_host.Refreshes);
-        Assert.Equal("retention:1", refresh.ExternalId);
-        Assert.Equal(_identity.GetFolderId("retention"), refresh.FolderId);
+        Assert.Equal(0, Assert.Single(_host.Refreshes));
     }
 
     [Fact]
-    public async Task Removals_InsideTheDebounce_ShareOneRefresh_AndASecondOneUsesTheNextGeneration()
+    public async Task Removals_InsideTheDebounce_ShareOneRefresh()
     {
-        var registry = NewRegistry();
-        registry.Touch(_a, _time.Now);
-        registry.Touch(_b, _time.Now);
+        Set.For(0).Touch(_a, _time.Now);
+        Set.For(0).Touch(_b, _time.Now);
         var release = new TaskCompletionSource();
-        var service = NewService(registry, (_, _) => release.Task);
-        service.OnRemoved("ext-" + _a, _a);
-        service.OnRemoved("ext-" + _b, _b);
+        var service = NewService((_, _) => release.Task);
+        service.OnRemoved(0, Ext(_a), _a);
+        service.OnRemoved(0, Ext(_b), _b);
         release.SetResult();
         await service.LastScheduled!;
         Assert.Single(_host.Refreshes);
 
-        service.OnRemoved("ext-" + _a, _a); // seconde recréation, moins de 3 h après
+        service.OnRemoved(0, Ext(_a), _a); // seconde recréation
         await service.LastScheduled!;
-        Assert.Equal(new[] { "retention:1", "retention:2" }, _host.Refreshes.Select(r => r.ExternalId));
-        Assert.Equal(2, registry.Generation);
+        Assert.Equal(2, _host.Refreshes.Count);
     }
 
     [Fact]
-    public void Removal_OfAnItemOutsideTheRegistry_OrForged_DoesNothing()
+    public void Removal_OfAnItemOutsideTheRegistry_OrForged_OrOfAnotherGeneration_DoesNothing()
     {
-        var registry = NewRegistry();
-        registry.Touch(_a, _time.Now);
-        var service = NewService(registry);
-        service.OnRemoved("ext-" + _b, _b);
-        service.OnRemoved("forged", _a);
-        service.OnRemoved(null, null);
+        Set.For(0).Touch(_a, _time.Now);
+        var service = NewService();
+        service.OnRemoved(0, Ext(_b), _b);
+        service.OnRemoved(0, "forged", _a);
+        service.OnRemoved(0, ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), "s00g9", _a), _a);
+        service.OnRemoved(0, null, null);
         Assert.Null(service.LastScheduled);
         Assert.Empty(_host.Refreshes);
     }
 
     [Fact]
-    public async Task Refresh_IsSuspended_WhenTheIdentityKeyIsUnavailable()
+    public async Task Refresh_IsSuspended_WhenTheIdentityKeyIsUnavailable_OrTheSlotIsFree()
     {
+        var service = NewService();
+        await service.RefreshAsync(5, "test", default); // emplacement libre
         _identity.IsAvailable = false;
-        var registry = NewRegistry();
-        await NewService(registry).RefreshAsync("test", default);
+        await service.RefreshAsync(0, "test", default);
         Assert.Empty(_host.Refreshes);
-        Assert.Equal(0, registry.Generation);
     }
 
     [Fact]
     public async Task HostFailure_IsReportedToTheAdministrator_AndNeverThrows()
     {
         _host.Fail = true;
-        await NewService(NewRegistry()).RefreshAsync("test", default);
+        await NewService().RefreshAsync(0, "test", default);
         Assert.Equal("retention", Assert.Single(_errors.Snapshot()).Kind);
     }
 
     [Fact]
-    public async Task DailyPrune_KeepsResumablePlayedFavoriteAndRecentAbsent_DropsTheRest()
+    public async Task DailyPrune_UsesOnlyTheOwnersActivity_AndKeepsResumablePlayedFavoriteAndRecentAbsent()
     {
-        var registry = NewRegistry();
+        var registry = Set.For(0);
         foreach (var claim in new[] { _a, _b, _c, new string('d', 40), new string('e', 40) })
         {
             registry.Touch(claim, _time.Now - TimeSpan.FromDays(60));
         }
 
         registry.Touch(new string('e', 40), _time.Now - TimeSpan.FromDays(2)); // absent de la base, récent
-        _host.Activity[_host.GetVideoId(_identity.GetItemExternalId(_a))] = new ItemActivity(true, false, false);
-        _host.Activity[_host.GetVideoId(_identity.GetItemExternalId(_b))] = new ItemActivity(false, true, false);
-        _host.Activity[_host.GetVideoId(_identity.GetItemExternalId(_c))] = new ItemActivity(false, false, true);
-        _host.Activity[_host.GetVideoId(_identity.GetItemExternalId(new string('d', 40)))] = new ItemActivity(false, false, false);
+        _host.Activity[_host.GetVideoId(0, Ext(_a))] = new ItemActivity(true, false, false);
+        _host.Activity[_host.GetVideoId(0, Ext(_b))] = new ItemActivity(false, true, false);
+        _host.Activity[_host.GetVideoId(0, Ext(_c))] = new ItemActivity(false, false, true);
+        _host.Activity[_host.GetVideoId(0, Ext(new string('d', 40)))] = new ItemActivity(false, false, false);
 
-        await NewService(registry).PruneAndRefreshAsync(default);
+        await NewService().PruneAndRefreshAsync(default);
 
         Assert.Equal(new[] { _a, _b, _c, new string('e', 40) }.Order(), registry.Claims.Order());
-        Assert.Single(_host.Refreshes);
+        Assert.Equal(0, Assert.Single(_host.Refreshes));
+        Assert.All(_host.ActivityOwners, o => Assert.Equal(PrivateFixture.Owner, o));
     }
 
     [Fact]
     public void ServiceNeverWritesToTheDatabase_ItsHostSurfaceIsReadOnlyPlusTheFolderRefresh()
         => Assert.Equal(
-            new[] { "GetActivity", "GetPresence", "GetVideoId", "RefreshFolderAsync" },
+            new[] { "FindOwner", "GetActivity", "GetKeptFolderId", "GetPresence", "GetVideoId", "RefreshKeptAsync" },
             typeof(IRetentionHost).GetMethods().Select(m => m.Name).Order());
 
     private sealed class FakeVerifier : IItemIdentityVerifier
     {
-        public bool IsAuthentic(string? externalId, string? claimId) => claimId is not null && externalId == "ext-" + claimId;
+        public bool IsAuthentic(string? externalId, string? claimId) => false;
+
+        public bool IsAuthentic(string? externalId, string? claimId, string scope)
+            => claimId is not null && ItemIdentity.IsKeyedExternalId(externalId)
+               && externalId == ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), scope, claimId);
     }
 
     private sealed class FakeHost : IRetentionHost
@@ -306,24 +339,36 @@ public sealed class RetentionTests : IDisposable
 
         public Dictionary<Guid, ItemActivity> Activity { get; } = new();
 
-        public List<(Guid FolderId, string ExternalId)> Refreshes { get; } = new();
+        public List<Guid> ActivityOwners { get; } = new();
+
+        public List<int> Refreshes { get; } = new();
 
         public bool Fail { get; set; }
 
-        public Guid GetVideoId(string externalId) => ItemIdentity.ComputeVideoId(externalId);
+        public Guid? Owner { get; set; }
+
+        public Guid GetVideoId(int slot, string externalId) => ItemIdentity.ComputeChannelItemId(externalId, "slot" + slot, ItemIdentity.VideoTypeFullName);
+
+        public Guid GetKeptFolderId(int slot) => new Guid(slot + 1, 0, 0, new byte[8]);
 
         public ItemPresence GetPresence(Guid itemId) => Present.TryGetValue(itemId, out var parent) ? new ItemPresence(true, parent) : new ItemPresence(false, Guid.Empty);
 
-        public ItemActivity? GetActivity(Guid itemId, DateTimeOffset playedSince) => Activity.TryGetValue(itemId, out var activity) ? activity : null;
+        public ItemActivity? GetActivity(Guid itemId, Guid ownerId, DateTimeOffset playedSince)
+        {
+            ActivityOwners.Add(ownerId);
+            return Activity.TryGetValue(itemId, out var activity) ? activity : null;
+        }
 
-        public Task<int> RefreshFolderAsync(Guid folderId, string externalId, CancellationToken cancellationToken)
+        public Guid? FindOwner(int slot) => slot == 0 ? Owner : null;
+
+        public Task<int> RefreshKeptAsync(int slot, CancellationToken cancellationToken)
         {
             if (Fail)
             {
                 throw new InvalidOperationException("boom");
             }
 
-            Refreshes.Add((folderId, externalId));
+            Refreshes.Add(slot);
             return Task.FromResult(1);
         }
     }

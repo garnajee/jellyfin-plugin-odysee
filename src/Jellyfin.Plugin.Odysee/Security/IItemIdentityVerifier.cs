@@ -14,4 +14,13 @@ public interface IItemIdentityVerifier
     /// <param name="claimId">Valeur de <c>ProviderIds["Odysee"]</c>.</param>
     /// <returns>Vrai si la clé est disponible, le claim bien formé et l'Id externe authentique.</returns>
     bool IsAuthentic(string? externalId, string? claimId);
+
+    /// <summary>
+    /// Vérifie, en temps constant, l'Id externe d'une vidéo d'un canal privé pour la portée de son emplacement.
+    /// </summary>
+    /// <param name="externalId">Id externe de l'élément.</param>
+    /// <param name="claimId">Valeur de <c>ProviderIds["Odysee"]</c>.</param>
+    /// <param name="scope">Portée courante de l'emplacement du canal de l'élément.</param>
+    /// <returns>Vrai si authentique pour cette portée.</returns>
+    bool IsAuthentic(string? externalId, string? claimId, string scope);
 }

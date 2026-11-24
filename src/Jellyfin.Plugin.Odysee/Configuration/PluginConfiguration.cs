@@ -22,6 +22,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Version courante du modèle de source (dynamique).</summary>
     public const int CurrentSourceModelVersion = 1;
 
+    /// <summary>Version courante de la migration vers les canaux privés (v0.2.0).</summary>
+    public const int CurrentUserChannelMigrationVersion = 1;
+
     /// <summary>Gets or sets a value indicating whether le plugin est actif (interrupteur général, ADR-006 §1).</summary>
     public bool Enabled { get; set; } = true;
 
@@ -92,4 +95,16 @@ public class PluginConfiguration : BasePluginConfiguration
     /// par le plugin après la migration ; jamais modifiable par une requête d'administration.
     /// </summary>
     public int SourceModelVersion { get; set; }
+
+    /// <summary>
+    /// Gets or sets le nombre d'utilisateurs pouvant recevoir un canal Odysee privé (2 à 32, 12 par défaut ; ADR-002
+    /// §9). Appliqué à chaud aux nouvelles affectations ; le réduire ne retire jamais un emplacement déjà affecté.
+    /// </summary>
+    public int UserChannelSlots { get; set; } = ConfigurationValidator.DefaultUserChannelSlots;
+
+    /// <summary>
+    /// Gets or sets la version de la migration vers les canaux privés (0 : canal partagé v0.1.0 éventuellement présent).
+    /// Jamais modifiable par une requête.
+    /// </summary>
+    public int UserChannelMigrationVersion { get; set; }
 }

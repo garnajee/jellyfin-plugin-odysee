@@ -3,13 +3,17 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Claims retenus pour un dossier de recherche, lus en mémoire (le terme n'existe que là, ADR-002 §7). Sans aucune
-/// dépendance à l'hôte : le canal en dépend.
+/// Source des claims du dossier « Recherche » d'un canal privé (dépendance du canal vers la recherche, sans dépendance
+/// vers l'hôte).
 /// </summary>
 public interface ISearchClaimSource
 {
-    /// <summary>Claims d'un dossier de recherche.</summary>
-    /// <param name="folderSuffix">Id externe du dossier sans le préfixe <c>search:</c> (<c>empreinte:aléa</c>).</param>
-    /// <returns>Les claims, ou null si le dossier est inconnu (redémarrage, purge, aléa périmé).</returns>
-    IReadOnlyList<CatalogEntry>? ResolveClaims(string folderSuffix);
+    /// <summary>Claims des recherches vivantes du propriétaire d'un emplacement, la plus récente d'abord, sans doublon.</summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>Les claims (vide après un redémarrage).</returns>
+    IReadOnlyList<CatalogEntry> ClaimsForSlot(int slot);
+
+    /// <summary>Oublie les recherches d'un emplacement (purge à la libération).</summary>
+    /// <param name="slot">Emplacement.</param>
+    void ForgetSlot(int slot);
 }

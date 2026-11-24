@@ -189,7 +189,7 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
         var target = _gate.FromItemId(id);
         var userId = PlaybackGate.PrincipalUserId(http.User);
         var user = userId is { } uid ? _userManager.GetUserById(uid) : null;
-        if (userId is null || user is null || target is null || !target.Item.IsVisibleStandalone(user))
+        if (userId is null || user is null || target is null || _gate.IsForeign(target.Item, userId) || !target.Item.IsVisibleStandalone(user))
         {
             // Réponse d'un Id inconnu, avant tout autre contrôle (RS-M3) : l'action de l'hôte s'exécute avec un Id
             // aléatoire, si bien que statut, type et corps sont exactement ceux de cette action pour un Id inconnu (404
@@ -197,7 +197,7 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
             _metrics?.Increment(PluginCounter.AccessDenied);
             _logger.LogDebug(
                 "Flux Odysee refusé (Id inconnu) : {Reason}",
-                userId is null ? "anonymous-or-api-key" : user is null ? "unknown-user" : target is null ? "not-authentic" : "not-visible");
+                userId is null ? "anonymous-or-api-key" : user is null ? "unknown-user" : target is null ? "not-authentic" : _gate.IsForeign(target.Item, userId) ? "not-owner" : "not-visible");
             ReplaceItemId(context.ActionArguments, id);
             await next().ConfigureAwait(false);
             return;

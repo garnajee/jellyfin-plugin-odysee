@@ -55,6 +55,7 @@ public sealed record RefusalView(string Fingerprint, long Refusals);
 /// <param name="ActiveRelays">Relais actifs.</param>
 /// <param name="BudgetFrozen">Budget gelé (429 d'Odysee).</param>
 /// <param name="Refusals">Refus par empreinte d'utilisateur.</param>
+/// <param name="PrivateChannels">Emplacements de canaux privés (aucun Id ni nom d'utilisateur).</param>
 public sealed record StatsView(
     bool Enabled,
     DateTimeOffset StartedAtUtc,
@@ -67,7 +68,16 @@ public sealed record StatsView(
     IReadOnlyDictionary<string, CapabilityView> Capabilities,
     int ActiveRelays,
     bool BudgetFrozen,
-    IReadOnlyList<RefusalView> Refusals);
+    IReadOnlyList<RefusalView> Refusals,
+    PrivateChannelsView? PrivateChannels = null);
+
+/// <summary>Emplacements de canaux privés (ADR-002 §9).</summary>
+/// <param name="Capacity">Capacité configurée (nouvelles affectations).</param>
+/// <param name="Registered">Canaux enregistrés (borne haute).</param>
+/// <param name="Assigned">Emplacements affectés.</param>
+/// <param name="Purging">Emplacements libérés en attente de purge.</param>
+/// <param name="Available">Clé des emplacements chargée.</param>
+public sealed record PrivateChannelsView(int Capacity, int Registered, int Assigned, int Purging, bool Available);
 
 /// <summary>Une erreur API récente (déjà nettoyée à l'enregistrement).</summary>
 /// <param name="TimestampUtc">Horodatage UTC.</param>
@@ -98,6 +108,7 @@ public sealed partial class AdminController : ControllerBase
     private readonly RateLimiter _limiter;
     private readonly IIdentityKeyAdministration _identity;
     private readonly IOdyseeSettings _settings;
+    private readonly IPrivateChannelStatus? _slots;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AdminController"/> class.
@@ -109,6 +120,7 @@ public sealed partial class AdminController : ControllerBase
     /// <param name="limiter">Budget de lecture.</param>
     /// <param name="identity">Clé d'identité.</param>
     /// <param name="settings">Réglages.</param>
+    /// <param name="slots">Emplacements des canaux privés.</param>
     public AdminController(
         DiskCache disk,
         BoundedMemoryCache memory,
@@ -116,8 +128,10 @@ public sealed partial class AdminController : ControllerBase
         RecentErrors errors,
         RateLimiter limiter,
         IIdentityKeyAdministration identity,
-        IOdyseeSettings settings)
+        IOdyseeSettings settings,
+        IPrivateChannelStatus? slots = null)
     {
+        _slots = slots;
         _disk = disk;
         _memory = memory;
         _metrics = metrics;
@@ -175,7 +189,19 @@ public sealed partial class AdminController : ControllerBase
             capabilities,
             _limiter.ActiveRelays,
             _limiter.IsFrozen,
-            refusals.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Take(20).Select(p => new RefusalView(p.Key, p.Value)).ToList());
+            refusals.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Take(20).Select(p => new RefusalView(p.Key, p.Value)).ToList(),
+            PrivateChannels());
+    }
+
+    private PrivateChannelsView? PrivateChannels()
+    {
+        if (_slots is null)
+        {
+            return null;
+        }
+
+        var status = _slots.GetStatus();
+        return new PrivateChannelsView(status.Capacity, status.Registered, status.Assigned, status.Purging, status.Available);
     }
 
     /// <summary>

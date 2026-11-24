@@ -113,17 +113,18 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     public int Priority => 200; // après SqlSearchProvider (100)
 
     /// <inheritdoc />
-    public bool CanSearch(SearchProviderQuery query) => IsActive && _identity.IsAvailable && IsEligible(query, _lookup.ChannelId);
+    public bool CanSearch(SearchProviderQuery query) => IsActive && _identity.IsAvailable && IsEligible(query, _lookup.IsOdyseeChannel);
 
     /// <summary>
     /// Filtre strict : le web lance ~7 requêtes /Items?searchTerm= en parallèle et Android TV ~15 ; on ne répond
     /// qu'aux requêtes susceptibles d'afficher des vidéos de canal (type Jellyfin « Video »).
     /// </summary>
     /// <param name="query">Requête.</param>
-    /// <param name="channelId">Id interne du canal.</param>
+    /// <param name="isOdyseeChannel">Indique si un Id est celui d'un canal privé du plugin.</param>
     /// <returns>Vrai si éligible.</returns>
-    public static bool IsEligible(SearchProviderQuery query, Guid channelId)
+    public static bool IsEligible(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel)
     {
+        ArgumentNullException.ThrowIfNull(isOdyseeChannel);
         ArgumentNullException.ThrowIfNull(query);
         if (query.UserId is null || query.UserId.Value.Equals(Guid.Empty))
         {
@@ -136,7 +137,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             return false;
         }
 
-        if (query.ParentId is Guid parent && !parent.Equals(Guid.Empty) && !parent.Equals(channelId))
+        if (query.ParentId is Guid parent && !parent.Equals(Guid.Empty) && !isOdyseeChannel(parent))
         {
             return false;
         }
@@ -223,7 +224,14 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
                 return Array.Empty<SearchResult>();
             }
 
-            var acquisition = _store.Acquire(effective, term, lookup);
+            // Les résultats vivent dans le canal privé de l'utilisateur (ADR-002 §9) : identité de session obligatoire
+            // (plus de recherche anonyme), emplacement obligatoire (pool plein : aucun résultat).
+            if (effective == Guid.Empty || _host.SlotOf(effective) is not { } slot)
+            {
+                return Array.Empty<SearchResult>();
+            }
+
+            var acquisition = _store.Acquire(effective, term, lookup, slot);
             entry = acquisition.Entry;
             if (acquisition.Refused)
             {

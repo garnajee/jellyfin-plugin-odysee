@@ -38,6 +38,24 @@ public interface IItemIdentityProvider
     /// <returns>L'Id du dossier.</returns>
     /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
     Guid GetFolderId(string folderName);
+
+    /// <summary>
+    /// Calcule l'Id externe d'une vidéo dans un canal privé.
+    /// </summary>
+    /// <param name="scope">Portée de l'emplacement (<see cref="ItemIdentity.SlotScope"/>).</param>
+    /// <param name="claimId">Identifiant du claim.</param>
+    /// <returns>L'Id externe.</returns>
+    /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
+    string GetSlotItemExternalId(string scope, string claimId);
+
+    /// <summary>
+    /// Calcule l'Id externe d'un dossier d'un canal privé.
+    /// </summary>
+    /// <param name="scope">Portée de l'emplacement.</param>
+    /// <param name="folderKey">Clé logique du dossier.</param>
+    /// <returns>L'Id externe.</returns>
+    /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
+    string GetSlotFolderExternalId(string scope, string folderKey);
 }
 
 /// <summary>
@@ -121,6 +139,39 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
         }
 
         return ItemIdentity.ComputeFolderGuid(key, folderName);
+    }
+
+    /// <inheritdoc />
+    public string GetSlotItemExternalId(string scope, string claimId)
+    {
+        if (Ensure().Key is not { } key)
+        {
+            throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
+        }
+
+        return ItemIdentity.ComputeSlotItemExternalId(key, scope, claimId);
+    }
+
+    /// <inheritdoc />
+    public string GetSlotFolderExternalId(string scope, string folderKey)
+    {
+        if (Ensure().Key is not { } key)
+        {
+            throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
+        }
+
+        return ItemIdentity.ComputeSlotFolderExternalId(key, scope, folderKey);
+    }
+
+    /// <inheritdoc />
+    public bool IsAuthentic(string? externalId, string? claimId, string scope)
+    {
+        if (string.IsNullOrEmpty(externalId) || string.IsNullOrEmpty(scope) || !ClaimAccessGuard.IsClaimId(claimId) || Ensure().Key is not { } key)
+        {
+            return false;
+        }
+
+        return FixedTimeEquals(externalId, ItemIdentity.ComputeSlotItemExternalId(key, scope, claimId!));
     }
 
     /// <inheritdoc />
@@ -228,7 +279,12 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
 
         foreach (var item in acceptedReset ? Enumerable.Empty<StoredOdyseeItem>() : stored.Where(i => i.ClaimId is not null && ClaimAccessGuard.IsClaimId(i.ClaimId)).Take(SampleSize))
         {
-            if (!FixedTimeEquals(item.ExternalId, ItemIdentity.ComputeItemExternalId(key, item.ClaimId!)))
+            // Élément v0.1.0 (canal partagé) : formule sans portée ; élément d'un canal privé : une des générations
+            // récentes de son emplacement (une purge manquée laisse des lignes d'une génération antérieure).
+            var matches = item.Scopes is null
+                ? FixedTimeEquals(item.ExternalId, ItemIdentity.ComputeItemExternalId(key, item.ClaimId!))
+                : item.Scopes.Any(scope => FixedTimeEquals(item.ExternalId, ItemIdentity.ComputeSlotItemExternalId(key, scope, item.ClaimId!)));
+            if (!matches)
             {
                 return Disable("la clé d'identité ne correspond pas aux éléments Odysee en base");
             }

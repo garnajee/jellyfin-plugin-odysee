@@ -203,6 +203,59 @@ internal sealed class FakeIdentity : Jellyfin.Plugin.Odysee.Catalog.IItemIdentit
         => IsAvailable
             ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), claimId)
             : throw new InvalidOperationException("Clé d'identité indisponible.");
+
+    public string GetSlotItemExternalId(string scope, string claimId)
+        => IsAvailable
+            ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), scope, claimId)
+            : throw new InvalidOperationException("Clé d'identité indisponible.");
+
+    public string GetSlotFolderExternalId(string scope, string folderKey)
+        => IsAvailable
+            ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, folderKey)
+            : throw new InvalidOperationException("Clé d'identité indisponible.");
+}
+
+/// <summary>Emplacements de canaux privés sur un dossier temporaire, clé déterministe.</summary>
+internal sealed class TestSlots : IDisposable
+{
+    public TestSlots(int capacity = 12)
+    {
+        Directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "odysee-slots-" + Guid.NewGuid().ToString("N"));
+        Keys = new FakeKeyStore();
+        Capacity = capacity;
+        Store = Open();
+        Library = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, LibraryProxy>();
+        ChannelDirectory = new Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory(Store, Library);
+    }
+
+    public string Directory { get; }
+
+    public FakeKeyStore Keys { get; }
+
+    public int Capacity { get; set; }
+
+    public Jellyfin.Plugin.Odysee.Catalog.UserSlotStore Store { get; }
+
+    public MediaBrowser.Controller.Library.ILibraryManager Library { get; }
+
+    public Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory ChannelDirectory { get; }
+
+    /// <summary>Ouvre un nouveau magasin sur le même dossier (redémarrage).</summary>
+    public Jellyfin.Plugin.Odysee.Catalog.UserSlotStore Open() => new(Keys, Directory, () => Capacity, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Odysee.Catalog.UserSlotStore>.Instance);
+
+    /// <summary>Directory over a given library manager.</summary>
+    public Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory DirectoryOver(MediaBrowser.Controller.Library.ILibraryManager library) => new(Store, library);
+
+    public void Dispose()
+    {
+        try
+        {
+            System.IO.Directory.Delete(Directory, true);
+        }
+        catch (System.IO.IOException)
+        {
+        }
+    }
 }
 
 /// <summary>Configuration en mémoire.</summary>
@@ -216,6 +269,12 @@ internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
     {
         Writes++;
         Current.IdentityCheckValue = value;
+    }
+
+    public void SetUserChannelMigrationVersion(int version)
+    {
+        Writes++;
+        Current.UserChannelMigrationVersion = version;
     }
 
     public void AcceptIdentityReset(string value)
@@ -258,3 +317,33 @@ internal class LibraryProxy : System.Reflection.DispatchProxy
     }
 }
 #pragma warning restore CA1852
+
+/// <summary>Canal privé de test : emplacement 0 affecté à <see cref="Owner"/>, sur une bibliothèque factice donnée.</summary>
+internal sealed class PrivateFixture
+{
+    public static readonly Guid Owner = new("aaaaaaaa-0000-4000-8000-000000000001");
+
+    public static readonly Guid Other = new("bbbbbbbb-0000-4000-8000-000000000002");
+
+    public PrivateFixture(MediaBrowser.Controller.Library.ILibraryManager library)
+    {
+        Slots = new TestSlots();
+        Slots.Store.GetOrAssign(Owner);
+        Directory = Slots.DirectoryOver(library);
+        Lookup = new Jellyfin.Plugin.Odysee.Catalog.OdyseeItemLookup(library, Directory);
+    }
+
+    public TestSlots Slots { get; }
+
+    public Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory Directory { get; }
+
+    public Jellyfin.Plugin.Odysee.Catalog.OdyseeItemLookup Lookup { get; }
+
+    /// <summary>Gets l'Id du canal de l'emplacement 0 (formule de l'hôte, indépendante de la bibliothèque factice).</summary>
+    public Guid ChannelId => Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeChannelId(Slots.Store.ProviderName(0));
+
+    public string Scope => Slots.Store.Scope(0)!;
+
+    /// <summary>Id externe authentique d'un claim dans le canal de test.</summary>
+    public string ExternalId(string claimId) => Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), Scope, claimId);
+}

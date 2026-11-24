@@ -32,8 +32,30 @@ namespace Jellyfin.Plugin.Odysee.Domain;
 /// </remarks>
 public static class ItemIdentity
 {
-    /// <summary>Nom du canal. NE JAMAIS LE CHANGER : il entre dans l'Id du canal et de tous les éléments.</summary>
+    /// <summary>
+    /// Nom du canal partagé de v0.1.0 (Id du canal à migrer) et nom AFFICHÉ des canaux privés (v0.2.0). Plus aucun
+    /// fournisseur ne porte ce nom : <c>GetChannelProvider</c> compare aussi les noms sans tenir compte de la casse
+    /// (<c>ChannelManager.cs</c> L1195-1208), une collision donnerait à un utilisateur le canal d'un autre (spike v0.2 S1).
+    /// </summary>
     public const string ChannelName = "Odysee";
+
+    /// <summary>Nombre d'emplacements de canaux privés enregistrés (borne haute de la capacité configurable).</summary>
+    public const int MaxSlots = 32;
+
+    /// <summary>Préfixe des noms de fournisseur des canaux privés (<c>odysee-&lt;20 hex&gt;</c>).</summary>
+    public const string ProviderNamePrefix = "odysee-";
+
+    /// <summary>Domaine HMAC des noms de fournisseur (clé des emplacements).</summary>
+    public const string ProviderNameHmacDomain = "odysee:channel-name:";
+
+    /// <summary>Domaine HMAC des empreintes d'utilisateur (clé des emplacements).</summary>
+    public const string OwnerHmacDomain = "odysee:slot-owner:";
+
+    /// <summary>Domaine HMAC des Id externes des vidéos d'un canal privé.</summary>
+    public const string SlotItemHmacDomain = "odysee:slot-item:";
+
+    /// <summary>Domaine HMAC des Id externes des dossiers d'un canal privé.</summary>
+    public const string SlotFolderHmacDomain = "odysee:slot-folder:";
 
     /// <summary>Suffixe ajouté par <c>ChannelManager.GetIdToHash</c> (v12.4 L941-946).</summary>
     public const string ChannelIdSuffix = "16";
@@ -222,6 +244,106 @@ public static class ItemIdentity
     /// <returns>Vrai si la forme est celle des Id à clé secrète.</returns>
     public static bool IsKeyedExternalId(string? externalId)
         => externalId is { Length: ExternalIdLength } && externalId.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+
+    /// <summary>
+    /// Nom de fournisseur (<c>IChannel.Name</c>) d'un emplacement : <c>odysee-</c> + 20 hexadécimaux de
+    /// <c>HMAC-SHA256(cléEmplacements, "odysee:channel-name:" + emplacement)</c>. Il entre dans l'Id du canal et de tous
+    /// ses éléments : non calculable sans la clé, jamais égal (casse ignorée) au nom affiché « Odysee ».
+    /// </summary>
+    /// <param name="slotKey">Clé des emplacements (au moins 32 octets).</param>
+    /// <param name="slot">Emplacement (0 à <see cref="MaxSlots"/> - 1).</param>
+    /// <returns>Le nom.</returns>
+    public static string ComputeProviderName(ReadOnlySpan<byte> slotKey, int slot)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, MaxSlots);
+        return ProviderNamePrefix + ComputeKeyedId(slotKey, ProviderNameHmacDomain + slot.ToString(System.Globalization.CultureInfo.InvariantCulture))[..20];
+    }
+
+    /// <summary>
+    /// Empreinte d'un utilisateur dans le magasin des emplacements (jamais l'Id en clair).
+    /// </summary>
+    /// <param name="slotKey">Clé des emplacements.</param>
+    /// <param name="userId">Utilisateur.</param>
+    /// <returns>32 hexadécimaux minuscules.</returns>
+    public static string ComputeOwnerFingerprint(ReadOnlySpan<byte> slotKey, Guid userId)
+        => ComputeKeyedId(slotKey, OwnerHmacDomain + userId.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>
+    /// Portée d'identité d'un emplacement : emplacement et génération d'affectation (<c>s07g3</c>). Une nouvelle
+    /// affectation change la génération, donc tous les Id : le nouvel occupant n'hérite d'aucune ligne.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <param name="generation">Génération d'affectation (au moins 1).</param>
+    /// <returns>La portée.</returns>
+    public static string SlotScope(int slot, int generation)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(generation);
+        return "s" + slot.ToString("D2", System.Globalization.CultureInfo.InvariantCulture) + "g" + generation.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Id externe d'une vidéo dans un canal privé : <c>HMAC-SHA256(cléIdentité, "odysee:slot-item:" + portée + ":" +
+    /// claim_id)</c>, 32 hexadécimaux.
+    /// </summary>
+    /// <param name="identityKey">Clé d'identité.</param>
+    /// <param name="scope">Portée (<see cref="SlotScope"/>).</param>
+    /// <param name="claimId">Claim.</param>
+    /// <returns>L'Id externe.</returns>
+    public static string ComputeSlotItemExternalId(ReadOnlySpan<byte> identityKey, string scope, string claimId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scope);
+        ArgumentNullException.ThrowIfNull(claimId);
+        var normalized = claimId.ToLowerInvariant();
+        if (!ClaimAccessGuard.IsClaimId(normalized))
+        {
+            throw new ArgumentException("Identifiant de claim invalide.", nameof(claimId));
+        }
+
+        return ComputeKeyedId(identityKey, SlotItemHmacDomain + scope + ":" + normalized);
+    }
+
+    /// <summary>
+    /// Id externe d'un dossier d'un canal privé (tous les dossiers, fixes compris : plus aucun Id constant).
+    /// </summary>
+    /// <param name="identityKey">Clé d'identité.</param>
+    /// <param name="scope">Portée.</param>
+    /// <param name="folderKey">Clé logique du dossier.</param>
+    /// <returns>32 hexadécimaux.</returns>
+    public static string ComputeSlotFolderExternalId(ReadOnlySpan<byte> identityKey, string scope, string folderKey)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scope);
+        ArgumentException.ThrowIfNullOrEmpty(folderKey);
+        return ComputeKeyedId(identityKey, SlotFolderHmacDomain + scope + ":" + folderKey);
+    }
+
+    /// <summary>
+    /// Id Jellyfin d'un élément d'un canal nommé <paramref name="providerName"/>.
+    /// </summary>
+    /// <param name="externalId">Id externe.</param>
+    /// <param name="providerName">Nom du fournisseur.</param>
+    /// <param name="typeFullName">Type Jellyfin.</param>
+    /// <param name="caseSensitiveItemIds">Valeur de <c>EnableCaseSensitiveItemIds</c>.</param>
+    /// <returns>L'Id.</returns>
+    public static Guid ComputeChannelItemId(string externalId, string providerName, string typeFullName, bool caseSensitiveItemIds = true)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(externalId);
+        ArgumentException.ThrowIfNullOrEmpty(providerName);
+        return ComputeNewItemId(externalId + providerName + ChannelIdSuffix, typeFullName, caseSensitiveItemIds);
+    }
+
+    /// <summary>
+    /// Id Jellyfin d'un canal nommé <paramref name="providerName"/>.
+    /// </summary>
+    /// <param name="providerName">Nom du fournisseur.</param>
+    /// <param name="caseSensitiveItemIds">Valeur de <c>EnableCaseSensitiveItemIds</c>.</param>
+    /// <returns>L'Id.</returns>
+    public static Guid ComputeChannelId(string providerName, bool caseSensitiveItemIds = true)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(providerName);
+        return ComputeNewItemId("Channel " + providerName, ChannelTypeFullName, caseSensitiveItemIds);
+    }
 
     private static string ComputeKeyedId(ReadOnlySpan<byte> identityKey, string message)
     {

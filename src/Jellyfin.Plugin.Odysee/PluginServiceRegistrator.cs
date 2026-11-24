@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using Jellyfin.Data.Events.Users;
 using Jellyfin.Plugin.Odysee.Admin;
 using Jellyfin.Plugin.Odysee.Caching;
 using Jellyfin.Plugin.Odysee.Catalog;
@@ -15,6 +16,7 @@ using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Channels;
+using MediaBrowser.Controller.Events;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,6 +46,11 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IPluginConfigurationAccessor, PluginConfigurationAccessor>();
         serviceCollection.AddSingleton<IOdyseeSettings, PluginOdyseeSettings>();
         serviceCollection.AddSingleton<IPluginKeyStore, PluginKeyStore>();
+
+        // Canaux privés (ADR-002 §9) : emplacements persistants, correspondance emplacement ↔ canal ↔ Id.
+        serviceCollection.AddSingleton<UserSlotStore>();
+        serviceCollection.AddSingleton<IPrivateChannelStatus>(provider => provider.GetRequiredService<UserSlotStore>());
+        serviceCollection.AddSingleton<PrivateChannelDirectory>();
         serviceCollection.AddSingleton<IOdyseeItemCensus, LibraryItemCensus>();
         serviceCollection.AddSingleton<ItemIdentityProvider>();
         serviceCollection.AddSingleton<IItemIdentityProvider>(provider => provider.GetRequiredService<ItemIdentityProvider>());
@@ -92,11 +99,23 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<DynamicSourceFactory>();
         serviceCollection.AddHostedService<SourceModelMigrationService>();
 
-        // Conservation (ADR-002 §3) : registre, hôte, contenu du dossier et service de fond.
-        serviceCollection.AddSingleton<RetentionRegistry>();
+        // Listage des dossiers des canaux privés (IChannelManager résolu à la demande).
+        serviceCollection.AddSingleton<PrivateChannelLister>();
+
+        // Conservation (ADR-002 §3, §9) : registres par emplacement, hôte, contenu du dossier et service de fond.
+        serviceCollection.AddSingleton<RetentionRegistries>();
         serviceCollection.AddSingleton<IRetentionHost, RetentionHost>();
         serviceCollection.AddSingleton<RetentionCatalog>();
         serviceCollection.AddHostedService<RetentionService>();
+
+        // Historique (playlist privée par utilisateur) et maintenance des canaux privés (migration v0.1.0, nom affiché,
+        // libération et purge des emplacements des utilisateurs supprimés).
+        serviceCollection.AddSingleton<IHistoryHost, HistoryHost>();
+        serviceCollection.AddHostedService<HistoryPlaylistService>();
+        serviceCollection.AddSingleton<IPrivateChannelMaintenanceHost, PrivateChannelMaintenanceHost>();
+        serviceCollection.AddSingleton<PrivateChannelMaintenance>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<PrivateChannelMaintenance>());
+        serviceCollection.AddTransient<IEventConsumer<UserDeletedEventArgs>, UserDeletedConsumer>();
 
         // Recherche (ADR-002 §7, §8) : tout l'état est dans ces singletons ; le fournisseur lui-même, découvert par
         // GetExports, n'est pas enregistré. Aucun ne dépend de IChannelManager (résolu à la demande par SearchHost).
@@ -127,11 +146,20 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService<RuntimeSettingsService>();
 
         // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
-        serviceCollection.AddSingleton<IChannel, OdyseeChannel>();
+        // Un canal privé par emplacement, toujours MaxSlots instances (noms de fournisseur stables) : la capacité
+        // configurable ne limite que les nouvelles affectations, sans redémarrage. Ne jamais en retirer : un canal sans
+        // fournisseur est effacé par la tâche de l'hôte après l'analyse de la médiathèque (ChannelPostScanTask L44-60).
+        for (var slot = 0; slot < Domain.ItemIdentity.MaxSlots; slot++)
+        {
+            var index = slot;
+            serviceCollection.AddSingleton<IChannel>(provider => ActivatorUtilities.CreateInstance<OdyseeChannel>(provider, index));
+        }
 
-        // Filtres MVC globaux : garde des routes de flux et de la liste de refus, réécriture de PlaybackInfo.
+        // Filtres MVC globaux : isolation des canaux privés (avant tout), garde des routes de flux et de la liste de
+        // refus, réécriture de PlaybackInfo.
         serviceCollection.Configure<MvcOptions>(options =>
         {
+            options.Filters.Add<PrivateChannelAccessFilter>(PrivateChannelAccessFilter.FilterOrder);
             options.Filters.Add<StreamGuardFilter>();
             options.Filters.Add<PlaybackInfoFilter>();
         });

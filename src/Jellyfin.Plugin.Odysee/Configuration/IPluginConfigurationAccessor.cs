@@ -21,4 +21,10 @@ public interface IPluginConfigurationAccessor
     /// </summary>
     /// <param name="value">Valeur de contrôle de la nouvelle clé.</param>
     void AcceptIdentityReset(string value);
+
+    /// <summary>
+    /// Note la migration vers les canaux privés (écriture du plugin lui-même, jamais d'une requête).
+    /// </summary>
+    /// <param name="version">Version appliquée.</param>
+    void SetUserChannelMigrationVersion(int version);
 }

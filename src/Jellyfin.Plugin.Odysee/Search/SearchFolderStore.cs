@@ -19,8 +19,9 @@ public sealed class SearchEntry
     private readonly object _gate = new();
     private readonly SortedDictionary<int, Guid> _published = new();
 
-    internal SearchEntry(string fingerprint, string nonce, Guid userId, string term, string termKey, DateTimeOffset now)
+    internal SearchEntry(string fingerprint, string nonce, Guid userId, string term, string termKey, DateTimeOffset now, int slot = 0)
     {
+        Slot = slot;
         Fingerprint = fingerprint;
         Nonce = nonce;
         UserId = userId;
@@ -29,6 +30,9 @@ public sealed class SearchEntry
         CreatedAt = now;
         LastUsed = now;
     }
+
+    /// <summary>Gets l'emplacement du canal privé de l'utilisateur (dossier « Recherche » où vivent les résultats).</summary>
+    public int Slot { get; }
 
     /// <summary>Gets l'empreinte HMAC (utilisateur, terme).</summary>
     public string Fingerprint { get; }
@@ -45,7 +49,7 @@ public sealed class SearchEntry
     /// <summary>Gets l'empreinte du terme, commune aux utilisateurs (clé du cache Odysee).</summary>
     public string TermKey { get; }
 
-    /// <summary>Gets l'Id externe du dossier : <c>search:&lt;empreinte&gt;:&lt;aléa&gt;</c>.</summary>
+    /// <summary>Gets l'identifiant de l'entrée : <c>search:&lt;empreinte&gt;:&lt;aléa&gt;</c> (mémoire seulement, jamais en base).</summary>
     public string ExternalId => ItemIdentityPrefix + Fingerprint + ":" + Nonce;
 
     /// <summary>Gets l'instant de création.</summary>
@@ -189,8 +193,9 @@ public sealed class SearchFolderStore : ISearchClaimSource
     /// <param name="userId">Utilisateur ou anonyme.</param>
     /// <param name="normalizedTerm">Terme normalisé (clé de l'empreinte).</param>
     /// <param name="lookupTerm">Terme à rechercher (casse d'origine, pour les URL).</param>
+    /// <param name="slot">Emplacement du canal privé de l'utilisateur.</param>
     /// <returns>Le résultat.</returns>
-    public SearchAcquisition Acquire(Guid userId, string normalizedTerm, string lookupTerm)
+    public SearchAcquisition Acquire(Guid userId, string normalizedTerm, string lookupTerm, int slot = 0)
     {
         if (!TryFingerprint(userId, normalizedTerm, out var fingerprint, out var termKey))
         {
@@ -202,7 +207,7 @@ public sealed class SearchFolderStore : ISearchClaimSource
         {
             SweepLocked(now);
             _entries.TryGetValue(fingerprint, out var existing);
-            if (existing is not null && (!existing.IsCompleted || now - existing.CreatedAt < OdyseeConstants.ResponseCacheDuration))
+            if (existing is not null && existing.Slot == slot && (!existing.IsCompleted || now - existing.CreatedAt < OdyseeConstants.ResponseCacheDuration))
             {
                 existing.LastUsed = now;
                 return new SearchAcquisition(existing, false, false);
@@ -228,7 +233,7 @@ public sealed class SearchFolderStore : ISearchClaimSource
                 _retired[existing.ExternalId] = now + FolderLifetime;
             }
 
-            var entry = new SearchEntry(fingerprint, NewNonce(), userId, lookupTerm, termKey, now);
+            var entry = new SearchEntry(fingerprint, NewNonce(), userId, lookupTerm, termKey, now, slot);
             _entries[fingerprint] = entry;
             EvictLocked(userId, entry);
             return new SearchAcquisition(entry, true, false);
@@ -260,7 +265,51 @@ public sealed class SearchFolderStore : ISearchClaimSource
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<CatalogEntry>? ResolveClaims(string folderSuffix) => Resolve(folderSuffix)?.Claims;
+    public IReadOnlyList<CatalogEntry> ClaimsForSlot(int slot)
+    {
+        List<SearchEntry> entries;
+        lock (_gate)
+        {
+            SweepLocked(_time.GetUtcNow());
+            entries = _entries.Values.Where(e => e.Slot == slot).OrderByDescending(e => e.CreatedAt).ToList();
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var claims = new List<CatalogEntry>();
+        foreach (var entry in entries)
+        {
+            claims.AddRange(entry.Claims.Where(c => c.Claim.ClaimId is { } id && seen.Add(id)));
+        }
+
+        return claims;
+    }
+
+    /// <summary>
+    /// Signature des recherches vivantes d'un emplacement : quand elle change (expiration), le dossier « Recherche »
+    /// doit être relisté pour purger les résultats expirés.
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>La signature (identifiants triés, mémoire seulement).</returns>
+    public string LiveSignature(int slot)
+    {
+        lock (_gate)
+        {
+            SweepLocked(_time.GetUtcNow());
+            return string.Join(',', _entries.Values.Where(e => e.Slot == slot && e.IsCompleted).Select(e => e.ExternalId).Order(StringComparer.Ordinal));
+        }
+    }
+
+    /// <inheritdoc />
+    public void ForgetSlot(int slot)
+    {
+        lock (_gate)
+        {
+            foreach (var key in _entries.Where(p => p.Value.Slot == slot && p.Value.IsCompleted).Select(p => p.Key).ToList())
+            {
+                _entries.Remove(key);
+            }
+        }
+    }
 
     /// <summary>
     /// Ids externes à conserver en base : dossiers actifs et dossiers remplacés depuis moins d'1 h. Retire d'abord les

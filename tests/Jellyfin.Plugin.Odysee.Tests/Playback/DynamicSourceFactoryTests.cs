@@ -7,7 +7,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Caching;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Odysee.Http;
 using Jellyfin.Plugin.Odysee.Playback;
@@ -31,7 +30,8 @@ namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 public sealed class DynamicSourceFactoryTests : IDisposable
 {
     private static readonly Guid _itemId = Guid.Parse("f616ce4b-60d8-8763-9b5d-a5cc1338cef7");
-    private static readonly string _externalId = ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId);
+    // Canal privé de test : emplacement 0, première affectation (portée s00g1).
+    private static readonly string _externalId = ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), "s00g1", Claims.FreeId);
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "odysee-dsf-" + Guid.NewGuid().ToString("N"));
     private readonly List<IDisposable> _disposables = new();
@@ -223,7 +223,8 @@ public sealed class DynamicSourceFactoryTests : IDisposable
     {
         var time = new FixedTimeProvider(Claims.Now);
         var library = Proxy.Create<ILibraryManager>((_, _) => null);
-        var lookup = new OdyseeItemLookup(library);
+        var fixture = new PrivateFixture(library);
+        var lookup = fixture.Lookup;
         var video = new Video
         {
             Id = _itemId,
@@ -236,11 +237,11 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         ((Proxy)(object)library).Handler = (method, args) => method.Name switch
         {
             "GetNewItemId" => ItemIdentity.ComputeNewItemId((string)args![0]!, ((Type)args[1]!).FullName!),
-            "GetItemList" when args?[0] is InternalItemsQuery q && q.ExternalId == _externalId && q.ChannelIds.Contains(lookup.ChannelId) => new List<BaseItem> { video },
+            "GetItemList" when args?[0] is InternalItemsQuery q && q.ExternalId == _externalId && q.ChannelIds.Contains(fixture.ChannelId) => new List<BaseItem> { video },
             "GetItemList" => new List<BaseItem>(),
             _ => null,
         };
-        video.ChannelId = lookup.ChannelId;
+        video.ChannelId = fixture.ChannelId;
 
         var exp = Claims.Now.ToUnixTimeSeconds() + 600;
         var odysee = new FakeHttpMessageHandler((req, _) =>

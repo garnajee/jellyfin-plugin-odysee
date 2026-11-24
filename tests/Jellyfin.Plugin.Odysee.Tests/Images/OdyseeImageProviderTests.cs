@@ -32,6 +32,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "odysee-img-" + Guid.NewGuid().ToString("N"));
     private readonly FixedTimeProvider _time = new(Claims.Now);
     private readonly ILibraryManager _library = DispatchProxy.Create<ILibraryManager, LibraryProxy>();
+    private readonly PrivateFixture _fixture;
     private readonly BoundedMemoryCache _memory;
     private readonly ThumbnailUrlCache _thumbnails;
     private readonly DiskCache _disk;
@@ -43,6 +44,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
 
     public OdyseeImageProviderTests()
     {
+        _fixture = new PrivateFixture(_library);
         _memory = new BoundedMemoryCache(timeProvider: _time);
         _thumbnails = new ThumbnailUrlCache(_memory);
         _disk = new DiskCache(_root, 100_000_000, NullLogger<DiskCache>.Instance, _time);
@@ -75,15 +77,15 @@ public sealed class OdyseeImageProviderTests : IDisposable
             claim.Value!.Thumbnail!.Url = "https://" + OriginHost + "/fallback.png";
             return [claim];
         });
-        return new OdyseeImageProvider(_library, _identity, _thumbnails, catalog, new OdyseeThumbnailUrlBuilder(), _fetcher, _disk, NullLogger<OdyseeImageProvider>.Instance, settings);
+        return new OdyseeImageProvider(_fixture.Lookup, _identity, _thumbnails, catalog, new OdyseeThumbnailUrlBuilder(), _fetcher, _disk, NullLogger<OdyseeImageProvider>.Instance, settings);
     }
 
     private Video Item(string? claimId = Claims.FreeId, string? externalId = null, Guid? channel = null)
     {
         var item = new Video
         {
-            ChannelId = channel ?? _library.GetNewItemId("Channel Odysee", typeof(Channel)),
-            ExternalId = externalId ?? _identity.GetItemExternalId(Claims.FreeId),
+            ChannelId = channel ?? _fixture.ChannelId,
+            ExternalId = externalId ?? _identity.GetSlotItemExternalId(_fixture.Scope, Claims.FreeId),
         };
         if (claimId is not null)
         {
@@ -212,7 +214,8 @@ public sealed class OdyseeImageProviderTests : IDisposable
         Assert.False(provider.Supports(Item(externalId: new string('b', 32))));
         Assert.False(provider.Supports(Item(claimId: "../../x")));
         Assert.False(provider.Supports(Item(channel: Guid.NewGuid())));
-        Assert.False(provider.Supports(new Folder { ChannelId = _library.GetNewItemId("Channel Odysee", typeof(Channel)) }));
+        Assert.False(provider.Supports(new Folder { ChannelId = _fixture.ChannelId }));
+        Assert.False(provider.Supports(Item(channel: _library.GetNewItemId("Channel Odysee", typeof(Channel))))); // canal v0.1.0
         Assert.Empty(_requested);
         Assert.Empty(_queries);
         Assert.Equal(new[] { ImageType.Primary }, provider.GetSupportedImages(Item()));
