@@ -6,6 +6,15 @@
     "overview": "Odysee channel and global search for Jellyfin 12",
     "owner": "garnajee",
     "category": "Channel",
-    "versions": []
+    "versions": [
+      {
+        "version": "0.1.0.0",
+        "changelog": "First release (anonymous mode).\n- Odysee channel (Trending, Recent) and Jellyfin global search, with thumbnails fetched through an SSRF-safe fetcher.\n- Original MP4 playback through Jellyfin's relay with seeking; no transcoding, no full downloads; resume handled by Jellyfin.\n- Paid and members-only videos shown as unavailable and never played or purchased; mature content excluded.\n- Admin page: master switch, cache and playback-budget settings, statistics and recent API errors.\n- Not yet: per-user Odysee sign-in, Android/Android TV validation.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/garnajee/jellyfin-plugin-odysee/releases/download/v0.1.0/odysee_0.1.0.0.zip",
+        "checksum": "6d18109bb2b793ea2bf49ac485b5d44e",
+        "timestamp": "2026-11-24T06:51:23Z"
+      }
+    ]
   }
 ]
