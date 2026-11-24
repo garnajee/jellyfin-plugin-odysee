@@ -248,6 +248,10 @@ internal sealed class TestVerifier : IItemIdentityVerifier
     public bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope)
         => ClaimAccessGuard.IsClaimId(channelClaimId) && externalId is not null
            && string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, ItemIdentity.CreatorFolderKey(channelClaimId!)), StringComparison.Ordinal);
+
+    public bool IsAuthenticSlotFolder(string? externalId, string scope, string folderKey)
+        => externalId is not null
+           && string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, folderKey), StringComparison.Ordinal);
 }
 
 /// <summary>Faux générique par <see cref="DispatchProxy"/> : chaque appel passe par <see cref="Handler"/>.</summary>

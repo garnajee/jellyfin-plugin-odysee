@@ -47,7 +47,7 @@ public sealed class SlotAssignedEventArgs(int slot) : EventArgs
 /// <summary>
 /// Magasin persistant des emplacements de canaux privés (ADR-002 §9) : <c>DataPath/odysee/slots.json</c> en 0600,
 /// écriture atomique. Les propriétaires y sont des empreintes HMAC (clé <c>slots</c> du magasin de clés), jamais
-/// des Id en clair. Chaque affectation incrémente la génération de l'emplacement, qui entre dans tous les Id externes
+/// des Id en clair. Chaque affectation tire au hasard une nouvelle génération de l'emplacement, qui entre dans tous les Id externes
 /// (<see cref="ItemIdentity.SlotScope"/>) : un nouvel occupant n'hérite d'aucune ligne de l'ancien, même si la purge a
 /// échoué. Un emplacement libéré passe par l'état <see cref="SlotState.Purging"/> et n'est réaffecté qu'après la purge.
 /// </summary>
@@ -57,6 +57,8 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     public const string KeyName = "slots";
 
     private const string FileName = "slots.json";
+
+    private const int MaxHistory = 16;
 
     private readonly IPluginKeyStore _keys;
     private readonly string _directory;
@@ -200,8 +202,20 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     /// Emplacement d'un utilisateur ; affecte le premier emplacement libre (sous la capacité) s'il n'en a pas.
     /// </summary>
     /// <param name="userId">Utilisateur existant.</param>
-    /// <returns>L'emplacement, ou null (pool plein, clé indisponible).</returns>
-    public int? GetOrAssign(Guid userId)
+    /// <returns>L'emplacement, ou null (pool plein, clé indisponible, magasin non enregistré).</returns>
+    public int? GetOrAssign(Guid userId) => GetOrAssign(userId, null);
+
+    /// <summary>
+    /// Emplacement d'un utilisateur ; s'il n'en a pas, affecte le premier emplacement libre (sous la capacité) accepté
+    /// par <paramref name="allowed"/>. Échec fermé (revue sécurité v0.2, M1) : génération tirée au hasard à chaque
+    /// affectation ; emplacement dont le canal contient encore des lignes (<see cref="LeftoverProbe"/>) repassé en purge
+    /// au lieu d'être affecté ; magasin non enregistré : affectation annulée (sinon, après un redémarrage, l'utilisateur
+    /// suivant recevrait la même portée et hériterait des lignes).
+    /// </summary>
+    /// <param name="userId">Utilisateur existant.</param>
+    /// <param name="allowed">Emplacements acceptables (politique de canaux de l'utilisateur), null : tous.</param>
+    /// <returns>L'emplacement, ou null.</returns>
+    public int? GetOrAssign(Guid userId, Func<int, bool>? allowed)
     {
         if (FindSlot(userId) is { } existing)
         {
@@ -213,38 +227,109 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             return null;
         }
 
-        int assigned;
-        lock (_lock)
+        for (var attempt = 0; attempt < ItemIdentity.MaxSlots; attempt++)
         {
-            var slots = Slots();
-            for (var i = 0; i < slots.Length; i++)
+            int candidate;
+            lock (_lock)
             {
-                if (slots[i].State == SlotState.Assigned && FixedEquals(slots[i].Owner, fingerprint))
+                if (OwnedLocked(fingerprint) is { } owned)
                 {
-                    return i;
+                    return owned;
+                }
+
+                candidate = FreeLocked(allowed);
+                if (candidate < 0)
+                {
+                    return null;
                 }
             }
 
-            var capacity = Capacity;
-            var free = Array.FindIndex(slots, 0, capacity, s => s.State == SlotState.Free);
-            if (free < 0)
+            // Sonde hors verrou (requête en base) : des lignes d'un occupant précédent (purge manquée, magasin restauré)
+            // font repasser l'emplacement en purge. Sonde en échec (base pas prête) : aucune affectation, nouvel essai à
+            // la requête suivante.
+            bool leftovers;
+            try
             {
+                leftovers = LeftoverProbe?.Invoke(candidate) ?? false;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                _logger.LogWarning("Canal Odysee privé : contrôle des lignes de l'emplacement {Slot} en échec ({ErrorType}) ; aucune affectation", candidate, ex.GetType().Name);
                 return null;
             }
 
-            var entry = slots[free];
-            entry.State = SlotState.Assigned;
-            entry.Owner = fingerprint;
-            entry.Generation = checked(entry.Generation + 1);
-            entry.Playlist = null;
-            Interlocked.Increment(ref _epochs[free]);
-            Save();
-            assigned = free;
+            lock (_lock)
+            {
+                if (OwnedLocked(fingerprint) is { } owned)
+                {
+                    return owned;
+                }
+
+                var entry = Slots()[candidate];
+                if (entry.State != SlotState.Free)
+                {
+                    continue;
+                }
+
+                if (leftovers)
+                {
+                    _logger.LogWarning("Canal Odysee privé : l'emplacement libre {Slot} contient encore des lignes ; purge avant toute affectation", candidate);
+                    MarkPurgingLocked(candidate);
+                    continue;
+                }
+
+                var previous = (entry.State, entry.Owner, entry.Generation, entry.Playlist, History: entry.History.ToList());
+                if (entry.Generation > 0)
+                {
+                    RememberGeneration(entry, entry.Generation);
+                }
+
+                entry.State = SlotState.Assigned;
+                entry.Owner = fingerprint;
+                entry.Generation = NewGeneration(entry);
+                entry.Playlist = null;
+                Interlocked.Increment(ref _epochs[candidate]);
+                if (!Save())
+                {
+                    entry.State = previous.State;
+                    entry.Owner = previous.Owner;
+                    entry.Generation = previous.Generation;
+                    entry.Playlist = previous.Playlist;
+                    entry.History = previous.History;
+                    _logger.LogError("Canal Odysee privé : affectation de l'emplacement {Slot} annulée (magasin non enregistré)", candidate);
+                    return null;
+                }
+            }
+
+            _logger.LogInformation("Canal Odysee privé : emplacement {Slot} affecté", candidate);
+            SlotAssigned?.Invoke(this, new SlotAssignedEventArgs(candidate));
+            return candidate;
         }
 
-        _logger.LogInformation("Canal Odysee privé : emplacement {Slot} affecté (génération {Generation})", assigned, Generation(assigned));
-        SlotAssigned?.Invoke(this, new SlotAssignedEventArgs(assigned));
-        return assigned;
+        return null;
+    }
+
+    /// <summary>
+    /// Gets or sets la sonde des lignes restantes d'un emplacement (vrai : son canal contient encore des éléments en
+    /// base). Branchée par la maintenance des canaux privés ; null : aucune sonde (tests).
+    /// </summary>
+    internal Func<int, bool>? LeftoverProbe { get; set; }
+
+    /// <summary>
+    /// Générations connues d'un emplacement : la courante, puis les précédentes (au plus 16), pour le recensement de la
+    /// clé d'identité (une purge manquée laisse des lignes d'une génération antérieure).
+    /// </summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>Les générations, la courante d'abord (vide si jamais affecté).</returns>
+    public IReadOnlyList<int> KnownGenerations(int slot)
+    {
+        lock (_lock)
+        {
+            var entry = Slots()[slot];
+            return entry.Generation > 0
+                ? new[] { entry.Generation }.Concat(entry.History.Where(g => g != entry.Generation)).ToList()
+                : Array.Empty<int>();
+        }
     }
 
     /// <summary>
@@ -431,6 +516,58 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             System.Text.Encoding.ASCII.GetBytes(left),
             System.Text.Encoding.ASCII.GetBytes(right));
 
+    private static void RememberGeneration(Entry entry, int generation)
+    {
+        entry.History.Remove(generation);
+        entry.History.Insert(0, generation);
+        if (entry.History.Count > MaxHistory)
+        {
+            entry.History.RemoveRange(MaxHistory, entry.History.Count - MaxHistory);
+        }
+    }
+
+    // Génération tirée au hasard (jamais +1) : un magasin perdu ou restauré ne redonne pas la portée d'un occupant
+    // précédent. Distincte de la courante et des précédentes connues.
+    private static int NewGeneration(Entry entry)
+    {
+        int generation;
+        do
+        {
+            generation = RandomNumberGenerator.GetInt32(1, int.MaxValue);
+        }
+        while (generation == entry.Generation || entry.History.Contains(generation));
+
+        return generation;
+    }
+
+    private int? OwnedLocked(string fingerprint)
+    {
+        var slots = Slots();
+        for (var i = 0; i < slots.Length; i++)
+        {
+            if (slots[i].State == SlotState.Assigned && FixedEquals(slots[i].Owner, fingerprint))
+            {
+                return i;
+            }
+        }
+
+        return null;
+    }
+
+    private int FreeLocked(Func<int, bool>? allowed)
+    {
+        var slots = Slots();
+        for (var i = 0; i < Capacity; i++)
+        {
+            if (slots[i].State == SlotState.Free && (allowed is null || allowed(i)))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     private void MarkPurgingLocked(int slot)
     {
         var entry = Slots()[slot];
@@ -547,6 +684,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
                 entry.State = stored.State;
                 entry.Owner = stored.State == SlotState.Assigned ? stored.Owner : null;
                 entry.Playlist = stored.Playlist;
+                entry.History = (stored.History ?? new List<int>()).Where(g => g > 0).Distinct().Take(MaxHistory).ToList();
                 if (entry.State == SlotState.Assigned && (entry.Owner is not { Length: ItemIdentity.ExternalIdLength } || entry.Generation < 1))
                 {
                     throw new JsonException("propriétaire invalide");
@@ -581,6 +719,11 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         var generation = RandomNumberGenerator.GetInt32(1_000_000, 1_000_000_000);
         foreach (var entry in slots)
         {
+            if (entry.Generation > 0)
+            {
+                RememberGeneration(entry, entry.Generation);
+            }
+
             entry.State = SlotState.Purging;
             entry.Owner = null;
             entry.Playlist = null;
@@ -590,13 +733,13 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         Save();
     }
 
-    private void Save()
+    private bool Save()
     {
         var state = new State
         {
             Names = _names?.ToList() ?? _storedNames,
             Slots = (_slots ?? Array.Empty<Entry>())
-                .Select((e, i) => new StoredSlot { Slot = i, State = e.State, Generation = e.Generation, Owner = e.Owner, Playlist = e.Playlist })
+                .Select((e, i) => new StoredSlot { Slot = i, State = e.State, Generation = e.Generation, Owner = e.Owner, Playlist = e.Playlist, History = e.History.Count > 0 ? e.History.ToList() : null })
                 .Where(s => s.Generation > 0 || s.State != SlotState.Free)
                 .ToList(),
         };
@@ -605,10 +748,12 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         {
             AtomicFile.EnsurePrivateDirectory(_directory);
             AtomicFile.Write(_path, JsonSerializer.SerializeToUtf8Bytes(state), overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.LogError("Magasin des canaux Odysee privés non enregistré ({ErrorType})", ex.GetType().Name);
+            return false;
         }
     }
 
@@ -621,6 +766,8 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         public string? Owner { get; set; }
 
         public Guid? Playlist { get; set; }
+
+        public List<int> History { get; set; } = new();
     }
 
     private sealed class State
@@ -641,5 +788,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         public string? Owner { get; set; }
 
         public Guid? Playlist { get; set; }
+
+        public List<int>? History { get; set; }
     }
 }

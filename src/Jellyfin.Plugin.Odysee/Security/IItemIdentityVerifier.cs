@@ -33,4 +33,13 @@ public interface IItemIdentityVerifier
     /// <param name="scope">Portée de l'emplacement.</param>
     /// <returns>Vrai si authentique.</returns>
     bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope);
+
+    /// <summary>
+    /// Vérifie qu'un Id externe est celui d'un dossier fixe d'un canal privé (clé logique connue) dans une portée.
+    /// </summary>
+    /// <param name="externalId">Id externe de l'élément.</param>
+    /// <param name="scope">Portée de l'emplacement.</param>
+    /// <param name="folderKey">Clé logique du dossier.</param>
+    /// <returns>Vrai si authentique.</returns>
+    bool IsAuthenticSlotFolder(string? externalId, string scope, string folderKey);
 }

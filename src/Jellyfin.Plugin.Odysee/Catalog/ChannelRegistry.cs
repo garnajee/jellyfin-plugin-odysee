@@ -36,14 +36,17 @@ public sealed class ChannelRegistry : IDisposable
 
     private readonly object _lock = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
+    private readonly Func<string?>? _currentScope;
     private readonly string _directory;
     private readonly string _path;
     private readonly ILogger _logger;
     private Dictionary<string, Entry> _channels = new(StringComparer.Ordinal);
     private bool _dirty;
+    private string? _scope;
 
-    internal ChannelRegistry(string pluginDirectory, string fileName, ILogger logger)
+    internal ChannelRegistry(string pluginDirectory, string fileName, ILogger logger, Func<string?>? currentScope = null)
     {
+        _currentScope = currentScope;
         _directory = pluginDirectory;
         _path = Path.Combine(pluginDirectory, fileName);
         _logger = logger;
@@ -180,6 +183,9 @@ public sealed class ChannelRegistry : IDisposable
         await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // Portée relue sous la porte (revue v0.2, M1/F2) : emplacement libéré ou réaffecté depuis, écriture d'une
+            // époque antérieure ignorée (jamais de fichier recréé après la purge).
+            var current = _currentScope?.Invoke();
             byte[] content;
             lock (_lock)
             {
@@ -188,7 +194,13 @@ public sealed class ChannelRegistry : IDisposable
                     return;
                 }
 
-                content = JsonSerializer.SerializeToUtf8Bytes(new State { Channels = _channels.ToDictionary(p => p.Key, p => p.Value.Clone(), StringComparer.Ordinal) });
+                if (_currentScope is not null && (current is null || !string.Equals(current, _scope, StringComparison.Ordinal)))
+                {
+                    _logger.LogDebug("Registre d'un emplacement libéré ou réaffecté : écriture ignorée");
+                    return;
+                }
+
+                content = JsonSerializer.SerializeToUtf8Bytes(new State { Scope = _scope, Channels = _channels.ToDictionary(p => p.Key, p => p.Value.Clone(), StringComparer.Ordinal) });
                 _dirty = false;
             }
 
@@ -216,22 +228,68 @@ public sealed class ChannelRegistry : IDisposable
     /// <inheritdoc />
     public void Dispose() => _flushGate.Dispose();
 
-    /// <summary>Vide le registre et supprime son fichier (purge d'un emplacement libéré).</summary>
-    internal void DeleteFile()
+    /// <summary>
+    /// Vide le registre et supprime son fichier (purge d'un emplacement libéré). Prend la porte des écritures : aucun
+    /// vidage en cours ne peut recréer le fichier après la suppression.
+    /// </summary>
+    /// <param name="cancellationToken">Annulation.</param>
+    /// <returns>Vrai si le fichier n'existe plus.</returns>
+    internal async Task<bool> DeleteFileAsync(CancellationToken cancellationToken)
     {
-        lock (_lock)
-        {
-            _channels.Clear();
-            _dirty = false;
-        }
-
+        await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            File.Delete(_path);
+            lock (_lock)
+            {
+                _channels.Clear();
+                _dirty = false;
+                _scope = null;
+            }
+
+            try
+            {
+                File.Delete(_path);
+                return !File.Exists(_path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning("Registre des chaînes non supprimé ({ErrorType})", ex.GetType().Name);
+                return false;
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        finally
         {
-            _logger.LogWarning("Registre des chaînes non supprimé ({ErrorType})", ex.GetType().Name);
+            _flushGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Lie le registre à la portée courante de son emplacement (revue v0.2, M1) : un contenu d'une autre portée (ancien
+    /// occupant, fichier restauré, fichier sans portée) est vidé, jamais hérité.
+    /// </summary>
+    /// <param name="scope">Portée courante (null : emplacement non affecté, rien à lier).</param>
+    internal void Bind(string? scope)
+    {
+        if (scope is null)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            if (string.Equals(_scope, scope, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (_channels.Count > 0)
+            {
+                _logger.LogInformation("Registre des chaînes d'une autre portée : vidé");
+            }
+
+            _channels.Clear();
+            _scope = scope;
+            _dirty = true;
         }
     }
 
@@ -249,6 +307,8 @@ public sealed class ChannelRegistry : IDisposable
             {
                 return;
             }
+
+            _scope = state.Scope;
 
             _channels = state.Channels
                 .Where(p => ClaimAccessGuard.IsClaimId(p.Key) && p.Value is not null)
@@ -288,6 +348,8 @@ public sealed class ChannelRegistry : IDisposable
 
     private sealed class State
     {
+        public string? Scope { get; set; }
+
         public Dictionary<string, Entry> Channels { get; set; } = new();
     }
 }
@@ -299,22 +361,31 @@ public sealed class ChannelRegistries : IDisposable
     private readonly ILogger<ChannelRegistry> _logger;
     private readonly ChannelRegistry?[] _registries = new ChannelRegistry?[ItemIdentity.MaxSlots];
     private readonly object _lock = new();
+    private readonly Func<int, string?>? _scopeOf;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChannelRegistries"/> class.
     /// </summary>
     /// <param name="applicationPaths">Chemins de l'application.</param>
     /// <param name="logger">Journal.</param>
-    public ChannelRegistries(IApplicationPaths applicationPaths, ILogger<ChannelRegistry> logger)
-        : this(Path.Combine((applicationPaths ?? throw new ArgumentNullException(nameof(applicationPaths))).DataPath, "odysee"), logger)
+    /// <param name="slots">Emplacements (portée courante de chaque registre).</param>
+    public ChannelRegistries(IApplicationPaths applicationPaths, ILogger<ChannelRegistry> logger, UserSlotStore slots)
+        : this(
+            Path.Combine((applicationPaths ?? throw new ArgumentNullException(nameof(applicationPaths))).DataPath, "odysee"),
+            logger,
+            (slots ?? throw new ArgumentNullException(nameof(slots))).Scope)
     {
     }
 
-    internal ChannelRegistries(string pluginDirectory, ILogger<ChannelRegistry> logger)
+    internal ChannelRegistries(string pluginDirectory, ILogger<ChannelRegistry> logger, Func<int, string?>? scopeOf = null)
     {
         _directory = pluginDirectory;
         _logger = logger;
+        _scopeOf = scopeOf;
     }
+
+    /// <summary>Gets a value indicating whether les registres sont liés à la portée de leur emplacement.</summary>
+    internal bool IsScopeBound => _scopeOf is not null;
 
     /// <summary>
     /// Registre d'un emplacement (chargé à la demande).
@@ -325,15 +396,21 @@ public sealed class ChannelRegistries : IDisposable
     {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, ItemIdentity.MaxSlots);
+        ChannelRegistry registry;
         lock (_lock)
         {
-            return _registries[slot] ??= new ChannelRegistry(_directory, FileNameOf(slot), _logger);
+            registry = _registries[slot] ??= new ChannelRegistry(_directory, FileNameOf(slot), _logger, _scopeOf is { } scopeOf ? () => scopeOf(slot) : null);
         }
+
+        registry.Bind(_scopeOf?.Invoke(slot));
+        return registry;
     }
 
     /// <summary>Supprime le registre d'un emplacement libéré (le prochain occupant n'hérite de rien).</summary>
     /// <param name="slot">Emplacement.</param>
-    public void Delete(int slot) => For(slot).DeleteFile();
+    /// <param name="cancellationToken">Annulation.</param>
+    /// <returns>Vrai si le fichier n'existe plus.</returns>
+    public Task<bool> DeleteAsync(int slot, CancellationToken cancellationToken) => For(slot).DeleteFileAsync(cancellationToken);
 
     /// <inheritdoc />
     public void Dispose()

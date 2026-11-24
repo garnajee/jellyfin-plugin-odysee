@@ -30,11 +30,11 @@ namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 public sealed class DynamicSourceFactoryTests : IDisposable
 {
     private static readonly Guid _itemId = Guid.Parse("f616ce4b-60d8-8763-9b5d-a5cc1338cef7");
-    // Canal privé de test : emplacement 0, première affectation (portée s00g1).
-    private static readonly string _externalId = ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), "s00g1", Claims.FreeId);
-
     private readonly string _root = Path.Combine(Path.GetTempPath(), "odysee-dsf-" + Guid.NewGuid().ToString("N"));
     private readonly List<IDisposable> _disposables = new();
+
+    // Canal privé de test : emplacement 0 (génération tirée au hasard à l'affectation), Id externe fixé par Create().
+    private string _externalId = ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), "s00g1", Claims.FreeId);
 
     public void Dispose()
     {
@@ -224,6 +224,7 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         var time = new FixedTimeProvider(Claims.Now);
         var library = Proxy.Create<ILibraryManager>((_, _) => null);
         var fixture = new PrivateFixture(library);
+        _externalId = fixture.ExternalId(Claims.FreeId);
         var lookup = fixture.Lookup;
         var video = new Video
         {

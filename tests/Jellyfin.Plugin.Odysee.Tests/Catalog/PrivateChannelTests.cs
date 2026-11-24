@@ -36,7 +36,8 @@ public sealed class PrivateChannelTests : IDisposable
         var reopened = _slots.Open(); // redémarrage : jamais de redistribution
         Assert.Equal(0, reopened.FindSlot(Alice));
         Assert.Equal(1, reopened.FindSlot(Bob));
-        Assert.Equal(1, reopened.Generation(0));
+        Assert.Equal(_slots.Store.Generation(0), reopened.Generation(0)); // génération persistée
+        Assert.True(reopened.Generation(0) > 0);
     }
 
     [Fact]
@@ -66,9 +67,10 @@ public sealed class PrivateChannelTests : IDisposable
         var carol = Guid.NewGuid();
         Assert.Null(_slots.Store.GetOrAssign(carol)); // emplacement 0 en purge, 1 occupé
 
+        var aliceGeneration = _slots.Store.Generation(0);
         _slots.Store.CompletePurge(0);
         Assert.Equal(0, _slots.Store.GetOrAssign(carol));
-        Assert.Equal(2, _slots.Store.Generation(0));
+        Assert.NotEqual(aliceGeneration, _slots.Store.Generation(0)); // tirée au hasard, jamais celle d'Alice
         Assert.NotEqual(aliceScope, _slots.Store.Scope(0));
 
         // Même claim, même emplacement : Id externes différents pour l'ancien et le nouvel occupant.
@@ -134,7 +136,7 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_slots.Directory, "slots.json")));
         var reopened = _slots.Open();
         Assert.Equal(0, reopened.GetOrAssign(Alice));
-        Assert.Equal(1, reopened.Generation(0));
+        Assert.True(reopened.Generation(0) > 0);
     }
 
     [Fact]

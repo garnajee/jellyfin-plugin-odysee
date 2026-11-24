@@ -136,15 +136,16 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
             Assert.Equal(0, _channels.For(0).Count); // chaînes et favoris d'Alice : jamais hérités par le prochain occupant
             Assert.False(System.IO.File.Exists(channelFile));
             Assert.Equal(Jellyfin.Plugin.Odysee.Catalog.SlotState.Free, _slots.Store.Snapshot()[0].State);
+            var ownerGeneration = _slots.Store.Generation(0);
             Assert.Equal(0, _slots.Store.GetOrAssign(PrivateFixture.Other));
-            Assert.Equal(2, _slots.Store.Generation(0));
+            Assert.NotEqual(ownerGeneration, _slots.Store.Generation(0));
         }
     }
 
     [Fact]
     public async Task Sweep_ReleasesSlotsWhoseOwnerVanished()
     {
-        var host = new FakeMaintenanceHost { Users = Array.Empty<Guid>() };
+        var host = new FakeMaintenanceHost { Users = new[] { Guid.NewGuid() } }; // liste non vide : hôte prêt
         var configuration = new FakeConfigurationAccessor();
         configuration.Current.UserChannelMigrationVersion = PluginConfiguration.CurrentUserChannelMigrationVersion;
         using var maintenance = Maintenance(host, configuration, out var registries);
@@ -155,6 +156,52 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
 
         Assert.Single(host.Deleted);
         Assert.Null(_slots.Store.FindSlot(PrivateFixture.Owner));
+    }
+
+    [Fact]
+    public async Task Purge_KeepsTheSlotPurging_WhileARegistryFileCannotBeDeleted()
+    {
+        var host = new FakeMaintenanceHost { Users = new[] { PrivateFixture.Owner } };
+        var configuration = new FakeConfigurationAccessor();
+        configuration.Current.UserChannelMigrationVersion = PluginConfiguration.CurrentUserChannelMigrationVersion;
+        using var maintenance = Maintenance(host, configuration, out var registries);
+        using (registries)
+        {
+            var blocked = Path.Combine(_slots.Directory, "retention-s00.json");
+            Directory.CreateDirectory(blocked); // File.Delete échoue sur un dossier
+            await maintenance.OnUserDeletedAsync(PrivateFixture.Owner);
+            Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[0].State);
+            Assert.NotEqual(0, _slots.Store.GetOrAssign(PrivateFixture.Other)); // jamais réaffecté avant la purge
+
+            Directory.Delete(blocked);
+            await maintenance.RunOnceAsync(CancellationToken.None);
+            Assert.Equal(SlotState.Free, _slots.Store.Snapshot()[0].State);
+        }
+    }
+
+    [Fact]
+    public async Task Maintenance_ConnectsTheLeftoverProbe_OnStart()
+    {
+        var host = new FakeMaintenanceHost { Users = new[] { PrivateFixture.Owner } };
+        var configuration = new FakeConfigurationAccessor();
+        using var maintenance = Maintenance(host, configuration, out var registries);
+        using (registries)
+        {
+            await maintenance.StartAsync(CancellationToken.None);
+            try
+            {
+                Assert.NotNull(_slots.Store.LeftoverProbe);
+                host.WithContent.Add(_slots.ChannelDirectory.ChannelId(1));
+                Assert.Equal(2, _slots.Store.GetOrAssign(PrivateFixture.Other)); // emplacement 1 : lignes restantes
+                Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[1].State);
+            }
+            finally
+            {
+                await maintenance.StopAsync(CancellationToken.None);
+            }
+        }
+
+        Assert.Null(_slots.Store.LeftoverProbe);
     }
 
     private sealed class FakeHistoryHost : IHistoryHost
@@ -211,6 +258,10 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         }
 
         public Guid[] GetUserIds() => Users;
+
+        public HashSet<Guid> WithContent { get; } = new();
+
+        public bool HasChannelContent(Guid channelId) => WithContent.Contains(channelId);
 
         public int DeleteChannelContent(Guid channelId, bool deleteChannel, CancellationToken cancellationToken)
         {

@@ -161,7 +161,7 @@ public sealed class RetentionTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_dir, "retention-s01.json")));
         Assert.False(Set.For(0).Contains(_b));
 
-        Set.Delete(0);
+        Assert.True(await Set.DeleteAsync(0, default));
         Assert.Empty(Set.For(0).Claims);
         Assert.False(File.Exists(Path.Combine(_dir, "retention-s00.json")));
         Assert.True(Set.For(1).Contains(_b));
@@ -333,6 +333,8 @@ public sealed class RetentionTests : IDisposable
                && externalId == ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), scope, claimId);
 
         public bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope) => false;
+
+        public bool IsAuthenticSlotFolder(string? externalId, string scope, string folderKey) => false;
     }
 
     private sealed class FakeHost : IRetentionHost

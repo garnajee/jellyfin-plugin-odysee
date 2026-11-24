@@ -75,7 +75,11 @@ public sealed class LibraryItemCensus : IOdyseeItemCensus
             }
             else if (_directory.SlotOfChannel(item.ChannelId) is { } slot && _directory.Slots.Generation(slot) is var generation and > 0)
             {
-                var scopes = Enumerable.Range(Math.Max(1, generation - GenerationWindow + 1), Math.Min(generation, GenerationWindow))
+                // Générations connues (tirées au hasard depuis la revue v0.2) et, pour les magasins plus anciens, la fenêtre
+                // des générations consécutives précédentes.
+                var scopes = _directory.Slots.KnownGenerations(slot)
+                    .Concat(Enumerable.Range(Math.Max(1, generation - GenerationWindow + 1), Math.Min(generation, GenerationWindow)))
+                    .Distinct()
                     .Select(g => ItemIdentity.SlotScope(slot, g))
                     .ToList();
                 result.Add(new StoredOdyseeItem(item.ExternalId, claimId, scopes));

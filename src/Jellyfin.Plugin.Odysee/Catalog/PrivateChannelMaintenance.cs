@@ -36,6 +36,13 @@ public interface IPrivateChannelMaintenanceHost
     Guid[] GetUserIds();
 
     /// <summary>
+    /// Indique si un canal contient encore des éléments en base (hors l'entité du canal elle-même).
+    /// </summary>
+    /// <param name="channelId">Id du canal.</param>
+    /// <returns>Vrai s'il reste au moins un élément.</returns>
+    bool HasChannelContent(Guid channelId);
+
+    /// <summary>
     /// Supprime tous les éléments d'un canal (et, si demandé, l'entité du canal), comme la tâche de l'hôte qui nettoie
     /// les canaux désinstallés (<c>ChannelPostScanTask.CleanChannel</c>, L65-95, v12.4).
     /// </summary>
@@ -92,6 +99,11 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
 
     /// <inheritdoc />
     public Guid[] GetUserIds() => _userManager.GetUsers().Select(u => u.Id).ToArray();
+
+    /// <inheritdoc />
+    public bool HasChannelContent(Guid channelId)
+        => channelId != Guid.Empty
+           && _libraryManager.GetItemList(new InternalItemsQuery { ChannelIds = new[] { channelId }, Limit = 2 }).Any(i => i.Id != channelId);
 
     /// <inheritdoc />
     public int DeleteChannelContent(Guid channelId, bool deleteChannel, CancellationToken cancellationToken)
@@ -182,6 +194,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         _directory.Slots.SlotAssigned += OnSlotAssigned;
+        ConnectLeftoverProbe();
         return base.StartAsync(cancellationToken);
     }
 
@@ -189,6 +202,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _directory.Slots.SlotAssigned -= OnSlotAssigned;
+        _directory.Slots.LeftoverProbe = null;
         await _stopping.CancelAsync().ConfigureAwait(false);
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -200,6 +214,15 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         _gate.Dispose();
         base.Dispose();
     }
+
+    /// <summary>
+    /// Branche la sonde des lignes restantes : un emplacement libre dont le canal contient encore des éléments repasse
+    /// en purge au lieu d'être affecté (revue v0.2, M1). Canal non calculable : sonde en échec (aucune affectation).
+    /// </summary>
+    internal void ConnectLeftoverProbe()
+        => _directory.Slots.LeftoverProbe = slot => _directory.ChannelId(slot) is var channelId && channelId != Guid.Empty
+            ? _host.HasChannelContent(channelId)
+            : throw new InvalidOperationException("Canal privé non calculable.");
 
     /// <summary>
     /// Libère l'emplacement d'un utilisateur supprimé et purge son canal (événement de l'hôte).
@@ -302,12 +325,19 @@ public sealed class PrivateChannelMaintenance : BackgroundService
             // l'emplacement affectable (sa génération, déjà incrémentée à la prochaine affectation, change aussi tous
             // les Id). Les playlists de l'utilisateur supprimé sont supprimées par l'hôte (UserController.cs L164).
             var deleted = _host.DeleteChannelContent(_directory.ChannelId(info.Slot), deleteChannel: false, cancellationToken);
-            _registries.Delete(info.Slot);
-            _channels?.Delete(info.Slot);
+            var retentionDeleted = await _registries.DeleteAsync(info.Slot, cancellationToken).ConfigureAwait(false);
+            var channelsDeleted = _channels is null || await _channels.DeleteAsync(info.Slot, cancellationToken).ConfigureAwait(false);
             _searches.ForgetSlot(info.Slot);
+            if (!retentionDeleted || !channelsDeleted)
+            {
+                // Jamais libéré tant qu'un registre de l'ancien occupant subsiste (revue v0.2, F2) : nouvel essai au
+                // prochain passage.
+                _logger.LogWarning("Emplacement {Slot} : registre non supprimé, purge à reprendre", info.Slot);
+                continue;
+            }
+
             _directory.Slots.CompletePurge(info.Slot);
             _logger.LogInformation("Emplacement {Slot} purgé ({Count} éléments) : de nouveau libre", info.Slot, deleted);
-            await Task.Yield();
         }
     }
 
