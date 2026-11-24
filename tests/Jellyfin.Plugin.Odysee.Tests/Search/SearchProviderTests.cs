@@ -33,7 +33,7 @@ public class SearchProviderTests
         // jellyfin-web useVideoSearch.ts : mediaTypes=[Video], excludeItemTypes=[Movie,Episode,TvChannel].
         var q = new SearchProviderQuery
         {
-            SearchTerm = "linux",
+            SearchTerm = "ody: linux",
             UserId = User,
             MediaTypes = new[] { MediaType.Video },
             ExcludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.TvChannel },
@@ -43,7 +43,7 @@ public class SearchProviderTests
 
     [Fact]
     public void UntypedQuery_IsEligible()
-        => Assert.True(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "linux", UserId = User }, IsChannel));
+        => Assert.True(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody: linux", UserId = User }, IsChannel));
 
     [Theory]
     [InlineData(BaseItemKind.Movie)]
@@ -51,30 +51,30 @@ public class SearchProviderTests
     [InlineData(BaseItemKind.Series)]
     public void OtherRows_AreNotEligible(BaseItemKind kind)
     {
-        var q = new SearchProviderQuery { SearchTerm = "linux", UserId = User, IncludeItemTypes = new[] { kind } };
+        var q = new SearchProviderQuery { SearchTerm = "ody: linux", UserId = User, IncludeItemTypes = new[] { kind } };
         Assert.False(OdyseeSearchProvider.IsEligible(q, IsChannel));
     }
 
     [Fact]
     public void AudioMedia_IsNotEligible()
     {
-        var q = new SearchProviderQuery { SearchTerm = "linux", UserId = User, MediaTypes = new[] { MediaType.Audio } };
+        var q = new SearchProviderQuery { SearchTerm = "ody: linux", UserId = User, MediaTypes = new[] { MediaType.Audio } };
         Assert.False(OdyseeSearchProvider.IsEligible(q, IsChannel));
     }
 
     [Fact]
     public void ExcludedVideo_IsNotEligible()
     {
-        var q = new SearchProviderQuery { SearchTerm = "linux", UserId = User, ExcludeItemTypes = new[] { BaseItemKind.Video } };
+        var q = new SearchProviderQuery { SearchTerm = "ody: linux", UserId = User, ExcludeItemTypes = new[] { BaseItemKind.Video } };
         Assert.False(OdyseeSearchProvider.IsEligible(q, IsChannel));
     }
 
     [Fact]
     public void NoUser_OrShortTerm_OrOtherParent_IsNotEligible()
     {
-        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "linux" }, IsChannel));
-        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "li", UserId = User }, IsChannel));
-        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "linux", UserId = User, ParentId = Guid.NewGuid() }, IsChannel));
-        Assert.True(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "linux", UserId = User, ParentId = ChannelId }, IsChannel));
+        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody: linux" }, IsChannel));
+        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody: li", UserId = User }, IsChannel));
+        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody: linux", UserId = User, ParentId = Guid.NewGuid() }, IsChannel));
+        Assert.True(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody: linux", UserId = User, ParentId = ChannelId }, IsChannel));
     }
 }

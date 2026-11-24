@@ -17,10 +17,19 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
 {
     private readonly TestSlots _slots = new();
     private readonly FixedTimeProvider _time = new(Claims.Now);
+    private readonly ChannelRegistries _channels;
 
-    public HistoryAndMaintenanceTests() => _slots.Store.GetOrAssign(PrivateFixture.Owner);
+    public HistoryAndMaintenanceTests()
+    {
+        _slots.Store.GetOrAssign(PrivateFixture.Owner);
+        _channels = new ChannelRegistries(_slots.Directory, NullLogger<ChannelRegistry>.Instance);
+    }
 
-    public void Dispose() => _slots.Dispose();
+    public void Dispose()
+    {
+        _channels.Dispose();
+        _slots.Dispose();
+    }
 
     // ----- historique -----
     private HistoryPlaylistService History(FakeHistoryHost host)
@@ -75,7 +84,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     private PrivateChannelMaintenance Maintenance(FakeMaintenanceHost host, FakeConfigurationAccessor configuration, out RetentionRegistries registries)
     {
         registries = new RetentionRegistries(_slots.Directory, NullLogger<RetentionRegistry>.Instance);
-        return new PrivateChannelMaintenance(host, _slots.ChannelDirectory, registries, new NoSearches(), configuration, NullLogger<PrivateChannelMaintenance>.Instance, _time);
+        return new PrivateChannelMaintenance(host, _slots.ChannelDirectory, registries, new NoSearches(), configuration, NullLogger<PrivateChannelMaintenance>.Instance, _time, _channels);
     }
 
     [Fact]
@@ -111,6 +120,11 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         {
             registries.For(0).Touch(Claims.FreeId, _time.Now);
             await registries.FlushAllAsync(CancellationToken.None);
+            _channels.For(0).Touch(new string('c', 40), "Chaîne d'Alice", _time.Now);
+            _channels.For(0).SetFavorite(new string('c', 40), true);
+            await _channels.For(0).FlushAsync(CancellationToken.None);
+            var channelFile = System.IO.Path.Combine(_slots.Directory, ChannelRegistries.FileNameOf(0));
+            Assert.True(System.IO.File.Exists(channelFile));
 
             host.Users = Array.Empty<Guid>();
             await maintenance.OnUserDeletedAsync(PrivateFixture.Owner);
@@ -119,6 +133,8 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
             Assert.Equal(_slots.ChannelDirectory.ChannelId(0), deletion.ChannelId);
             Assert.False(deletion.WithChannel); // l'entité du canal reste (son fournisseur existe toujours)
             Assert.Empty(registries.For(0).Claims);
+            Assert.Equal(0, _channels.For(0).Count); // chaînes et favoris d'Alice : jamais hérités par le prochain occupant
+            Assert.False(System.IO.File.Exists(channelFile));
             Assert.Equal(Jellyfin.Plugin.Odysee.Catalog.SlotState.Free, _slots.Store.Snapshot()[0].State);
             Assert.Equal(0, _slots.Store.GetOrAssign(PrivateFixture.Other));
             Assert.Equal(2, _slots.Store.Generation(0));
@@ -206,6 +222,8 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     private sealed class NoSearches : ISearchClaimSource
     {
         public IReadOnlyList<CatalogEntry> ClaimsForSlot(int slot) => Array.Empty<CatalogEntry>();
+
+        public IReadOnlyList<ChannelCandidate> ChannelsForSlot(int slot) => Array.Empty<ChannelCandidate>();
 
         public void ForgetSlot(int slot)
         {

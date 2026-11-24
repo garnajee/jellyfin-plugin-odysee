@@ -184,8 +184,19 @@ public class ClaimMapperPublisherTextTests
     {
         var claim = Claims.Free();
         claim.Value!.Description = null;
+        claim.SigningChannel = null;
         var item = ClaimMapper.ToChannelItem(claim, ExternalId);
         Assert.Equal(item.HomePageUrl, item.Overview);
+    }
+
+    [Fact]
+    public void Overview_NamesTheChannel_AfterTheLink_WithoutAnyPublisherUrl()
+    {
+        var claim = Hostile();
+        claim.Value!.Description = null;
+        var item = ClaimMapper.ToChannelItem(claim, ExternalId);
+        Assert.Equal(item.HomePageUrl + "\n" + ClaimMapper.ChannelLinePrefix + "Chaîne", item.Overview);
+        Assert.DoesNotContain(Trap, item.Overview, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

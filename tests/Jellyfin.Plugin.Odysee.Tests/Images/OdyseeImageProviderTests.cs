@@ -236,4 +236,38 @@ public sealed class OdyseeImageProviderTests : IDisposable
 
         public Task<OdyseeClaim?> ResolveAsync(string lbryUrl, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
+
+    [Fact]
+    public async Task ChannelFolder_GetsItsThumbnail_ThroughTheResizer_OnlyWhenAuthentic()
+    {
+        var channelId = new string('c', 40);
+        Folder Folder(string? externalId = null, string? providerKey = OdyseeConstants.ChannelProviderKey, Guid? channel = null)
+        {
+            var folder = new Folder
+            {
+                ChannelId = channel ?? _fixture.ChannelId,
+                ExternalId = externalId ?? _identity.GetSlotFolderExternalId(_fixture.Scope, Jellyfin.Plugin.Odysee.Domain.ItemIdentity.CreatorFolderKey(channelId)),
+            };
+            if (providerKey is not null)
+            {
+                folder.ProviderIds[providerKey] = channelId;
+            }
+
+            return folder;
+        }
+
+        var provider = Create();
+        Assert.True(provider.Supports(Folder()));
+        Assert.False(provider.Supports(Folder(externalId: new string('b', 32))));                                // forgé
+        Assert.False(provider.Supports(Folder(externalId: _identity.GetSlotFolderExternalId(_fixture.Scope, "trending")))); // dossier fixe
+        Assert.False(provider.Supports(Folder(providerKey: OdyseeConstants.ChannelName)));                     // clé des vidéos
+        Assert.False(provider.Supports(Folder(channel: Guid.NewGuid())));                                       // autre canal
+
+        _thumbnails.Remember(channelId, "https://" + OriginHost + "/avatar.png");
+        _respond = _ => Image(ImageBuilders.Png(390, 220));
+        var image = await provider.GetImage(Folder(), ImageType.Primary, CancellationToken.None);
+        Assert.True(image.HasImage);
+        Assert.StartsWith("https://thumbnails.odycdn.com/optimize/", Assert.Single(_requested), StringComparison.Ordinal);
+        Assert.Empty(_queries);
+    }
 }

@@ -73,6 +73,10 @@ internal sealed class FakeSettings : IOdyseeSettings
     public TimeSpan ThumbnailTtl { get; set; } = TimeSpan.FromMinutes(15);
 
     public bool RefuseUnverifiedCodec { get; set; }
+
+    public bool OdyseeSearchEnabled { get; set; } = true;
+
+    public string SearchPrefix { get; set; } = "ody:";
 }
 
 /// <summary>Magasin de clés en mémoire, à clés déterministes (octets 0..31 décalés par le nom).</summary>

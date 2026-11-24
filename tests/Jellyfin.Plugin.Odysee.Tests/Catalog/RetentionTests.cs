@@ -331,6 +331,8 @@ public sealed class RetentionTests : IDisposable
         public bool IsAuthentic(string? externalId, string? claimId, string scope)
             => claimId is not null && ItemIdentity.IsKeyedExternalId(externalId)
                && externalId == ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), scope, claimId);
+
+        public bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope) => false;
     }
 
     private sealed class FakeHost : IRetentionHost

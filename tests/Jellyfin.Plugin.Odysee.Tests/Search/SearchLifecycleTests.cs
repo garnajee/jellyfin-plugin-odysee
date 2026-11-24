@@ -115,6 +115,13 @@ public class SearchLifecycleTests
         public bool IsVisibleTo(Guid userId) => ThrowOnVisible ? throw new InvalidOperationException("boom " + Secret) : !Hidden.Contains(userId);
     }
 
+    private sealed class NoFavorites : IChannelFavoritesHost
+    {
+        public Guid? OwnerOf(int slot) => null;
+
+        public bool? IsFavorite(int slot, Guid owner, string folderExternalId) => null;
+    }
+
     private sealed class FakePrincipal : ISearchPrincipalAccessor
     {
         public Guid? User { get; set; }
@@ -152,19 +159,35 @@ public class SearchLifecycleTests
 
         public OdyseeSearchProvider Provider { get; }
 
+        public PluginMetrics Metrics { get; } = new();
+
+        public FakeSettings Settings { get; } = new();
+
+        public Catalog.CreatorFoldersTests.FakeChannelSearch ChannelSearch { get; } = new();
+
+        public ChannelRegistries Registries { get; } = new(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "odysee-rig-" + Guid.NewGuid().ToString("N")), NullLogger<ChannelRegistry>.Instance);
+
         public Rig(TimeSpan? wait = null)
         {
             Cache = new BoundedMemoryCache(timeProvider: Time);
             Store = new SearchFolderStore(Keys, Time);
             Host = new FakeHost(Store);
-            var folder = new FolderCatalog(Catalog, Text, Cache, new FakeSettings(), new ThumbnailUrlCache(Cache), Time);
-            var materializer = new SearchMaterializer(folder, Host, new FakeIdentity(), new PluginMetrics(), MaterializerLog);
-            Provider = new OdyseeSearchProvider(Store, materializer, Host, Principal, new FakeIdentity(), null!, new PluginMetrics(), ProviderLog, Time, wait ?? TimeSpan.FromSeconds(5));
+            var thumbs = new ThumbnailUrlCache(Cache);
+            var folder = new FolderCatalog(Catalog, Text, Cache, new FakeSettings(), thumbs, Time);
+            var channels = new ChannelCatalog(Catalog, ChannelSearch, Cache, thumbs);
+            var creators = new CreatorFolders(Registries, folder, channels, new FakeIdentity(), new NoFavorites(), Store, Time);
+            var materializer = new SearchMaterializer(folder, Host, new FakeIdentity(), Metrics, MaterializerLog, channels, creators);
+            Provider = new OdyseeSearchProvider(Store, materializer, Host, Principal, new FakeIdentity(), null!, Metrics, ProviderLog, Time, wait ?? TimeSpan.FromSeconds(5), Settings);
         }
 
         public static string Id(char c) => new(c, 40);
 
+        /// <summary>Recherche AVEC le préfixe <c>ody: </c> (v0.2.0 étape B).</summary>
         public Task<IReadOnlyList<SearchResult>> Search(Guid user, string term, CancellationToken ct = default)
+            => Provider.SearchAsync(new SearchProviderQuery { SearchTerm = "ody: " + term, UserId = user }, ct);
+
+        /// <summary>Recherche telle que saisie, sans préfixe ajouté.</summary>
+        public Task<IReadOnlyList<SearchResult>> SearchRaw(Guid user, string term, CancellationToken ct = default)
             => Provider.SearchAsync(new SearchProviderQuery { SearchTerm = term, UserId = user }, ct);
     }
 
@@ -473,5 +496,120 @@ public class SearchLifecycleTests
 
         Assert.DoesNotContain(typeof(OdyseeSearchProvider), registered);
         Assert.DoesNotContain(typeof(ISearchProvider), registered);
+    }
+
+    // ----- préfixe « ody: » (v0.2.0 étape B) -----
+    [Theory]
+    [InlineData("ody: linux", "linux")]
+    [InlineData("ody:linux", "linux")]
+    [InlineData("  ODY :  Linux Mint ", "Linux Mint")]
+    [InlineData("Ody:https://odysee.com/@x:1/y:2", "https://odysee.com/@x:1/y:2")]
+    [InlineData("linux", null)]
+    [InlineData("nobody: linux", null)]
+    [InlineData("ody linux", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void StripPrefix_IsCaseInsensitive_AndToleratesSpaces(string? term, string? expected)
+        => Assert.Equal(expected, OdyseeSearchProvider.StripPrefix(term, "ody:"));
+
+    [Theory]
+    [InlineData("linux")]
+    [InlineData("Linux Mint")]
+    [InlineData("ody:")]
+    [InlineData("ody: li")]
+    public async Task WithoutPrefixOrWithATooShortTerm_NoOdyseeCall_NoEntry_NoQuota(string term)
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') };
+
+        Assert.Empty(await rig.SearchRaw(Alice, term));
+
+        Assert.Equal(0, rig.Text.Calls);
+        Assert.Equal(0, rig.ChannelSearch.Calls);
+        Assert.Equal(0, rig.Store.Count);
+        Assert.Empty(rig.Host.Listed);
+        Assert.Equal(0, rig.Metrics.Snapshot().Counters[PluginCounter.SearchQuotaRefused]);
+    }
+
+    [Fact]
+    public void CanSearch_IsFalseWithoutThePrefix_AndCountsTheMiss()
+    {
+        var rig = new Rig();
+        Assert.False(rig.Provider.CanSearch(new SearchProviderQuery { SearchTerm = "linux", UserId = Alice }));
+        Assert.False(rig.Provider.CanSearch(new SearchProviderQuery { SearchTerm = "linux mint", UserId = Alice }));
+        Assert.False(rig.Provider.CanSearch(new SearchProviderQuery { SearchTerm = "   ", UserId = Alice }));
+        Assert.Equal(2, rig.Metrics.Snapshot().Counters[PluginCounter.SearchPrefixMiss]);
+        Assert.True(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ODY:linux", UserId = Alice }, _ => false, "ody:"));
+        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "linux", UserId = Alice }, _ => false, "ody:"));
+    }
+
+    [Fact]
+    public async Task DisabledOrOtherPrefix_IsHonoured()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') };
+        rig.Settings.OdyseeSearchEnabled = false;
+        Assert.Empty(await rig.Search(Alice, "linux"));
+        Assert.False(rig.Provider.CanSearch(new SearchProviderQuery { SearchTerm = "ody: linux", UserId = Alice }));
+        Assert.Equal(0, rig.Text.Calls);
+
+        rig.Settings.OdyseeSearchEnabled = true;
+        rig.Settings.SearchPrefix = "o:";
+        Assert.Empty(await rig.Search(Alice, "linux")); // « ody: linux » ne commence pas par « o: »
+        Assert.Equal(0, rig.Text.Calls);
+        Assert.Single(await rig.SearchRaw(Alice, "O: linux"));
+        Assert.Equal(1, rig.Text.Calls);
+    }
+
+    [Fact]
+    public async Task PrefixedSearch_FingerprintsTheStrippedTerm()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') };
+        await rig.SearchRaw(Alice, "ody: Linux");
+        await rig.SearchRaw(Alice, "ODY:linux"); // même terme : même dossier, aucun nouvel appel
+        Assert.Equal(1, rig.Text.Calls);
+        Assert.Equal(1, rig.Store.Count);
+    }
+
+    [Fact]
+    public async Task PrefixedSearch_FindsChannels_RecordsThemInTheSlotRegistry_AndInTheFoundFolder()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') };
+        var channelId = new string('c', 40);
+        rig.ChannelSearch.Ids = new[] { channelId };
+        rig.Catalog.Respond = q => q.ClaimIds.Select(i => i == channelId
+            ? new OdyseeClaim { ClaimId = i, Name = "@linux", ValueType = "channel", Value = new ClaimValue { Title = "Linux" } }
+            : Claims.Free(i)).ToList();
+
+        var results = await rig.Search(Alice, "linux");
+
+        Assert.Single(results); // le fournisseur ne rend que des vidéos
+        Assert.Equal(channelId, Assert.Single(rig.Store.ChannelsForSlot(0)).ClaimId);
+        Assert.Empty(rig.Store.ChannelsForSlot(1));
+        Assert.Equal("Linux", rig.Registries.For(0).Find(channelId)!.Title);
+        Assert.Null(rig.Registries.For(1).Find(channelId));
+        Assert.Equal(1, rig.Metrics.Snapshot().Counters[PluginCounter.SearchChannelsFound]);
+    }
+
+    [Fact]
+    public async Task ChannelSearchFailure_NeverBreaksTheVideoResults_NorLogsTheTerm()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') };
+        rig.ChannelSearch.Ids = new[] { new string('c', 40) };
+        rig.Catalog.Respond = q => q.ClaimIds.Any(i => i == new string('c', 40))
+            ? throw new OdyseeApiException(OdyseeApiErrorKind.Http, "POST claim_search " + Secret)
+            : q.ClaimIds.Select(i => Claims.Free(i)).ToList();
+
+        Assert.Single(await rig.Search(Alice, Secret));
+        Assert.Empty(rig.Store.ChannelsForSlot(0));
+        Assert.All(rig.ProviderLog.Lines.Concat(rig.MaterializerLog.Lines), l => Assert.DoesNotContain(Secret, l.Text, StringComparison.OrdinalIgnoreCase));
     }
 }

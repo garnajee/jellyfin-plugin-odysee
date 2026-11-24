@@ -298,6 +298,8 @@ public sealed class PrivateChannelTests : IDisposable
     {
         public IReadOnlyList<CatalogEntry> ClaimsForSlot(int slot) => Array.Empty<CatalogEntry>();
 
+        public IReadOnlyList<ChannelCandidate> ChannelsForSlot(int slot) => Array.Empty<ChannelCandidate>();
+
         public void ForgetSlot(int slot)
         {
         }
