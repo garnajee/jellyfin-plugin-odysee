@@ -213,6 +213,10 @@ public sealed class SigningChannelValue
     /// <summary>Gets or sets le titre.</summary>
     [JsonPropertyName("title")]
     public string? Title { get; set; }
+
+    /// <summary>Gets or sets la miniature de la chaîne (api-inventory §3 : <c>signing_channel.value.thumbnail.url</c>).</summary>
+    [JsonPropertyName("thumbnail")]
+    public ClaimThumbnail? Thumbnail { get; set; }
 }
 
 /// <summary>Résultat lighthouse : uniquement des identifiants.</summary>

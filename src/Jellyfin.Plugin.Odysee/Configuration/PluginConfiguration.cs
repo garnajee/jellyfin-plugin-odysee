@@ -107,4 +107,17 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Jamais modifiable par une requête.
     /// </summary>
     public int UserChannelMigrationVersion { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether la recherche Odysee en ligne est active depuis la recherche globale (v0.2.0
+    /// étape B). Elle ne répond QU'AUX termes commençant par <see cref="SearchPrefix"/> ; désactivée, aucun terme ne
+    /// déclenche d'appel Odysee (jamais de retour à la recherche sans préfixe).
+    /// </summary>
+    public bool OdyseeSearchEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets le préfixe de la recherche Odysee (<c>ody:</c> par défaut ; 2 à 8 caractères parmi lettres ASCII,
+    /// chiffres et <c>:</c>, insensible à la casse).
+    /// </summary>
+    public string SearchPrefix { get; set; } = ConfigurationValidator.DefaultSearchPrefix;
 }

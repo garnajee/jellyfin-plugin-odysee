@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Jellyfin.Plugin.Odysee.Configuration;
 
@@ -37,6 +38,20 @@ public static class ConfigurationValidator
 
     /// <summary>Nombre minimal d'emplacements de canaux privés.</summary>
     public const int MinUserChannelSlots = 2;
+
+    /// <summary>Préfixe de recherche Odysee par défaut.</summary>
+    public const string DefaultSearchPrefix = "ody:";
+
+    /// <summary>
+    /// Indique si un préfixe de recherche est valide : 2 à 8 caractères parmi lettres ASCII, chiffres et <c>:</c>, au
+    /// moins une lettre ou un chiffre.
+    /// </summary>
+    /// <param name="prefix">Préfixe.</param>
+    /// <returns>Vrai si valide.</returns>
+    public static bool IsValidSearchPrefix(string? prefix)
+        => prefix is { Length: >= 2 and <= 8 }
+           && prefix.All(c => char.IsAsciiLetterOrDigit(c) || c == ':')
+           && prefix.Any(char.IsAsciiLetterOrDigit);
 
     /// <summary>
     /// Ramène chaque valeur dans ses bornes et fixe la version du schéma.
@@ -78,6 +93,17 @@ public static class ConfigurationValidator
         Bound(configuration.GlobalRssResolutionsPerWindow, 2, 30, v => configuration.GlobalRssResolutionsPerWindow = v, nameof(PluginConfiguration.GlobalRssResolutionsPerWindow), corrected);
         Bound(configuration.RelayLeaseMaxMinutes, 15, 720, v => configuration.RelayLeaseMaxMinutes = v, nameof(PluginConfiguration.RelayLeaseMaxMinutes), corrected);
         Bound(configuration.UserChannelSlots, MinUserChannelSlots, Domain.ItemIdentity.MaxSlots, v => configuration.UserChannelSlots = v, nameof(PluginConfiguration.UserChannelSlots), corrected);
+
+        var prefix = configuration.SearchPrefix?.Trim();
+        if (IsValidSearchPrefix(prefix))
+        {
+            configuration.SearchPrefix = prefix!;
+        }
+        else
+        {
+            configuration.SearchPrefix = DefaultSearchPrefix;
+            corrected.Add(nameof(PluginConfiguration.SearchPrefix));
+        }
 
         // Le plafond de résolutions RSS (claims engagés compris) ne peut pas être inférieur au budget de nouveaux claims.
         if (configuration.GlobalRssResolutionsPerWindow < configuration.GlobalNewClaimsPerWindow)

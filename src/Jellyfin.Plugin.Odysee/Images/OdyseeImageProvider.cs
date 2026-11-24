@@ -87,7 +87,6 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     public bool Supports(BaseItem item)
         => item is not null
            && (_settings?.Enabled ?? true)
-           && !item.IsFolder
            && IsAuthentic(item, out _);
 
     /// <inheritdoc />
@@ -164,12 +163,21 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
         return Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null;
     }
 
+    /// <summary>
+    /// Vidéo : claim_id de <c>ProviderIds[Odysee]</c> et Id externe de vidéo de la portée. Dossier : seul le dossier
+    /// d'une chaîne (v0.2.0 étape B), claim_id de <c>ProviderIds[OdyseeChannel]</c> et Id externe de dossier de chaîne
+    /// de la portée. La miniature de la chaîne passe par la même voie (redimensionneur d'Odysee, récupérateur anti-SSRF).
+    /// </summary>
     private bool IsAuthentic(BaseItem item, out string? claimId)
     {
         claimId = null;
-        return _lookup.IsOdyseeChannel(item.ChannelId)
-            && item.ProviderIds.TryGetValue(OdyseeConstants.ChannelName, out claimId)
-            && _lookup.ScopeOf(item) is { } scope
-            && _verifier.IsAuthentic(item.ExternalId, claimId, scope);
+        if (!_lookup.IsOdyseeChannel(item.ChannelId) || _lookup.ScopeOf(item) is not { } scope)
+        {
+            return false;
+        }
+
+        return item.IsFolder
+            ? item.ProviderIds.TryGetValue(OdyseeConstants.ChannelProviderKey, out claimId) && _verifier.IsAuthenticChannelFolder(item.ExternalId, claimId, scope)
+            : item.ProviderIds.TryGetValue(OdyseeConstants.ChannelName, out claimId) && _verifier.IsAuthentic(item.ExternalId, claimId, scope);
     }
 }

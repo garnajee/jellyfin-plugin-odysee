@@ -304,6 +304,27 @@ public static class ItemIdentity
         return ComputeKeyedId(identityKey, SlotItemHmacDomain + scope + ":" + normalized);
     }
 
+    /// <summary>Préfixe de la clé logique du dossier d'une chaîne (créateur) dans un canal privé (v0.2.0, étape B).</summary>
+    public const string CreatorFolderKeyPrefix = "channel:";
+
+    /// <summary>Clé logique du sous-dossier « Chaînes trouvées » du dossier « Recherche ».</summary>
+    public const string FoundChannelsFolderKey = "search-channels";
+
+    /// <summary>
+    /// Clé logique du dossier d'une chaîne Odysee (entre dans son Id externe : ne jamais la changer).
+    /// </summary>
+    /// <param name="channelClaimId">claim_id de la chaîne (40 hexadécimaux minuscules).</param>
+    /// <returns>La clé.</returns>
+    public static string CreatorFolderKey(string channelClaimId)
+    {
+        if (!ClaimAccessGuard.IsClaimId(channelClaimId))
+        {
+            throw new ArgumentException("Identifiant de chaîne invalide.", nameof(channelClaimId));
+        }
+
+        return CreatorFolderKeyPrefix + channelClaimId;
+    }
+
     /// <summary>
     /// Id externe d'un dossier d'un canal privé (tous les dossiers, fixes compris : plus aucun Id constant).
     /// </summary>

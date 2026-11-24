@@ -143,6 +143,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly ILogger<PrivateChannelMaintenance> _logger;
     private readonly TimeProvider _time;
+    private readonly ChannelRegistries? _channels;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
 
@@ -156,6 +157,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     /// <param name="configuration">Configuration (version de migration).</param>
     /// <param name="logger">Journal.</param>
     /// <param name="time">Horloge.</param>
+    /// <param name="channels">Registres des chaînes (supprimés avec l'emplacement).</param>
     public PrivateChannelMaintenance(
         IPrivateChannelMaintenanceHost host,
         PrivateChannelDirectory directory,
@@ -163,8 +165,10 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         ISearchClaimSource searches,
         IPluginConfigurationAccessor configuration,
         ILogger<PrivateChannelMaintenance> logger,
-        TimeProvider time)
+        TimeProvider time,
+        ChannelRegistries? channels = null)
     {
+        _channels = channels;
         _host = host;
         _directory = directory;
         _registries = registries;
@@ -299,6 +303,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
             // les Id). Les playlists de l'utilisateur supprimé sont supprimées par l'hôte (UserController.cs L164).
             var deleted = _host.DeleteChannelContent(_directory.ChannelId(info.Slot), deleteChannel: false, cancellationToken);
             _registries.Delete(info.Slot);
+            _channels?.Delete(info.Slot);
             _searches.ForgetSlot(info.Slot);
             _directory.Slots.CompletePurge(info.Slot);
             _logger.LogInformation("Emplacement {Slot} purgé ({Count} éléments) : de nouveau libre", info.Slot, deleted);

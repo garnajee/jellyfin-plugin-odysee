@@ -24,6 +24,8 @@ public sealed class SearchMaterializer
     private readonly IItemIdentityProvider _identity;
     private readonly PluginMetrics _metrics;
     private readonly ILogger<SearchMaterializer> _logger;
+    private readonly ChannelCatalog? _channels;
+    private readonly CreatorFolders? _creators;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchMaterializer"/> class.
@@ -33,8 +35,12 @@ public sealed class SearchMaterializer
     /// <param name="identity">Identité des éléments.</param>
     /// <param name="metrics">Compteurs.</param>
     /// <param name="logger">Journal.</param>
-    public SearchMaterializer(FolderCatalog catalog, ISearchHost host, IItemIdentityProvider identity, PluginMetrics metrics, ILogger<SearchMaterializer> logger)
+    /// <param name="channels">Recherche de chaînes (null : vidéos seulement).</param>
+    /// <param name="creators">Registre des chaînes des emplacements (null : chaînes non enregistrées).</param>
+    public SearchMaterializer(FolderCatalog catalog, ISearchHost host, IItemIdentityProvider identity, PluginMetrics metrics, ILogger<SearchMaterializer> logger, ChannelCatalog? channels = null, CreatorFolders? creators = null)
     {
+        _channels = channels;
+        _creators = creators;
         _catalog = catalog;
         _host = host;
         _identity = identity;
@@ -56,6 +62,9 @@ public sealed class SearchMaterializer
         {
             // Pas de jeton de requête : le travail profite aux appels suivants ; les délais Odysee bornent la durée.
             var scope = _host.ScopeOf(entry.Slot) ?? throw new InvalidOperationException("Emplacement non affecté.");
+
+            // Chaînes (lighthouse claimType=channel) en parallèle des vidéos ; leur échec n'affecte pas les vidéos.
+            var channelSearch = SearchChannelsAsync(entry);
             var claims = await _catalog.SearchAsync(entry.Term, entry.TermKey, OdyseeConstants.FolderItemCount, CancellationToken.None).ConfigureAwait(false);
             var kept = new List<CatalogEntry>(claims.Count);
             var ranks = new Dictionary<Guid, int>();
@@ -86,8 +95,11 @@ public sealed class SearchMaterializer
             }
 
             entry.Claims = kept;
-            if (ranks.Count > 0)
+            var found = await channelSearch.ConfigureAwait(false);
+            entry.Channels = found;
+            if (ranks.Count > 0 || found.Count > 0)
             {
+                // Le listage change l'époque de cache de l'emplacement : « Chaînes trouvées » sera relu à l'affichage.
                 var created = await _host.ListSearchFolderAsync(entry.Slot, CancellationToken.None).ConfigureAwait(false);
                 await Parallel.ForEachAsync(
                     created.Where(ranks.ContainsKey),
@@ -116,6 +128,37 @@ public sealed class SearchMaterializer
         finally
         {
             entry.Done.TrySetResult();
+        }
+    }
+
+    private async Task<IReadOnlyList<ChannelCandidate>> SearchChannelsAsync(SearchEntry entry)
+    {
+        if (_channels is null)
+        {
+            return Array.Empty<ChannelCandidate>();
+        }
+
+        try
+        {
+            var found = await _channels.SearchAsync(entry.Term, entry.TermKey, CancellationToken.None).ConfigureAwait(false);
+            if (found.Count > 0 && _creators is not null)
+            {
+                _creators.ObserveChannels(entry.Slot, found);
+                await _creators.FlushAsync(entry.Slot, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            for (var i = 0; i < found.Count; i++)
+            {
+                _metrics.Increment(PluginCounter.SearchChannelsFound);
+            }
+
+            return found;
+        }
+        catch (Exception ex)
+        {
+            // Jamais l'exception elle-même (elle peut porter le terme).
+            _logger.LogDebug("Recherche de chaînes impossible ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
+            return Array.Empty<ChannelCandidate>();
         }
     }
 

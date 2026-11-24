@@ -186,6 +186,17 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
     }
 
     /// <inheritdoc />
+    public bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope)
+    {
+        if (string.IsNullOrEmpty(externalId) || string.IsNullOrEmpty(scope) || !ClaimAccessGuard.IsClaimId(channelClaimId) || Ensure().Key is not { } key)
+        {
+            return false;
+        }
+
+        return FixedTimeEquals(externalId, ItemIdentity.ComputeSlotFolderExternalId(key, scope, ItemIdentity.CreatorFolderKey(channelClaimId!)));
+    }
+
+    /// <inheritdoc />
     public IdentityKeyStatus GetStatus()
     {
         var state = Ensure();

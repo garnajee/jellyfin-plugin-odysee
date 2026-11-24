@@ -41,6 +41,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     private readonly IItemIdentityProvider _identity;
     private readonly UserSlotStore _slots;
     private readonly ILogger<OdyseeChannel> _logger;
+    private readonly CreatorFolders? _creators;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeChannel"/> class.
@@ -55,6 +56,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     /// <param name="slots">Emplacements.</param>
     /// <param name="logger">Journal.</param>
     /// <param name="timeProvider">Horloge (null = système).</param>
+    /// <param name="creators">Dossiers de chaînes, « Abonnements » (null : dossiers vides, tests de l'étape A).</param>
     public OdyseeChannel(
         int slot,
         FolderCatalog catalog,
@@ -65,7 +67,8 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         IItemIdentityProvider identity,
         UserSlotStore slots,
         ILogger<OdyseeChannel> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        CreatorFolders? creators = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, ItemIdentity.MaxSlots);
@@ -79,6 +82,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         _slots = slots;
         _mapper = new CatalogItemMapper(identity, settings, timeProvider);
         _logger = logger;
+        _creators = creators;
     }
 
     /// <summary>Gets l'emplacement du canal.</summary>
@@ -93,10 +97,10 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 5 » : canaux privés
-    /// (v0.2.0). « 4 » : source dynamique (lot L7). « 3- » : champs nettoyés (lot L4). « 2- » : Id externes à clé.
+    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 6 » : chaînes,
+    /// abonnements, nom de la chaîne dans la description (v0.2.0 étape B). « 5 » : canaux privés (v0.2.0). « 4 » : source dynamique (lot L7). « 3- » : champs nettoyés (lot L4). « 2- » : Id externes à clé.
     /// </remarks>
-    public string DataVersion => "5";
+    public string DataVersion => "6";
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
@@ -203,6 +207,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         }
 
         IReadOnlyList<CatalogEntry> claims;
+        var prefix = new List<ChannelItemInfo>();
         var folder = Resolve(scope, query.FolderId);
         switch (folder)
         {
@@ -217,17 +222,46 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
                 break;
             case PrivateFolder.Search:
                 // Aucun appel Odysee : la matérialisation a déjà retenu les claims. Après un redémarrage, liste vide :
-                // les résultats sont purgés (les vidéos regardées passent dans Conservées).
+                // les résultats sont purgés (les vidéos regardées passent dans Conservées). Le sous-dossier « Chaînes
+                // trouvées » est toujours présent (jamais purgé), même vide.
                 claims = _searches.ClaimsForSlot(_slot);
+                if (_creators is not null)
+                {
+                    prefix.Add(_creators.FoundFolder(scope));
+                }
+
+                break;
+            case PrivateFolder.Creators:
+                // Registre seul : aucun appel Odysee.
+                return Folders(_creators?.ListCreators(_slot, scope));
+            case PrivateFolder.Subscriptions when _creators is not null:
+                // Tâche de l'hôte sans utilisateur : le propriétaire de l'emplacement (jamais une liste vide, qui purgerait).
+                var owner = query.UserId != Guid.Empty
+                    ? query.UserId
+                    : _creators.OwnerOf(_slot) ?? throw new InvalidOperationException("Canal Odysee privé : propriétaire introuvable.");
+                claims = await _creators.GetSubscriptionsAsync(_slot, scope, owner, cancellationToken).ConfigureAwait(false);
+                break;
+            case null when _creators is not null && string.Equals(query.FolderId, _creators.FoundFolderId(scope), StringComparison.Ordinal):
+                return Folders(_creators.ListFound(_slot, scope));
+            case null when _creators?.ResolveCreator(_slot, scope, query.FolderId) is { } channelClaimId:
+                claims = await _creators.GetCreatorVideosAsync(channelClaimId, cancellationToken).ConfigureAwait(false);
                 break;
             default:
-                // Abonnements, Chaînes (étape B) ; dossier d'une génération antérieure : vide.
+                // Dossier inconnu ou d'une génération antérieure : vide.
                 return new ChannelItemResult { Items = Array.Empty<ChannelItemInfo>(), TotalRecordCount = 0 };
+        }
+
+        if (_creators is not null && claims.Count > 0)
+        {
+            // Chaînes rencontrées : enregistrées dans le registre de CET emplacement seulement.
+            _creators.Observe(_slot, claims);
+            await _creators.FlushAsync(_slot, cancellationToken).ConfigureAwait(false);
         }
 
         // En cas d'échec Odysee, OdyseeApiException remonte volontairement : un résultat vide ferait purger
         // les éléments existants du dossier par ChannelManager (deadIds).
         var items = _mapper.Map(claims, scope);
+        items.InsertRange(0, prefix);
         _logger.LogDebug("Canal Odysee privé {Slot}, dossier {Folder} : {Count} éléments", _slot, folder, items.Count);
         return new ChannelItemResult { Items = items, TotalRecordCount = items.Count };
     }
@@ -274,6 +308,11 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
         return null;
     }
+
+    private static ChannelItemResult Folders(List<ChannelItemInfo>? items)
+        => items is null
+            ? new ChannelItemResult { Items = Array.Empty<ChannelItemInfo>(), TotalRecordCount = 0 }
+            : new ChannelItemResult { Items = items, TotalRecordCount = items.Count };
 
     private ChannelItemResult RootFolders(string scope)
     {

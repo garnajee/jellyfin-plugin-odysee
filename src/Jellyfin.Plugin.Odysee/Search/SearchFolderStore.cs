@@ -61,6 +61,9 @@ public sealed class SearchEntry
     /// <summary>Gets or sets les claims retenus pour le dossier, lus par le canal.</summary>
     public IReadOnlyList<CatalogEntry> Claims { get; set; } = Array.Empty<CatalogEntry>();
 
+    /// <summary>Gets or sets les chaînes trouvées (gardées), lues par le sous-dossier « Chaînes trouvées ».</summary>
+    public IReadOnlyList<ChannelCandidate> Channels { get; set; } = Array.Empty<ChannelCandidate>();
+
     /// <summary>Gets the completion source de la matérialisation (retirée par la matérialisation elle-même).</summary>
     internal TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -282,6 +285,20 @@ public sealed class SearchFolderStore : ISearchClaimSource
         }
 
         return claims;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<ChannelCandidate> ChannelsForSlot(int slot)
+    {
+        List<SearchEntry> entries;
+        lock (_gate)
+        {
+            SweepLocked(_time.GetUtcNow());
+            entries = _entries.Values.Where(e => e.Slot == slot).OrderByDescending(e => e.CreatedAt).ToList();
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return entries.SelectMany(e => e.Channels).Where(c => seen.Add(c.ClaimId)).ToList();
     }
 
     /// <summary>

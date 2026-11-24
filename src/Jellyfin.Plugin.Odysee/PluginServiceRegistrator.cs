@@ -71,7 +71,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 
         // Clients Odysee remplaçables, une interface par capacité (ADR-001 §2).
         serviceCollection.AddSingleton<IOdyseeCatalogApi, SdkProxyClient>();
-        serviceCollection.AddSingleton<IOdyseeTextSearchApi, LighthouseClient>();
+        serviceCollection.AddSingleton<LighthouseClient>();
+        serviceCollection.AddSingleton<IOdyseeTextSearchApi>(provider => provider.GetRequiredService<LighthouseClient>());
+        serviceCollection.AddSingleton<IOdyseeChannelSearchApi>(provider => provider.GetRequiredService<LighthouseClient>());
         serviceCollection.AddSingleton<IOdyseeStreamLocator, RssStreamLocator>();
 
         serviceCollection.AddSingleton<FolderCatalog>();
@@ -107,6 +109,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IRetentionHost, RetentionHost>();
         serviceCollection.AddSingleton<RetentionCatalog>();
         serviceCollection.AddHostedService<RetentionService>();
+
+        // Chaînes, favoris et Abonnements (v0.2.0 étape B, ADR-002 §10) : registre par emplacement, cœur Jellyfin lu par
+        // IUserDataManager (aucun système de favoris parallèle), suivi des cœurs pour relire « Abonnements ».
+        serviceCollection.AddSingleton<ChannelRegistries>();
+        serviceCollection.AddSingleton<ChannelCatalog>();
+        serviceCollection.AddSingleton<IChannelFavoritesHost, ChannelFavoritesHost>();
+        serviceCollection.AddSingleton<CreatorFolders>();
+        serviceCollection.AddHostedService<CreatorFavoritesWatcher>();
 
         // Historique (playlist privée par utilisateur) et maintenance des canaux privés (migration v0.1.0, nom affiché,
         // libération et purge des emplacements des utilisateurs supprimés).

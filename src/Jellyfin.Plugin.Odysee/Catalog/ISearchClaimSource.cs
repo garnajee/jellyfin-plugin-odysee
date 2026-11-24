@@ -13,6 +13,11 @@ public interface ISearchClaimSource
     /// <returns>Les claims (vide après un redémarrage).</returns>
     IReadOnlyList<CatalogEntry> ClaimsForSlot(int slot);
 
+    /// <summary>Chaînes trouvées par les recherches vivantes d'un emplacement, la plus récente d'abord, sans doublon.</summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>Les chaînes (vide après un redémarrage).</returns>
+    IReadOnlyList<ChannelCandidate> ChannelsForSlot(int slot);
+
     /// <summary>Oublie les recherches d'un emplacement (purge à la libération).</summary>
     /// <param name="slot">Emplacement.</param>
     void ForgetSlot(int slot);

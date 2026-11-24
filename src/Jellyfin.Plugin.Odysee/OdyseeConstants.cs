@@ -17,6 +17,13 @@ public static class OdyseeConstants
     public const string ChannelName = Domain.ItemIdentity.ChannelName;
 
     /// <summary>
+    /// Clé <c>ProviderIds</c> du claim_id d'une CHAÎNE (dossier créateur, v0.2.0 étape B). Distincte de la clé des
+    /// vidéos (<see cref="ChannelName"/>) : aucun composant qui lit une vidéo ne peut prendre un dossier de chaîne pour
+    /// un claim lisible.
+    /// </summary>
+    public const string ChannelProviderKey = "OdyseeChannel";
+
+    /// <summary>
     /// User-Agent identifiable envoyé à Odysee.
     /// </summary>
     /// <remarks>Version tirée de l'assembly ; n'usurpe jamais Origin, Referer, LBRY/ ni Roku/ (api-inventory §4.4).</remarks>

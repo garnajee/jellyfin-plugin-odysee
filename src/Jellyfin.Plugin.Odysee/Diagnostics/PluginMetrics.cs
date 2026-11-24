@@ -80,6 +80,15 @@ public enum PluginCounter
 
     /// <summary>Lectures refusées parce que le codec n'a pas pu être vérifié (option d'administration, ADR-003 §5).</summary>
     CodecRefusedUnverified,
+
+    /// <summary>
+    /// Requêtes de recherche globale ignorées faute de préfixe <c>ody:</c> (aucun appel Odysee ; v0.2.0 étape B). Le
+    /// client Web lance ~7 requêtes par saisie : ce compteur compte des requêtes, pas des saisies.
+    /// </summary>
+    SearchPrefixMiss,
+
+    /// <summary>Chaînes trouvées par la recherche <c>ody:</c> et retenues par la garde.</summary>
+    SearchChannelsFound,
 }
 
 /// <summary>Instantané immuable des statistiques.</summary>

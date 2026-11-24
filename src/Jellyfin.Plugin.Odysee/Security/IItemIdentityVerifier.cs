@@ -23,4 +23,14 @@ public interface IItemIdentityVerifier
     /// <param name="scope">Portée courante de l'emplacement du canal de l'élément.</param>
     /// <returns>Vrai si authentique pour cette portée.</returns>
     bool IsAuthentic(string? externalId, string? claimId, string scope);
+
+    /// <summary>
+    /// Vérifie qu'un Id externe est celui du dossier d'une chaîne (créateur) dans une portée d'emplacement
+    /// (v0.2.0 étape B).
+    /// </summary>
+    /// <param name="externalId">Id externe de l'élément.</param>
+    /// <param name="channelClaimId">claim_id de la chaîne lu dans <c>ProviderIds</c>.</param>
+    /// <param name="scope">Portée de l'emplacement.</param>
+    /// <returns>Vrai si authentique.</returns>
+    bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope);
 }
