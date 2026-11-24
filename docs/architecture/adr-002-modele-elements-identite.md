@@ -543,7 +543,8 @@ propriétaire, quelle que soit son origine (S4). Plus aucun dossier sans parent.
    portant l'Id d'un canal privé, d'un dossier ou d'un élément dont le principal n'est pas le propriétaire est remplacé
    par un Id aléatoire, d'où exactement la réponse de l'hôte pour un Id inconnu ; les réponses `BaseItemDto`,
    `QueryResult<BaseItemDto>`, `SearchHintResult` et `SessionInfoDto` (`/Sessions` : `NowPlayingItem`,
-   `NowViewingItem`, `PlaylistItemId`, `PlayState.MediaSourceId`, entrées de `NowPlayingQueue`) sont filtrées. Clé API
+   `NowViewingItem`, `PlaylistItemId`, `PlayState` remplacé par un état vide, entrées de `NowPlayingQueue`) sont
+   filtrées. Clé API
    et anonyme ne sont propriétaires de rien. Corps de requête de l'hôte parcourus sur 3 niveaux (collections de DTO
    comprises) : toute propriété `Guid`, liste de `Guid` ou `string[]` de Guid, quel que soit son nom
    (`PlayRequestDto.PlayingQueue`, `PlaybackProgressInfo.NowPlayingQueue[].Id`…) ; corps de réglages (`*Policy`,
@@ -554,7 +555,7 @@ propriétaire, quelle que soit son origine (S4). Plus aucun dossier sans parent.
    `/Items/{id}/Similar`, `/Items/{id}/Ancestors`.
 
 **Résidus.**
-- Contrôleur `Image` : seul le RENDU anonyme (GET/HEAD, route `[AllowAnonymous]` portant `{imageType}`) est exempté ;
+- Contrôleur `Image` : seul le RENDU (GET/HEAD d'une route portant `{imageType}`, anonyme dans l'hôte) est exempté ;
   qui connaît l'Id d'un élément obtient sa miniature, comme en v0.1.0. L'Id n'est obtenable par aucune réponse filtrée.
   Les écritures d'image et `GET /Items/{id}/Images` (qui expose `ImageInfo.Path`) passent par le filtre (le caractère
   authentifié de cette dernière route est NON VÉRIFIÉ dans les sources de l'hôte ; à confirmer en conteneur).

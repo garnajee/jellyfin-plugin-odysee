@@ -201,6 +201,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
 
         Assert.Equal(VideoId, await Run("GET", "Items/{itemId}/Images/{imageType}", anonymous: true));
         Assert.Equal(VideoId, await Run("HEAD", "Items/{itemId}/Images/{imageType}/{imageIndex}", anonymous: true));
+        Assert.Equal(VideoId, await Run("GET", "Items/{itemId}/Images/{imageType}", anonymous: false)); // sans [AllowAnonymous] explicite
         Assert.NotEqual(VideoId, await Run("GET", "Items/{itemId}/Images", anonymous: false)); // ImageInfo.Path
         Assert.NotEqual(VideoId, await Run("POST", "Items/{itemId}/Images/{imageType}", anonymous: false));
         Assert.NotEqual(VideoId, await Run("DELETE", "Items/{itemId}/Images/{imageType}", anonymous: false));
@@ -234,12 +235,13 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
     [Fact]
     public async Task Sessions_HideForeignNowPlayingAndViewingItems_AndFilterTheQueue()
     {
+        var hostState = new MediaBrowser.Model.Session.PlayerStateInfo { MediaSourceId = VideoId.ToString("N"), PositionTicks = 42 };
         MediaBrowser.Model.Dto.SessionInfoDto Session() => new()
         {
             NowPlayingItem = new BaseItemDto { Id = VideoId, ChannelId = _fixture.ChannelId, Name = "Titre privé" },
             NowViewingItem = new BaseItemDto { Id = FolderId, ChannelId = _fixture.ChannelId },
             PlaylistItemId = "playlistItem0",
-            PlayState = new MediaBrowser.Model.Session.PlayerStateInfo { MediaSourceId = VideoId.ToString("N") },
+            PlayState = hostState,
             NowPlayingQueue = new[] { new MediaBrowser.Model.Session.QueueItem { Id = VideoId }, new MediaBrowser.Model.Session.QueueItem { Id = OtherVideoId } },
         };
 
@@ -251,6 +253,8 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
             Assert.Null(session.NowViewingItem);
             Assert.Null(session.PlaylistItemId);
             Assert.Null(session.PlayState!.MediaSourceId);
+            Assert.NotSame(hostState, session.PlayState); // jamais l'état de la session vivante de l'hôte
+            Assert.Equal(VideoId.ToString("N"), hostState.MediaSourceId);
             Assert.Equal(OtherVideoId, Assert.Single(session.NowPlayingQueue!).Id);
         }
 

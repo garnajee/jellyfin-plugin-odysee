@@ -123,7 +123,7 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
   ont disparu
 - [x] **F3** balayage des propriétaires : liste lue sous le verrou, rien libéré si elle est vide ou si plus de
   max(2, 25 %) des emplacements partiraient
-- [x] **F4** exemption `Image` limitée au rendu anonyme (GET/HEAD)
+- [x] **F4** exemption `Image` limitée au rendu (GET/HEAD d'une route `{imageType}`)
 - [ ] F5 (optionnel) `TotalRecordCount` des requêtes « au nom de » d'un administrateur : non fait
 - À vérifier en conteneur : affectation au premier `/Channels` d'un utilisateur, refus pendant « Actualiser les
   chaînes », `/Sessions` vu par l'administrateur, `GET /Items/{id}/Images` d'un élément étranger, action de libération.

@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Odysee.Catalog;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Querying;
 using MediaBrowser.Model.Search;
+using MediaBrowser.Model.Session;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -316,16 +317,15 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         => _ignoredArgumentFragments.Any(f => argument.Contains(f, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Exemption (revue v0.2, F4) : seulement le RENDU d'une image du contrôleur <c>Image</c> — GET ou HEAD, route
-    /// anonyme (<c>[AllowAnonymous]</c>, <c>ImageController.cs</c> L552-553, v12.4, ADR-002 §1) portant un type d'image
-    /// (<c>{imageType}</c>) — car les clients chargent les images sans jeton. Tout le reste (POST, DELETE, et
+    /// Exemption (revue v0.2, F4) : seulement le RENDU d'une image du contrôleur <c>Image</c> — GET ou HEAD d'une route
+    /// portant un type d'image (<c>{imageType}</c>), anonyme dans l'hôte (<c>ImageController.cs</c> L552-553, v12.4,
+    /// ADR-002 §1) — car les clients chargent les images sans jeton. Tout le reste (POST, DELETE, et
     /// <c>GET /Items/{id}/Images</c> qui expose <c>ImageInfo.Path</c>, authentifié) passe par le filtre.
     /// </summary>
     private static bool IsExempt(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor descriptor, string? method)
         => descriptor is ControllerActionDescriptor action
            && string.Equals(action.ControllerName, "Image", StringComparison.Ordinal)
            && (HttpMethods.IsGet(method ?? string.Empty) || HttpMethods.IsHead(method ?? string.Empty))
-           && action.EndpointMetadata.OfType<Microsoft.AspNetCore.Authorization.IAllowAnonymous>().Any()
            && action.AttributeRouteInfo?.Template?.Contains("{imageType}", StringComparison.OrdinalIgnoreCase) == true;
 
     private bool IsForeign(BaseItemDto dto, Guid? userId) => dto is not null && _lookup.IsForeignDto(dto.Id, dto.ChannelId, userId);
@@ -346,9 +346,10 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         {
             session.NowPlayingItem = null;
             session.PlaylistItemId = null;
-            if (session.PlayState is { } state)
+            if (session.PlayState is not null)
             {
-                state.MediaSourceId = null;
+                // Nouvel objet : celui du DTO peut être l'état de la session vivante de l'hôte (jamais modifié).
+                session.PlayState = new PlayerStateInfo();
             }
         }
 
