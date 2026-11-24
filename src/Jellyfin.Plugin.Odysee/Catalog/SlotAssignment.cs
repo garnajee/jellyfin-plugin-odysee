@@ -75,9 +75,9 @@ public sealed class SlotAssignment
     }
 
     /// <summary>
-    /// Politique de canaux de l'utilisateur pour un canal, sur le modèle de <c>Channel.IsVisible</c> de l'hôte
-    /// (canaux bloqués prioritaires, sinon « tous les canaux » ou canal autorisé) — NON VÉRIFIÉ dans les sources v12.4,
-    /// à confirmer en conteneur. API : <c>UserEntityExtensions.HasPermission</c> / <c>GetPreferenceValues</c>
+    /// Politique de canaux de l'utilisateur pour un canal, comme <c>Channel.IsVisible</c> de l'hôte (<c>Channel.cs</c>
+    /// L28-42, v12.4, lu au spike S7, ADR-002 §9) : une liste <c>BlockedChannels</c> non vide remplace le contrôle
+    /// « tous les canaux » / canaux autorisés. API : <c>UserEntityExtensions.HasPermission</c> / <c>GetPreferenceValues</c>
     /// (paquet Jellyfin.Data 12.4.0), <c>PermissionKind.EnableAllChannels</c>, <c>PreferenceKind.EnabledChannels</c>,
     /// <c>PreferenceKind.BlockedChannels</c> (Jellyfin.Database.Implementations 12.4.0).
     /// </summary>

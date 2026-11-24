@@ -465,20 +465,40 @@ les vidéos regardées).
   Raison de ne pas enregistrer seulement N canaux : un canal sans fournisseur est effacé avec tous ses éléments par
   la tâche de l'hôte après l'analyse de la médiathèque (`ChannelPostScanTask.cs` L44-95).
 - `IsEnabledFor(userId)` n'est vrai que pour le propriétaire de l'emplacement (`ChannelManager.cs` L219-237). Il affecte
-  le premier emplacement libre à la première requête d'un utilisateur (S3). Pool plein : pas de canal Odysee pour cet
-  utilisateur, sans erreur ; l'état est affiché à l'administrateur (`/Odysee/Admin/Stats`, `PrivateChannels`).
+  le premier emplacement libre à la première requête d'un utilisateur (S3), et seulement si (revue sécurité v0.2, M3,
+  `SlotAssignment`) : l'utilisateur existe (`IUserManager.GetUserById`), n'est pas désactivé, a accès au canal de
+  l'emplacement selon sa politique de canaux (même règle que `Channel.IsVisible`, `Channel.cs` L28-42), et c'est le
+  principal de la requête interactive en cours. Jamais depuis une tâche de fond (« Actualiser les chaînes ») ni pour un
+  Guid quelconque : `HttpContext` se propage aux tâches lancées depuis une requête, seule l'égalité du principal
+  compte. Même règle pour la recherche `ody:`. Pool plein : pas de canal Odysee pour cet utilisateur, sans erreur ;
+  l'état est affiché à l'administrateur (`/Odysee/Admin/Stats`, `PrivateChannels`, avec les index des emplacements
+  affectés). `POST /Odysee/Admin/Slots/Release` (`RequiresElevation`, `{"Slot":n,"Confirm":"RELEASE_PRIVATE_CHANNEL_SLOT"}`,
+  aucun Id ni nom d'utilisateur) passe un emplacement en purge. Libération automatique après une longue inactivité :
+  non faite (voir `docs/PLAN.md`).
 - `UserSlotStore` (`DataPath/odysee/slots.json`, 0600, écriture atomique) : propriétaire = empreinte
-  `HMAC(clé slots, "odysee:slot-owner:" + userId)`, jamais l'Id en clair ; génération d'affectation par emplacement.
+  `HMAC(clé slots, "odysee:slot-owner:" + userId)`, jamais l'Id en clair ; génération d'affectation par emplacement,
+  **tirée au hasard** à chaque affectation (16 précédentes gardées pour le recensement de la clé d'identité), jamais
+  +1. Une affectation dont `slots.json` n'a pu être écrit est annulée (sinon, après un redémarrage, le suivant
+  recevrait la même portée). Un emplacement libre dont le canal contient encore des lignes repasse en purge au lieu
+  d'être affecté (sonde de la maintenance ; sonde en échec : aucune affectation).
   Fichier illisible, fichier absent alors que la clé `slots` existe, ou clé `slots` recréée : tous les emplacements
   passent en purge avec une génération neuve (jamais de redistribution, qui donnerait à un utilisateur le canal d'un
   autre, ni de génération qui repartirait de 1). Les noms de fournisseur sont aussi enregistrés dans `slots.json` :
   une clé `slots` illisible désactive les canaux sans changer leurs noms (sinon la tâche de l'hôte effacerait les
-  canaux devenus sans fournisseur).
+  canaux devenus sans fournisseur). Échec FERMÉ (revue v0.2, E1) : les Id de canal sont alors déduits de ces noms
+  enregistrés, tout élément de ces canaux est étranger pour TOUS (filtre) et reste reconnu comme élément Odysee (garde
+  de lecture : refus), aucune portée n'est rendue.
 - Libération : événement `IEventConsumer<UserDeletedEventArgs>` (publié par `UserManager.cs` L415, résolu dans le
-  conteneur par `EventManager.cs` L46-52) **et** balayage toutes les 5 min des utilisateurs existants. L'emplacement
-  passe en `Purging` ; la maintenance supprime TOUS les éléments du canal par `ILibraryManager.DeleteItem` (même
-  procédé que `ChannelPostScanTask.CleanChannel`), le registre de conservation et les recherches en mémoire, puis le
-  rend libre. La playlist de l'utilisateur supprimé est supprimée par l'hôte (`UserController.cs` L164).
+  conteneur par `EventManager.cs` L46-52) **et** balayage toutes les 5 min des utilisateurs existants. Le balayage lit
+  la liste des utilisateurs sous le verrou du magasin et ne libère rien si elle est vide (hôte pas prêt) ou si plus de
+  max(2, 25 %) des emplacements affectés partiraient d'un coup (alerte sans donnée personnelle + erreur récente ;
+  libération manuelle possible). L'emplacement passe en `Purging` ; la maintenance supprime TOUS les éléments du canal
+  par `ILibraryManager.DeleteItem` (même procédé que `ChannelPostScanTask.CleanChannel`), les registres
+  (`retention-sNN.json`, `channels-sNN.json`) et les recherches en mémoire, puis le rend libre **seulement si les
+  deux fichiers de registre ont bien disparu** (sinon nouvel essai au passage suivant). La suppression d'un registre
+  prend la porte de ses écritures ; un registre est lié à la portée de son emplacement (champ `Scope`) : contenu d'une
+  autre portée ou sans portée vidé, écriture ignorée si l'emplacement a été libéré ou réaffecté entre-temps. La
+  playlist de l'utilisateur supprimé est supprimée par l'hôte (`UserController.cs` L164).
 
 **Identité (remplace §1 pour les canaux privés).**
 
@@ -491,6 +511,8 @@ les vidéos regardées).
 | `ExternalId` de TOUS les dossiers (fixes compris) | `HMAC(cléIdentité, "odysee:slot-folder:" + portée + ":" + clé)[0..32]`, clés `subscriptions`, `creators`, `trending`, `recent`, `search`, `kept`. Plus aucun Id constant (`trending`) |
 
 Un nouvel occupant change de génération, donc de tous les Id : il n'hérite d'aucune ligne, même si la purge a échoué.
+Défense en profondeur (revue v0.2, M1 e) : un élément du canal dont l'`ExternalId` ne se vérifie pas pour la portée
+COURANTE (vidéo, dossier de chaîne, dossier fixe) est étranger pour tous, propriétaire compris.
 
 **Racine du canal privé** : Abonnements, Chaînes (vides à l'étape A, remplis à l'étape B), Tendances, Récents,
 Recherche, Conservées. Toute vidéo a le canal privé pour `TopParentId` : elle apparaît dans « Reprendre » de son seul
@@ -520,27 +542,40 @@ propriétaire, quelle que soit son origine (S4). Plus aucun dossier sans parent.
 4. Filtre MVC global `PrivateChannelAccessFilter` (ordre -1000, avant les filtres de lecture) : tout argument lié
    portant l'Id d'un canal privé, d'un dossier ou d'un élément dont le principal n'est pas le propriétaire est remplacé
    par un Id aléatoire, d'où exactement la réponse de l'hôte pour un Id inconnu ; les réponses `BaseItemDto`,
-   `QueryResult<BaseItemDto>` et `SearchHintResult` sont filtrées. Clé API et anonyme ne sont propriétaires de rien.
+   `QueryResult<BaseItemDto>`, `SearchHintResult` et `SessionInfoDto` (`/Sessions` : `NowPlayingItem`,
+   `NowViewingItem`, `PlaylistItemId`, `PlayState.MediaSourceId`, entrées de `NowPlayingQueue`) sont filtrées. Clé API
+   et anonyme ne sont propriétaires de rien. Corps de requête de l'hôte parcourus sur 3 niveaux (collections de DTO
+   comprises) : toute propriété `Guid`, liste de `Guid` ou `string[]` de Guid, quel que soit son nom
+   (`PlayRequestDto.PlayingQueue`, `PlaybackProgressInfo.NowPlayingQueue[].Id`…) ; corps de réglages (`*Policy`,
+   `*Configuration`, `*Options`) jamais modifiés.
    VÉRIFIÉ en conteneur (2026-11-24) : bob contre les Id d'alice, réponses identiques à un Id inconnu sur
    `/Items/{id}`, `/Items?ids=`, `/Items?parentId=` (dossier et canal), `/Channels/{id}/Items` (racine et dossier),
    `/UserItems/{id}/UserData`, `/Users/{id}/Items/{id}`, `/Items/{id}/PlaybackInfo`, `/Videos/{id}/stream`,
    `/Items/{id}/Similar`, `/Items/{id}/Ancestors`.
 
 **Résidus.**
-- Contrôleur `Image` exempté (routes anonymes par conception) : qui connaît l'Id d'un élément obtient sa miniature,
-  comme en v0.1.0. L'Id n'est obtenable par aucune réponse filtrée.
+- Contrôleur `Image` : seul le RENDU anonyme (GET/HEAD, route `[AllowAnonymous]` portant `{imageType}`) est exempté ;
+  qui connaît l'Id d'un élément obtient sa miniature, comme en v0.1.0. L'Id n'est obtenable par aucune réponse filtrée.
+  Les écritures d'image et `GET /Items/{id}/Images` (qui expose `ImageInfo.Path`) passent par le filtre (le caractère
+  authentifié de cette dernière route est NON VÉRIFIÉ dans les sources de l'hôte ; à confirmer en conteneur).
 - Un administrateur garde le pouvoir de Jellyfin d'agir **au nom** d'un utilisateur par des moyens hors API (base,
   fichiers) ; par l'API, son principal n'est propriétaire que de son propre canal.
-- Les arguments dont le nom contient `user`, `session`, `device`, `livestream`, `tuner` ou `provider` ne sont pas
-  inspectés. Sont inspectés : `Guid`, tableaux et listes modifiables de `Guid`, chaînes Guid, et un niveau de
-  propriétés `*Id`/`*Ids` des corps de requête de l'hôte (`CreatePlaylistDto.Ids`, `PlaybackStartInfo.ItemId`…).
+- Les Guid feuilles (arguments ou propriétés) dont le nom contient `user`, `session`, `device`, `livestream`, `tuner`
+  ou `provider` ne sont pas inspectés ; une chaîne isolée ne l'est que si son nom finit par `Id`/`Ids`. Au-delà de
+  3 niveaux de corps : non inspecté.
 - Notifications WebSocket : `LibraryChangedNotifier.FilterItem` ne transmet que les éléments `SourceType.Library`
   (`LibraryChangedNotifier.cs` L355-367) : aucun élément de canal n'est notifié aux autres utilisateurs (VÉRIFIÉ par
   lecture).
-- **NON VÉRIFIÉ** : un administrateur voit probablement dans le tableau de bord (sessions actives, journal
-  d'activité « lecture démarrée ») le titre de la vidéo qu'un autre utilisateur regarde. Le filtre ne couvre pas ces
-  données de l'hôte.
-- Un `slots.json` restauré depuis une sauvegarde plus ancienne (génération qui recule) n'est pas détecté.
+- Messages WebSocket « Sessions » (tableau de bord) et journal d'activité de l'administrateur (« lecture démarrée ») :
+  hors MVC, non filtrables par le plugin ; ils peuvent montrer le titre de la vidéo qu'un autre utilisateur regarde
+  (NON VÉRIFIÉ en conteneur). La réponse HTTP `/Sessions`, elle, est filtrée.
+- Clé `slots` perdue ET `slots.json` sans noms enregistrés : les canaux ne sont plus reconnus (aucun Id calculable) ;
+  avec les noms (cas normal), l'isolation reste fermée.
+- `slots.json` restauré depuis une sauvegarde plus ancienne : non détecté en soi ; les générations tirées au hasard,
+  la sonde des lignes restantes avant affectation, les registres liés à la portée et la vérification de portée des
+  éléments empêchent l'héritage, mais un propriétaire restauré peut retrouver un emplacement depuis réaffecté puis
+  purgé (ses lignes ont disparu).
+- Total des résultats (`TotalRecordCount`) : corrigé du seul nombre d'éléments retirés de la page.
 
 **Migration v0.1.0 → v0.2.0** (`PrivateChannelMaintenance`, une fois, `UserChannelMigrationVersion`) : suppression
 par l'API de l'hôte du canal partagé « Odysee » (`76d3c4b7…`), de ses éléments et de ses dossiers sans parent
