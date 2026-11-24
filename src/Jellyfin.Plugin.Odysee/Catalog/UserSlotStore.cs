@@ -108,6 +108,22 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     /// <summary>Gets a value indicating whether la clé des emplacements est chargée.</summary>
     public bool IsAvailable => EnsureKey() is not null;
 
+    /// <summary>
+    /// Gets a value indicating whether les noms de fournisseur enregistrés dans le magasin sont complets (repli quand la
+    /// clé est illisible : les canaux et leurs éléments restent reconnus, interdits à tous).
+    /// </summary>
+    public bool HasStoredProviderNames
+    {
+        get
+        {
+            lock (_lock)
+            {
+                Slots();
+                return _storedNames is { Count: ItemIdentity.MaxSlots };
+            }
+        }
+    }
+
     /// <summary>Gets la capacité courante (emplacements affectables), bornée à [2, 32].</summary>
     public int Capacity => Math.Clamp(_capacity(), ConfigurationValidator.MinUserChannelSlots, ItemIdentity.MaxSlots);
 
@@ -253,12 +269,18 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Portée d'identité d'un emplacement affecté (null s'il ne l'est pas).
+    /// Portée d'identité d'un emplacement affecté (null s'il ne l'est pas ou si la clé des emplacements est illisible).
     /// </summary>
     /// <param name="slot">Emplacement.</param>
     /// <returns>La portée.</returns>
     public string? Scope(int slot)
     {
+        if (!IsAvailable)
+        {
+            // Clé illisible : aucune portée, donc aucun élément authentique (lecture refusée, échec fermé).
+            return null;
+        }
+
         lock (_lock)
         {
             var entry = Slots()[slot];

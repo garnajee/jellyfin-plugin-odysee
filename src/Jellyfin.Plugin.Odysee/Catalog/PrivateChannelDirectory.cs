@@ -63,7 +63,11 @@ public sealed class PrivateChannelDirectory
     /// <summary>Gets l'Id du canal partagé de v0.1.0 (« Odysee »), à migrer.</summary>
     public Guid LegacyChannelId => _legacyChannelId ??= _libraryManager.GetNewItemId("Channel " + ItemIdentity.ChannelName, typeof(Channel));
 
-    /// <summary>Gets les Id de tous les canaux privés enregistrés (vide si la clé des emplacements est indisponible).</summary>
+    /// <summary>
+    /// Gets les Id de tous les canaux privés enregistrés. Clé des emplacements illisible : Id déduits des noms de
+    /// fournisseur enregistrés dans <c>slots.json</c> (échec FERMÉ : leurs éléments restent reconnus, donc interdits à
+    /// tous) ; vide seulement si ni la clé ni les noms enregistrés ne sont disponibles.
+    /// </summary>
     public IReadOnlyList<Guid> ChannelIds => Ensure() ? _channelIds! : Array.Empty<Guid>();
 
     /// <summary>
@@ -109,13 +113,14 @@ public sealed class PrivateChannelDirectory
 
     /// <summary>
     /// Indique si un élément (ou canal) d'un canal privé est interdit à un utilisateur : il appartient à un canal privé
-    /// dont l'utilisateur n'est pas le propriétaire (utilisateur absent : clé API ou anonyme, toujours interdit).
+    /// dont l'utilisateur n'est pas le propriétaire (utilisateur absent : clé API ou anonyme, toujours interdit ; clé des
+    /// emplacements illisible : interdit à tous).
     /// </summary>
     /// <param name="slot">Emplacement de l'élément (null : pas un élément privé).</param>
     /// <param name="userId">Utilisateur du principal, ou null.</param>
     /// <returns>Vrai si interdit.</returns>
     public bool IsForeign(int? slot, Guid? userId)
-        => slot is { } s && (userId is not { } uid || !_slots.IsOwner(s, uid));
+        => slot is { } s && (userId is not { } uid || !_slots.IsAvailable || !_slots.IsOwner(s, uid));
 
     private bool Ensure()
     {
@@ -126,7 +131,8 @@ public sealed class PrivateChannelDirectory
 
         lock (_lock)
         {
-            if (_channelIds is null && _slots.IsAvailable)
+            // Clé illisible : ProviderName renvoie les noms enregistrés, identiques à ceux de la clé (ils en sont dérivés).
+            if (_channelIds is null && (_slots.IsAvailable || _slots.HasStoredProviderNames))
             {
                 var ids = Enumerable.Range(0, ItemIdentity.MaxSlots)
                     .Select(s => _libraryManager.GetNewItemId("Channel " + _slots.ProviderName(s), typeof(Channel)))
