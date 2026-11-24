@@ -114,7 +114,7 @@ Odysee la retire ou fournit une voie officielle) sans toucher aux autres :
 - `TimeProvider` est injecté partout : les tests d'expiration n'utilisent jamais l'horloge réelle.
 - `IHttpContextAccessor` est enregistré par l'hôte (`Jellyfin.Server/Startup.cs` L67). Le fournisseur de recherche
   s'en sert pour lire le principal de la requête (RS-M5, ADR-004 §5). Sa résolution depuis un service découvert par
-  `GetExports` est déduite du code, **NON VÉRIFIÉE** (L0.11).
+  `GetExports` est déduite du code ; **VÉRIFIÉE en conteneur le 2026-11-23** (L0.11 : deux utilisateurs obtiennent des dossiers de recherche distincts, une clé API reste anonyme ; journal Debug « identité de recherche », commit `8e9d40a`).
 - **Clés du plugin** : un `PluginKeyStore` unique charge la clé d'identité (ADR-002 §1 a) et la clé de recherche
   (ADR-002 §7) sous `DataPath/odysee/keys/`, selon les règles de création de l'ADR-004 §3 (0700/0600, écriture
   atomique). La clé de démarrage du marqueur (ADR-003 §3b) reste en mémoire.

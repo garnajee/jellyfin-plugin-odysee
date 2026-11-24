@@ -2,19 +2,21 @@
 
 Browse, search and watch free [Odysee](https://odysee.com) videos from your Jellyfin 12 server, with Jellyfin's own resume and watch history. No transcoding, no full downloads.
 
-> [!WARNING]
-> **Pre-release, not ready for use.** There is no published version yet, and the repository install URL below does not work yet. See [Project status](#project-status).
+> [!NOTE]
+> **v0.1.0 — first release, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
+> are not validated yet, and per-user Odysee sign-in is not available. See [Limitations](#limitations).
 
 ## Contents
 
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
-  - [From the plugin repository (recommended)](#from-the-plugin-repository-recommended)
   - [Manual install (ZIP)](#manual-install-zip)
+  - [From the plugin repository](#from-the-plugin-repository)
   - [Update and uninstall](#update-and-uninstall)
 - [Usage](#usage)
 - [Limitations](#limitations)
+- [Administration notes](#administration-notes)
 - [Project status](#project-status)
 - [Development](#development)
 - [Security](#security)
@@ -23,9 +25,9 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 ## Features
 
 - **Odysee channel** in Jellyfin with Trending and Recent videos: title, description, channel, duration, date and thumbnail.
-- **Global search**: Odysee results appear in Jellyfin's normal search on every client.
+- **Global search**: Odysee results appear in Jellyfin's normal search (verified on Jellyfin Web).
 - **Original-quality playback** of the source MP4, with seeking.
-- **Jellyfin owns progress**: resume, watched state and "Continue Watching" work per Jellyfin user, across clients.
+- **Jellyfin owns progress**: resume position and watched state are kept per Jellyfin user. Videos opened from search, or that have left Trending, keep their position but do not appear in "Continue Watching".
 - **Never transcodes**: if a client can't play the original file, playback fails with a clear error instead of falling back to ffmpeg.
 - **Paid and members-only content is never played.** The plugin never triggers a purchase.
 
@@ -40,7 +42,15 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 
 ## Installation
 
-### From the plugin repository (recommended)
+### Manual install (ZIP)
+
+1. Download `odysee_<version>.zip` from the [Releases](https://github.com/garnajee/jellyfin-plugin-odysee/releases) page.
+2. Unzip it into a folder named `Odysee_<version>` inside Jellyfin's plugin directory:
+   - LinuxServer Docker image: `/config/data/plugins/`
+   - Other installs: `<Jellyfin data dir>/plugins/`. The path is shown under **Dashboard → Paths**.
+3. Restart Jellyfin.
+
+### From the plugin repository
 
 1. In Jellyfin, go to **Dashboard → Plugins → Repositories** (or **Catalog → ⚙ Settings**) and add a repository:
    - **Name:** `Odysee`
@@ -54,14 +64,6 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 
 > [!NOTE]
 > This URL only works once the GitHub repository is public and a release is published. Jellyfin downloads the manifest and the ZIP without authentication, so a private repository returns 404.
-
-### Manual install (ZIP)
-
-1. Download `odysee_<version>.zip` from the [Releases](https://github.com/garnajee/jellyfin-plugin-odysee/releases) page.
-2. Unzip it into a folder named `Odysee_<version>` inside Jellyfin's plugin directory:
-   - LinuxServer Docker image: `/config/data/plugins/`
-   - Other installs: `<Jellyfin data dir>/plugins/`. The path is shown under **Dashboard → Paths**.
-3. Restart Jellyfin.
 
 ### Update and uninstall
 
@@ -86,17 +88,29 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 | No quality selection | Only the original MP4 plays directly. Odysee's HLS variants would require ffmpeg. |
 | Video goes through your Jellyfin server | Odysee's stream URLs expire after about 10 minutes, and browsers would fail to seek after that. Jellyfin relays the bytes without transcoding, so expect upload bandwidth usage on your server. |
 | Shared rate limit | Odysee rate-limits by IP address. Everyone in your home shares the same budget of new videos started per minute. |
-| Client support | Server-side checks only so far. Android and Android TV still need hands-on testing. |
+| Client support | Validated on Jellyfin Web (Chromium, Firefox). Android and Android TV are not validated yet. |
+| "Continue Watching" | Videos opened from search or no longer in Trending keep their resume position but are not listed in "Continue Watching" (Jellyfin only lists items under a visible folder). |
+| Shared search results | Videos found by one user's search become findable by other users' searches (Jellyfin's shared database). Search terms themselves are never stored. |
+
+## Administration notes
+
+- Settings are under **Dashboard → Plugins → Odysee**: master switch, disk cache size (50–500 MB), thumbnail cache
+  duration, playback budget and statistics with recent Odysee API errors.
+- Refused stream requests are answered exactly like an unknown item; Jellyfin logs each of them as an `ERR` line from
+  its exception middleware (path only, no query string). This is expected.
+- Keep Jellyfin logging at `Information` in production: at `Debug`, Jellyfin itself logs search terms and internal
+  stream paths. If *slow response warnings* are enabled, Jellyfin may log the full URL of slow requests, including a
+  search term.
 
 ## Project status
 
-| Phase | Status |
+| Area | Status |
 |---|---|
-| 0: Feasibility study and prototype | ✅ Done (tag `v0.0.1-poc`) |
-| 2: Architecture | 🔄 Security amendments in progress |
-| 3: Plugin foundation | 🔄 In progress |
-| 4–8: Catalogue, auth, playback, cache | ⏳ Planned |
-| First installable release (`v0.1.0`) | ⏳ Not yet |
+| Feasibility study, architecture, security reviews | ✅ Done |
+| Catalogue, thumbnails, global search, playback, admin page | ✅ Done (v0.1.0) |
+| Android / Android TV validation | ⏳ Pending hands-on tests |
+| Per-user Odysee sign-in | ⏳ Waiting for an OAuth client ID from Odysee |
+| Official Jellyfin plugin catalogue | ⏳ Not submitted (repository is private) |
 
 The plan, design decisions and test reports are in [`docs/`](docs/). Start with [`docs/PLAN.md`](docs/PLAN.md) and [`docs/architecture/README.md`](docs/architecture/README.md).
 
