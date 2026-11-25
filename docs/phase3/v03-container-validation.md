@@ -1,15 +1,15 @@
 # Container validation of v0.3.0 (per-channel subscriptions, per-user switch, language)
 
-Date: 2026-11-25 (22:28-22:40), Europe/Paris. Branch `feat/v0.3-ux`, HEAD `d8a4107`.
+Date: 2026-11-25 (22:28-22:46), Europe/Paris. Branch `feat/v0.3-ux`, HEAD `d8a4107`.
 Environment: `docker/test` (Jellyfin 12.4.0, image `12.4ubu2604-ls60`, arm64). ZIP built with
 `CI=true VERSION=0.3.0 scripts/package.sh` → `artifacts/package/odysee_0.3.0.0.zip`
 (SHA-256 `d7ae719e…`, DLL + `meta.json`), unzipped into `config/data/plugins/Odysee_0.3.0.0` (folder 0755, files 0644).
 `Odysee_0.2.0.0` was removed (copy in `.work/Odysee_0.2.0.0.bak`, outside git), then `docker restart odysee-jellyfin-test`.
 `PLUGIN_DIR=odysee-dev`: the dev mount is ignored by Jellyfin.
-**Final state: v0.3.0.0 installed and `Active`, `Language=en`, `DisabledUserIds` empty, users admin, alice, bob
-(bob's password unchanged).**
+**Final state (after a last restart at 22:45): v0.3.0.0 installed and `Active`, `Language=en`, `ItemTextLanguage=en`,
+`DisabledUserIds` empty, users admin, alice, bob (bob's password unchanged).**
 
-Odysee calls: 26 `Catalog` calls in total, 0 `Search`, 0 `Stream`. 20 of them come from a single listing of
+Odysee calls: 27 `Catalog` calls in total, 0 `Search`, 0 `Stream`. 20 of them come from a single listing of
 alice's "Channels" folder (see 3, observation O1). No stream was read, not even `Range: bytes=0-1`; playback is
 unchanged since v0.2. This file contains no password or token. Ids are truncated.
 
@@ -18,9 +18,9 @@ unchanged since v0.2. This file contains no password or token. Ids are truncated
 | # | Scenario | Verdict |
 |---|---|---|
 | 1 | Upgrade 0.2.0 → 0.3.0 | **PARTIAL**: plugin Active, no plugin error, channels, history and resume kept, videos and folders unrated. The **channel entity kept `PG-13`** until the host task "Refresh channels" ran (D3). History playlists stay `PG-13` (R1) |
-| 2 | Language en/fr | **PARTIAL**: en by default, en→fr OK everywhere (Ids unchanged). **fr→en: folder names stay French** for up to 3 h (D2). Admin page en/fr OK, Users and Language sections present, no console error. `[Paid]`/`[Members]`: not observed |
-| 3 | Per-channel Subscriptions | **PASSED**, with one transient gap (O2) |
-| 4 | Per-user disable | REST API: **PASSED**. Admin page: **FAILED**, no user rows are rendered (D1) |
+| 2 | Language en/fr | **PARTIAL**: en by default, en→fr OK everywhere (Ids unchanged). **fr→en: folder names stayed French** until the cache key changed (D2, up to 3 h). Admin page en/fr OK, Users and Language sections present, no console error. `[Paid]`/`[Members]`: not observed |
+| 3 | Per-channel Subscriptions | **PASSED**, with a gap when a heart is removed: video briefly 404 and missing from the history playlist (O2) |
+| 4 | Per-user disable | REST API: **PASSED** (including purge of a history playlist and of a watched video). Admin page: **FAILED**, no user rows are rendered (D1) |
 | 5 | Health | **PASSED** |
 
 ## Defects
@@ -31,8 +31,9 @@ unchanged since v0.2. This file contains no password or token. Ids are truncated
 "Utilisateurs" section shows its text and the "Save users" button, but `#odyUsers` has 0 children. Neither the rows
 nor the "no users" text appear. `GET /Odysee/Admin/Users` answers 200 with 3 users. There is no console error and
 no `pageerror`. This happens in both en and fr. An administrator therefore cannot disable or re-enable anyone from
-the page. Saving would send an empty set: `saveUsers` returns early only when `users` is null, and `users` has
-already been assigned.
+the page. Worse, from reading the code (`configPage.html` L419-432): `saveUsers` returns early only when `users` is
+null, and `users` is already assigned (L398). Clicking "Save users" on the broken page would therefore post
+`UserIds: []` and **silently re-enable every disabled user**, with no confirmation (not clicked here).
 
 **Cause (reproduced in the page).**
 - `src/Jellyfin.Plugin.Odysee/Configuration/configPage.html` L408 calls
@@ -50,14 +51,16 @@ already been assigned.
 `setAttribute('is', 'emby-checkbox')` before attaching it. Log or toast the rejection in L450. Re-check in a real
 browser.
 
-### D2: switching the language back within 3 h does not rename the folders
+### D2: switching back to a language used in the last 3 h does not rename the folders
 
 **Observed.**
 - **en → fr** (22:32:26): alice's root folders were renamed immediately with the same Ids. `46abd80d` Search →
   Recherche, `6d09f397` Trending → Tendances, `b881f957` Subscriptions → Abonnements, `bdbe45b5` Channels → Chaînes,
   `d2ac0d5f` Kept → Conservées, `e6ce036c` Recent → Récents.
 - **fr → en** (22:34:41): the history playlist and the video descriptions went back to English. The folders were
-  still French more than 1 min later, and still are at the end of the session.
+  still French at 22:35:05. They became English only at 22:38:57 (`DateLastSaved` of `6d09f397`). By then alice's
+  heart changes (scenario 3) had bumped her slot's `CacheEpoch`, which changed the cache key. A later
+  "Refresh channels" run does not touch folders.
 
 **Cause.**
 - `OdyseeChannel.DataVersion` is `"8-" + Language` (`src/Jellyfin.Plugin.Odysee/Catalog/OdyseeChannel.cs` L111).
@@ -68,7 +71,7 @@ browser.
 - Returning to a language already used in the last 3 h hits the old file. Here alice's `8-en` root file is
   `cache/channels/4f19179c…/a335c9b9…/fda1…`, written at 22:32:14 just before the switch to fr. The `8-fr` file is
   `e9e5e5b8…/fda1…`, written at 22:32:55.
-- The folders self-heal when the file expires (about 01:32). The admin page text ("folder names follow at the next
+- Without a cache-key change, the folders stay stale until that file expires (3 h). The admin page text ("folder names follow at the next
   navigation") is therefore wrong for a fast back-and-forth.
 
 **Suggested fix (not applied).** Put a value that changes on every language change into `DataVersion` (for example a
@@ -94,7 +97,8 @@ language changes.
 - The default trigger of that task is every 24 h (`RefreshChannelsScheduledTask.GetDefaultTriggers`). An upgraded
   server can therefore keep `PG-13` on the channel for up to 24 h, unless an administrator runs "Refresh channels".
 
-**Impact.** A user whose parental limit is below PG-13 does not see the channel during that window. Security is not
+**Impact (inferred, NOT VERIFIED).** A user whose parental limit is below PG-13 would not see the channel during that
+window. Security is not
 affected.
 
 **Suggested fix (not applied).** Also clear the rating of the registered channel entities in `StoredItemMaintenance`,
@@ -109,7 +113,8 @@ or document "run Refresh channels after upgrading".
 - Each user (alice, bob, admin) still sees exactly one "Odysee" channel, with the same Id as before.
 - Alice's resume is the same item with the same ticks. The history playlist `08ef0c92` keeps its entry, and the
   `/Items?IsPlayed=true` count is unchanged (8).
-- Ratings: see D3 for the channel entity; folders and videos are unrated. In the database, the 3 history playlists
+- Ratings: see D3 for the channel entity; folders and videos are unrated. The channel's `NULL` survived the
+  final restart. In the database, the 3 history playlists
   are still `PG-13` (R1).
 - At 22:31 (2 min after start), `SearchPurgeService` removed 20 expired search videos (93 → 73 videos). This is
   the normal search TTL purge. Watched or kept items are not affected.
@@ -120,7 +125,7 @@ or document "run Refresh channels after upgrading".
   "Found channels". The playlist was renamed in place at the first sync, 2 min after start (`08ef0c92`, and admin's
   `afd12e47`: "Historique Odysee" → "Odysee history"). The database holds 71 descriptions with `\nChannel: `.
 - Method: `GET /Plugins/{guid}/Configuration` with the admin API key, then change `Language` only (in Python, body
-  never printed), then `POST` the complete object. `DisabledUserIds` and the other keys were checked as preserved.
+  never printed), then `POST` the complete object. `DisabledUserIds` was checked as preserved.
 - **en → fr**:
   - Folders renamed with the same Ids (list in D2).
   - The playlist became "Historique Odysee" (same Id).
@@ -152,6 +157,8 @@ or document "run Refresh channels after upgrading".
   - The watched video came back in "Kept" with the **same Id** and `Played=true`
     (`RetentionService: … one claim added`).
   - Between the removal and the first listing of "Kept", `GET /Items/c4787034` answered 404 (O2).
+  - The video was **not** added to alice's history playlist `08ef0c92` (still only `d86f5f50` at 22:41:57). It
+    appeared (`history of slot 1 updated: 2 videos`) only after another user-data save on it (22:42:45), see O2.
 - bob: "Subscriptions" 0, favourites 0. bob's folders have their own Ids.
 - Cross access by bob (session token) to alice's 2 sub-folder Ids, compared with a random Guid (status + body
   hash, traceId masked). Routes: `/Items/{id}`, `/Items?ParentId=`, `/Items?ids=`, `/Users/{bob}/Items/{id}`,
@@ -172,7 +179,14 @@ or document "run Refresh channels after upgrading".
     - Log: `slot 0 released, purge pending`, then the 7 folders were removed, then
       `Slot 0 purged (7 items): free again`.
     - Stats: `AssignedSlots` [0,1,3] → [1,3].
-    - bob had no history playlist, so playlist purge was not exercised here.
+    - bob had no history playlist at that point. Second cycle (22:43-22:44): bob listed his new Trending (1
+      `Catalog` call), marked one video `b4cbe603` played, and got `Odysee history created for slot 0: 1 videos`
+      (`ff47eb40`). Disabling without confirmation gave 400 again. With confirmation, the log shows
+      `Slot 0: Odysee history playlist deleted` and `Slot 0 purged (7 items)`. The playlist and the video are gone
+      from the database (3 playlists left). bob's requests on `b4cbe603` (including `PlaybackInfo` and
+      `/Videos/{id}/stream`) and on `ff47eb40` give the same answer as a random Guid on all routes. `Stream` and
+      `Catalog` call counts did not change. bob was re-enabled again: same slot, no playlist, and none came back
+      after the final restart.
 - bob while disabled:
   - `/Channels` and `/UserViews` are empty.
   - His former channel and folder Ids give the same response as a random Guid on all 8 routes above.
@@ -196,7 +210,7 @@ or document "run Refresh channels after upgrading".
 - `/Odysee/Admin/Stats`:
   - `Enabled`, `IdentityAvailable`, 0 relays, `BudgetFrozen=false`, no refusals.
   - `PrivateChannels` Assigned 3 [0,1,3], Purging 0.
-  - Catalog 26 calls, 0 failures (p50 169 ms, p95 1277 ms). Counters: only `SearchPrefixMiss=2` (bob's
+  - Catalog 26 calls at 22:40 (27 at the end), 0 failures (p50 169 ms, p95 1277 ms). Counters: only `SearchPrefixMiss=2` (bob's
     unprefixed searches).
   - `/Odysee/Admin/Errors` = `[]`.
 - Log since restart: 0 `WRN`/`ERR` from `Jellyfin.Plugin.Odysee`. The host `ExceptionMiddleware` logged ERR lines
@@ -209,8 +223,12 @@ or document "run Refresh channels after upgrading".
 - **O1**: the first listing of a "Channels" folder starts one `Catalog` call per channel folder, through
   `OdyseeImageProvider` (20 calls in about 8 s here) to fetch the thumbnails. Later listings make no call. This is
   worth checking against the Odysee budget.
-- **O2**: when a heart is removed, the host deletes the sub-folder **and its videos**. A watched video is missing
-  (404) until "Kept" is re-read. It then comes back with the same Id and its user data.
+- **O2**: when a heart is removed, the host deletes the sub-folder, and the watched video is unreachable (404) until
+  "Kept" is re-read. It then comes back with the same Id and its user data (`Played=true`). It was however
+  missing from the history playlist until another user-data save on it. Without that save, it would have waited
+  for the next full rebuild (`HistoryPlaylistService.Period` = 6 h, L39).
+  - Likely cause (NOT VERIFIED): the debounced sync (10 s) triggered by the played mark ran while the item was
+    orphaned, and the item update from the "Kept" re-read did not re-add it.
 
 ## Commands (no secrets)
 
@@ -243,12 +261,17 @@ sqlite3 -readonly "file:docker/test/config/data/data/jellyfin.db?mode=ro" \
      `EnableUpdatingOfficialRatingFromChildren`, L49). `BaseItem.UpdateRatingToItems` (L3021, v12.4) keeps the
      current value when no child has a rating (`?? currentOfficialRating`), so the old PG-13 never goes away. The
      plugin does not clear it.
-   - Impact: hidden from users with a parental limit below PG-13.
+   - Impact (inferred, NOT VERIFIED): hidden from users with a parental limit below PG-13.
 3. **R2**: alice owns an orphan empty playlist `c1c57a05`, left over from v0.2 (created 2026-11-24 22:34). It is not
    the slot's playlist, so it is never renamed (still "Historique Odysee").
-4. At the end of the session, alice's and admin's root folders are still French while `Language=en` (D2). They
-   should go back to English when the host cache expires (about 01:32), or sooner if the stale
-   `cache/channels/*/a335c9b9…` files are deleted. Not done, so that D2 stays observable.
-5. Image exemption (ADR-002 §9): `Images/Primary` of a sub-folder is served to anyone who knows the Id. Known.
-6. NOT VERIFIED: Android, Android TV; `[Paid]`/`[Members]` labels in each language; playlist purge of a disabled user
-   who has a history playlist.
+4. **R3**: the purge deletes the playlist item with `DeleteFileLocation = false`
+   (`src/Jellyfin.Plugin.Odysee/Catalog/PrivateChannelMaintenance.cs` L126). That leaves
+   `/config/data/data/playlists/Odysee history/playlist.xml` on disk, with the former owner's `OwnerUserId` and no
+   items. The playlist did not come back after a restart. NOT VERIFIED: after a full library scan.
+5. Test state left behind: alice's heart on "Mental Outlaw" (Subscriptions has 1 sub-folder); `c4787034` marked
+   played and kept; bob marked `b4cbe603` played (since purged); two manual "Refresh channels" runs; bob's folder
+   Ids are new (two disable/re-enable cycles); alice's root folders are back to English (admin's were never listed in
+   French).
+6. Image exemption (ADR-002 §9): `Images/Primary` of a sub-folder is served to anyone who knows the Id. Known.
+7. NOT VERIFIED: Android, Android TV; `[Paid]`/`[Members]` labels in each language; the parental-limit impact of D3
+   and R1.
