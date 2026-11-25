@@ -2,7 +2,7 @@
 # version : X.Y.Z.0 (4 parties) ; surchargée en CI par l'étiquette vX.Y.Z.
 name: "Odysee"
 guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
-version: "0.1.0.0"
+version: "0.2.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 owner: "garnajee"
@@ -13,12 +13,11 @@ imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
-  v0.2.0 (in progress): private channels, channels, subscriptions and ody: search.
-  - Each user gets a private "Odysee" channel, invisible to other users (up to 12 users by default, 2 to 32 in the admin page).
-  - Every Odysee video you watch (Trending, Recent, search, Kept) appears in your Jellyfin "Continue watching" and in your private "Historique Odysee" playlist.
-  - New folders: Subscriptions and Channels (filled in a later step), Search, Kept (watched videos that left their list).
+  v0.2.0: private channels, favourite channels, subscriptions and ody: search.
+  - Each user gets a private "Odysee" channel, invisible to other users (12 users by default, 2 to 32 in the admin page).
+  - Every Odysee video you watch (Trending, Recent, channels, search) appears in your Jellyfin "Continue watching" and in your private "Historique Odysee" playlist.
+  - Channels: heart a creator (Odysee > Search > Found channels, or Channels); their latest videos appear in your private Subscriptions folder.
+  - Search: Odysee results only when the query starts with "ody:" (videos and channels); plain searches no longer call Odysee.
+  - Stronger isolation between users (opaque ids, request and response filtering, fail-closed on key loss, slot reuse purge).
   - Upgrade note: the shared v0.1.0 channel is removed; resume positions of v0.1.0 Odysee videos are lost.
-  - Channels: every Odysee channel met in a list or a search gets a folder in Odysee > Chaînes (its latest free videos).
-  - Subscriptions: tap Jellyfin's heart on a channel folder; Odysee > Abonnements lists the latest free videos of your hearted channels (50 at most), for you only.
-  - Search: Jellyfin's search bar queries Odysee only for terms starting with "ody:" (videos and channels); channels found are in Odysee > Recherche > Chaînes trouvées. Without the prefix, no Odysee request. Prefix and on/off switch in the plugin settings.
-  - Descriptions of newly listed videos name the Odysee channel.
+  - Not yet: per-user Odysee sign-in, Android/Android TV validation.
