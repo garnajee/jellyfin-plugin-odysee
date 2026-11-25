@@ -150,6 +150,48 @@ public class PluginConfigurationTests
     }
 
     [Fact]
+    public void V03Settings_SurviveTheXmlRoundTrip_AndTheFormerRatingIsIgnored()
+    {
+        var id = Guid.Parse("0f0e0d0c-0b0a-4908-8706-050403020100");
+        var configuration = new PluginConfiguration { Language = "fr", DisabledUserIds = new[] { id }, ItemRatingVersion = 1, ItemTextLanguage = "fr" };
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var writer = new System.IO.StringWriter();
+        serializer.Serialize(writer, configuration);
+        var xml = writer.ToString().Replace("<ConfigVersion>", "<OfficialRating>PG-13</OfficialRating><ConfigVersion>", StringComparison.Ordinal);
+
+        using var text = new System.IO.StringReader(xml);
+        using var reader = System.Xml.XmlReader.Create(text, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+        var read = (PluginConfiguration)serializer.Deserialize(reader)!;
+        Assert.Equal("fr", read.Language);
+        Assert.Equal(new[] { id }, read.DisabledUserIds);
+        Assert.Equal(1, read.ItemRatingVersion);
+        Assert.Equal("fr", read.ItemTextLanguage);
+    }
+
+    [Fact]
+    public void GenericSave_NeverChangesPluginManagedFields_NorTheDisabledUsers()
+    {
+        var current = new PluginConfiguration
+        {
+            IdentityCheckValue = "0123456789abcdef",
+            SourceModelVersion = 1,
+            UserChannelMigrationVersion = 1,
+            ItemRatingVersion = 1,
+            ItemTextLanguage = "en",
+            DisabledUserIds = new[] { Guid.NewGuid() },
+        };
+        var incoming = new PluginConfiguration { Language = "fr", DisabledUserIds = new[] { Guid.NewGuid(), Guid.NewGuid() }, ItemTextLanguage = "fr" };
+
+        Plugin.KeepPluginManagedFields(incoming, current);
+
+        Assert.Same(current.DisabledUserIds, incoming.DisabledUserIds); // no disable without the purge confirmation endpoint
+        Assert.Equal("0123456789abcdef", incoming.IdentityCheckValue);
+        Assert.Equal(1, incoming.ItemRatingVersion);
+        Assert.Equal("en", incoming.ItemTextLanguage);
+        Assert.Equal("fr", incoming.Language); // an ordinary setting
+    }
+
+    [Fact]
     public void Settings_ReadFromAccessor()
     {
         var accessor = new StubAccessor(new PluginConfiguration { ShowRestrictedAsUnavailable = false });

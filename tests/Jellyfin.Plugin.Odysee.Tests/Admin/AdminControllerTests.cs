@@ -164,6 +164,13 @@ public sealed class AdminControllerTests : IDisposable
         Assert.DoesNotMatch(new Regex("[0-9a-f]{32,}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
         Assert.DoesNotMatch(new Regex(@"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
         Assert.DoesNotContain("innerHTML", html, StringComparison.Ordinal);
+
+        // v0.3.0: language chosen in the settings (never the browser), Users section, no rating field.
+        Assert.DoesNotContain("navigator.language", html, StringComparison.Ordinal);
+        Assert.Contains("odyLanguage", html, StringComparison.Ordinal);
+        Assert.Contains("Odysee/Admin/Users/Disabled", html, StringComparison.Ordinal);
+        Assert.Contains("ConfirmPurge", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("OfficialRating", html, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -65,6 +65,22 @@ public sealed class SlotAssignmentTests : IDisposable
     }
 
     [Fact]
+    public void UserDisabledInOdysee_GetsNoSlot_EvenFromTheirOwnRequest_AndLosesAccessToAnExistingOne()
+    {
+        // v0.3.0: the path of the channel visibility and of the ody: search (SearchHost.SlotOf).
+        _slots.Disabled.Add(Bob);
+        As(Bob);
+        Assert.Null(_assignment.SlotFor(Bob));
+        Assert.Equal(0, _slots.Store.GetStatus().Assigned);
+
+        As(Alice);
+        Assert.Equal(0, _assignment.SlotFor(Alice));
+        _slots.Disabled.Add(Alice);
+        Assert.Null(_assignment.SlotFor(Alice)); // existing slot no longer usable (released and purged by the maintenance)
+        Assert.Equal(0, _slots.Store.FindAssignedSlot(Alice));
+    }
+
+    [Fact]
     public void ChannelPolicy_IsRespected()
     {
         var bob = _users[Bob];

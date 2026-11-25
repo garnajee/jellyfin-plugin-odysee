@@ -18,7 +18,7 @@ public sealed class DisabledUsers
     /// Initializes a new instance of the <see cref="DisabledUsers"/> class.
     /// </summary>
     /// <param name="source">Current configured Ids.</param>
-    public DisabledUsers(Func<IReadOnlyList<Guid>?> source)
+    internal DisabledUsers(Func<IReadOnlyList<Guid>?> source)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
     }
