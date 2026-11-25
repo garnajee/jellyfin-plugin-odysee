@@ -1,11 +1,7 @@
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MediaBrowser.Controller.Channels;
-using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
@@ -15,10 +11,10 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 /// <param name="ParentId">Parent de l'élément (vide s'il n'en a pas).</param>
 public readonly record struct ItemPresence(bool Exists, Guid ParentId);
 
-/// <summary>Activité des utilisateurs sur un élément (lue, jamais écrite).</summary>
-/// <param name="Resumable">Au moins un utilisateur a une reprise en cours.</param>
-/// <param name="PlayedRecently">Au moins un utilisateur l'a vu récemment.</param>
-/// <param name="Favorite">Au moins un utilisateur l'a en favori Jellyfin.</param>
+/// <summary>Activité du propriétaire sur un élément (lue, jamais écrite).</summary>
+/// <param name="Resumable">Reprise en cours.</param>
+/// <param name="PlayedRecently">Vu récemment.</param>
+/// <param name="Favorite">Favori Jellyfin.</param>
 public readonly record struct ItemActivity(bool Resumable, bool PlayedRecently, bool Favorite)
 {
     /// <summary>Gets a value indicating whether l'élément doit être conservé.</summary>
@@ -26,145 +22,118 @@ public readonly record struct ItemActivity(bool Resumable, bool PlayedRecently, 
 }
 
 /// <summary>
-/// Opérations de l'hôte nécessaires à la conservation, toutes par les API officielles (jamais d'écriture directe en
-/// base) : lecture de présence, activité des utilisateurs, création ou mise à jour du dossier sans parent puis
-/// listage par <c>IChannelManager</c>.
+/// Opérations de l'hôte nécessaires à la conservation par emplacement, toutes par les API officielles (jamais
+/// d'écriture directe en base) : présence, activité du propriétaire, listage du dossier « Conservées » du canal privé.
 /// </summary>
 public interface IRetentionHost
 {
-    /// <summary>
-    /// Id Jellyfin d'une vidéo du canal pour un Id externe (<c>GetNewItemId(externalId + "Odysee" + "16", Video)</c>).
-    /// </summary>
+    /// <summary>Id Jellyfin d'une vidéo d'un emplacement pour un Id externe.</summary>
+    /// <param name="slot">Emplacement.</param>
     /// <param name="externalId">Id externe.</param>
     /// <returns>L'Id.</returns>
-    Guid GetVideoId(string externalId);
+    Guid GetVideoId(int slot, string externalId);
 
-    /// <summary>
-    /// Présence d'un élément en base.
-    /// </summary>
+    /// <summary>Id Jellyfin du dossier « Conservées » d'un emplacement affecté (vide sinon).</summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>L'Id.</returns>
+    Guid GetKeptFolderId(int slot);
+
+    /// <summary>Présence d'un élément en base.</summary>
     /// <param name="itemId">Id Jellyfin.</param>
     /// <returns>La présence.</returns>
     ItemPresence GetPresence(Guid itemId);
 
-    /// <summary>
-    /// Activité des utilisateurs sur un élément.
-    /// </summary>
+    /// <summary>Activité du propriétaire de l'emplacement sur un élément (lue, jamais écrite).</summary>
     /// <param name="itemId">Id Jellyfin.</param>
+    /// <param name="ownerId">Propriétaire.</param>
     /// <param name="playedSince">Les « vu » plus anciens sont ignorés.</param>
-    /// <returns>L'activité, ou null si l'élément est absent de la base.</returns>
-    ItemActivity? GetActivity(Guid itemId, DateTimeOffset playedSince);
+    /// <returns>L'activité, ou null si l'élément ou l'utilisateur est absent.</returns>
+    ItemActivity? GetActivity(Guid itemId, Guid ownerId, DateTimeOffset playedSince);
 
-    /// <summary>
-    /// Crée le dossier de conservation (sans parent) ou met à jour son <c>ExternalId</c>, puis le liste.
-    /// </summary>
-    /// <param name="folderId">Id Jellyfin du dossier.</param>
-    /// <param name="externalId">Nouvel <c>ExternalId</c> (<c>retention:&lt;n&gt;</c>).</param>
+    /// <summary>Propriétaire d'un emplacement parmi les utilisateurs existants.</summary>
+    /// <param name="slot">Emplacement.</param>
+    /// <returns>L'Id, ou null.</returns>
+    Guid? FindOwner(int slot);
+
+    /// <summary>Liste le dossier « Conservées » d'un emplacement (crée les éléments manquants, purge les autres).</summary>
+    /// <param name="slot">Emplacement.</param>
     /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Le nombre d'enfants listés.</returns>
-    Task<int> RefreshFolderAsync(Guid folderId, string externalId, CancellationToken cancellationToken);
+    /// <returns>Le nombre de vidéos listées.</returns>
+    Task<int> RefreshKeptAsync(int slot, CancellationToken cancellationToken);
 }
 
-/// <summary>Implémentation sur <see cref="ILibraryManager"/>, <see cref="IChannelManager"/> et les données utilisateur.</summary>
+/// <summary>Implémentation sur <see cref="ILibraryManager"/>, <see cref="PrivateChannelLister"/> et les données utilisateur.</summary>
 public sealed class RetentionHost : IRetentionHost
 {
     private readonly ILibraryManager _libraryManager;
-    // Résolu à la demande : IChannelManager construit les IChannel, dont OdyseeChannel dépend
-    // (indirectement) de cette classe. Une injection par constructeur crée une dépendance circulaire.
-    private readonly Lazy<IChannelManager> _channelManager;
     private readonly IUserManager _userManager;
     private readonly IUserDataManager _userDataManager;
-    private readonly OdyseeItemLookup _lookup;
+    private readonly PrivateChannelDirectory _directory;
+    private readonly PrivateChannelLister _lister;
     private readonly ILogger<RetentionHost> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionHost"/> class.
     /// </summary>
     /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="services">Fournisseur de services, pour résoudre <see cref="IChannelManager"/> à la demande.</param>
     /// <param name="userManager">Utilisateurs.</param>
     /// <param name="userDataManager">Données utilisateur.</param>
-    /// <param name="lookup">Id du canal.</param>
+    /// <param name="directory">Canaux privés.</param>
+    /// <param name="lister">Listage des dossiers des canaux privés.</param>
     /// <param name="logger">Journal.</param>
     public RetentionHost(
         ILibraryManager libraryManager,
-        IServiceProvider services,
         IUserManager userManager,
         IUserDataManager userDataManager,
-        OdyseeItemLookup lookup,
+        PrivateChannelDirectory directory,
+        PrivateChannelLister lister,
         ILogger<RetentionHost> logger)
     {
         _libraryManager = libraryManager;
-        ArgumentNullException.ThrowIfNull(services);
-        _channelManager = new Lazy<IChannelManager>(services.GetRequiredService<IChannelManager>, LazyThreadSafetyMode.ExecutionAndPublication);
         _userManager = userManager;
         _userDataManager = userDataManager;
-        _lookup = lookup;
+        _directory = directory;
+        _lister = lister;
         _logger = logger;
     }
 
     /// <inheritdoc />
-    public Guid GetVideoId(string externalId)
-        => _libraryManager.GetNewItemId(externalId + OdyseeConstants.ChannelName + Domain.ItemIdentity.ChannelIdSuffix, typeof(Video));
+    public Guid GetVideoId(int slot, string externalId) => _directory.VideoId(slot, externalId);
+
+    /// <inheritdoc />
+    public Guid GetKeptFolderId(int slot) => _lister.FolderId(slot, PrivateFolder.Kept);
 
     /// <inheritdoc />
     public ItemPresence GetPresence(Guid itemId)
         => _libraryManager.GetItemById(itemId) is { } item ? new ItemPresence(true, item.ParentId) : new ItemPresence(false, Guid.Empty);
 
     /// <inheritdoc />
-    public ItemActivity? GetActivity(Guid itemId, DateTimeOffset playedSince)
+    public ItemActivity? GetActivity(Guid itemId, Guid ownerId, DateTimeOffset playedSince)
     {
-        if (_libraryManager.GetItemById(itemId) is not { } item)
+        if (_libraryManager.GetItemById(itemId) is not { } item || _userManager.GetUserById(ownerId) is not { } user)
         {
             return null;
         }
 
-        bool resumable = false, played = false, favorite = false;
-        foreach (var user in _userManager.GetUsers())
+        var data = _userDataManager.GetUserData(user, item);
+        if (data is null)
         {
-            var data = _userDataManager.GetUserData(user, item);
-            if (data is null)
-            {
-                continue;
-            }
-
-            resumable |= data.PlaybackPositionTicks > 0 && !data.Played;
-            played |= data.Played && (data.LastPlayedDate is null || new DateTimeOffset(data.LastPlayedDate.Value, TimeSpan.Zero) >= playedSince);
-            favorite |= data.IsFavorite;
+            return new ItemActivity(false, false, false);
         }
 
-        return new ItemActivity(resumable, played, favorite);
+        var resumable = data.PlaybackPositionTicks > 0 && !data.Played;
+        var played = data.Played && (data.LastPlayedDate is null || new DateTimeOffset(data.LastPlayedDate.Value, TimeSpan.Zero) >= playedSince);
+        return new ItemActivity(resumable, played, data.IsFavorite);
     }
 
     /// <inheritdoc />
-    public async Task<int> RefreshFolderAsync(Guid folderId, string externalId, CancellationToken cancellationToken)
-    {
-        var channel = _channelManager.Value.GetChannel(_lookup.ChannelId.ToString("N", System.Globalization.CultureInfo.InvariantCulture));
-        if (_libraryManager.GetItemById(folderId) is not Folder folder)
-        {
-            // Dossier sans parent (comme le dossier de recherche du prototype) : jamais purgé par la tâche de nettoyage.
-            folder = new Folder
-            {
-                Id = folderId,
-                Name = "Odysee retention",
-                ChannelId = channel.Id,
-                ExternalId = externalId,
-                DateCreated = DateTime.UtcNow,
-                DateModified = DateTime.UtcNow,
-            };
-            _libraryManager.CreateItem(folder, null);
-        }
-        else
-        {
-            // Nouveau suffixe de génération : change le nom du fichier de cache de 3 h de ChannelManager (§3 bis).
-            folder.ExternalId = externalId;
-            await folder.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
-        }
+    public Guid? FindOwner(int slot) => _lister.FindOwner(slot);
 
-        var result = await _channelManager.Value.GetChannelItemsInternal(
-            new InternalItemsQuery { ChannelIds = new[] { channel.Id }, ParentId = folder.Id },
-            new Progress<double>(),
-            cancellationToken).ConfigureAwait(false);
-        _logger.LogDebug("Dossier de conservation rafraîchi : {Count} éléments", result.Items.Count(i => !i.IsFolder));
-        return result.TotalRecordCount;
+    /// <inheritdoc />
+    public async Task<int> RefreshKeptAsync(int slot, CancellationToken cancellationToken)
+    {
+        var ids = await _lister.ListFolderAsync(slot, PrivateFolder.Kept, cancellationToken).ConfigureAwait(false);
+        _logger.LogDebug("Dossier Conservées de l'emplacement {Slot} rafraîchi : {Count} éléments", slot, ids.Count);
+        return ids.Count;
     }
 }

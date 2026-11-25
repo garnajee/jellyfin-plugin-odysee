@@ -20,6 +20,16 @@ public sealed class IdentityResetRequest
     public string? Confirm { get; set; }
 }
 
+/// <summary>Corps de la demande de libération d'un emplacement de canal privé (aucune donnée d'utilisateur).</summary>
+public sealed class SlotReleaseRequest
+{
+    /// <summary>Gets or sets l'index de l'emplacement, tel qu'affiché dans <c>Stats.PrivateChannels.AssignedSlots</c>.</summary>
+    public int? Slot { get; set; }
+
+    /// <summary>Gets or sets le texte de confirmation attendu : <see cref="AdminController.SlotReleaseConfirmation"/>.</summary>
+    public string? Confirm { get; set; }
+}
+
 /// <summary>Occupation d'un cache.</summary>
 /// <param name="Entries">Entrées.</param>
 /// <param name="Bytes">Octets occupés (estimation pour la mémoire).</param>
@@ -55,6 +65,7 @@ public sealed record RefusalView(string Fingerprint, long Refusals);
 /// <param name="ActiveRelays">Relais actifs.</param>
 /// <param name="BudgetFrozen">Budget gelé (429 d'Odysee).</param>
 /// <param name="Refusals">Refus par empreinte d'utilisateur.</param>
+/// <param name="PrivateChannels">Emplacements de canaux privés (aucun Id ni nom d'utilisateur).</param>
 public sealed record StatsView(
     bool Enabled,
     DateTimeOffset StartedAtUtc,
@@ -67,7 +78,17 @@ public sealed record StatsView(
     IReadOnlyDictionary<string, CapabilityView> Capabilities,
     int ActiveRelays,
     bool BudgetFrozen,
-    IReadOnlyList<RefusalView> Refusals);
+    IReadOnlyList<RefusalView> Refusals,
+    PrivateChannelsView? PrivateChannels = null);
+
+/// <summary>Emplacements de canaux privés (ADR-002 §9).</summary>
+/// <param name="Capacity">Capacité configurée (nouvelles affectations).</param>
+/// <param name="Registered">Canaux enregistrés (borne haute).</param>
+/// <param name="Assigned">Emplacements affectés.</param>
+/// <param name="Purging">Emplacements libérés en attente de purge.</param>
+/// <param name="Available">Clé des emplacements chargée.</param>
+/// <param name="AssignedSlots">Index des emplacements affectés (pour <c>POST Slots/Release</c>).</param>
+public sealed record PrivateChannelsView(int Capacity, int Registered, int Assigned, int Purging, bool Available, IReadOnlyList<int>? AssignedSlots = null);
 
 /// <summary>Une erreur API récente (déjà nettoyée à l'enregistrement).</summary>
 /// <param name="TimestampUtc">Horodatage UTC.</param>
@@ -91,6 +112,9 @@ public sealed partial class AdminController : ControllerBase
     /// <summary>Texte exact à fournir pour confirmer l'acceptation d'une nouvelle clé d'identité.</summary>
     public const string ResetConfirmation = "ACCEPT_NEW_IDENTITY_KEY";
 
+    /// <summary>Texte exact à fournir pour confirmer la libération d'un emplacement de canal privé.</summary>
+    public const string SlotReleaseConfirmation = "RELEASE_PRIVATE_CHANNEL_SLOT";
+
     private readonly DiskCache _disk;
     private readonly BoundedMemoryCache _memory;
     private readonly PluginMetrics _metrics;
@@ -98,6 +122,7 @@ public sealed partial class AdminController : ControllerBase
     private readonly RateLimiter _limiter;
     private readonly IIdentityKeyAdministration _identity;
     private readonly IOdyseeSettings _settings;
+    private readonly IPrivateChannelStatus? _slots;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AdminController"/> class.
@@ -109,6 +134,7 @@ public sealed partial class AdminController : ControllerBase
     /// <param name="limiter">Budget de lecture.</param>
     /// <param name="identity">Clé d'identité.</param>
     /// <param name="settings">Réglages.</param>
+    /// <param name="slots">Emplacements des canaux privés.</param>
     public AdminController(
         DiskCache disk,
         BoundedMemoryCache memory,
@@ -116,8 +142,10 @@ public sealed partial class AdminController : ControllerBase
         RecentErrors errors,
         RateLimiter limiter,
         IIdentityKeyAdministration identity,
-        IOdyseeSettings settings)
+        IOdyseeSettings settings,
+        IPrivateChannelStatus? slots = null)
     {
+        _slots = slots;
         _disk = disk;
         _memory = memory;
         _metrics = metrics;
@@ -175,7 +203,19 @@ public sealed partial class AdminController : ControllerBase
             capabilities,
             _limiter.ActiveRelays,
             _limiter.IsFrozen,
-            refusals.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Take(20).Select(p => new RefusalView(p.Key, p.Value)).ToList());
+            refusals.OrderByDescending(p => p.Value).ThenBy(p => p.Key, StringComparer.Ordinal).Take(20).Select(p => new RefusalView(p.Key, p.Value)).ToList(),
+            PrivateChannels());
+    }
+
+    private PrivateChannelsView? PrivateChannels()
+    {
+        if (_slots is null)
+        {
+            return null;
+        }
+
+        var status = _slots.GetStatus();
+        return new PrivateChannelsView(status.Capacity, status.Registered, status.Assigned, status.Purging, status.Available, status.AssignedSlots ?? Array.Empty<int>());
     }
 
     /// <summary>
@@ -230,6 +270,33 @@ public sealed partial class AdminController : ControllerBase
             IdentityResetOutcome.NotReady => Conflict("The identity key checks have not run yet."),
             _ => StatusCode(StatusCodes.Status500InternalServerError, "The new key could not be written."),
         };
+    }
+
+    /// <summary>
+    /// Libère un emplacement de canal privé (revue sécurité v0.2, M3) : <c>{"Slot":3,"Confirm":"RELEASE_PRIVATE_CHANNEL_SLOT"}</c>,
+    /// l'index étant celui de <c>Stats.PrivateChannels.AssignedSlots</c>. L'emplacement passe en purge (éléments et registres
+    /// supprimés au prochain passage de la maintenance) ; son occupant recevra un canal neuf à sa prochaine requête si
+    /// un emplacement est libre.
+    /// </summary>
+    /// <param name="request">Emplacement et confirmation.</param>
+    /// <returns>204, 400 ou 404.</returns>
+    [HttpPost("Slots/Release")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult ReleaseSlot([FromBody] SlotReleaseRequest? request)
+    {
+        if (request is null || !string.Equals(request.Confirm, SlotReleaseConfirmation, StringComparison.Ordinal) || request.Slot is not { } slot)
+        {
+            return BadRequest("Confirmation required.");
+        }
+
+        if (_slots is null || !_slots.ReleaseSlot(slot))
+        {
+            return NotFound("No assigned private channel slot at this index.");
+        }
+
+        return NoContent();
     }
 
     [GeneratedRegex(@"^[0-9a-f]{8}\z", RegexOptions.CultureInvariant)]

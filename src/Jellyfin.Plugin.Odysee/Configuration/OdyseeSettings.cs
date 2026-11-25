@@ -21,6 +21,12 @@ public interface IOdyseeSettings
 
     /// <summary>Gets a value indicating whether la lecture est refusée si le codec n'a pas pu être vérifié (ADR-003 §5).</summary>
     bool RefuseUnverifiedCodec { get; }
+
+    /// <summary>Gets a value indicating whether la recherche Odysee en ligne (avec préfixe) est active.</summary>
+    bool OdyseeSearchEnabled { get; }
+
+    /// <summary>Gets le préfixe de la recherche Odysee (validé ; <c>ody:</c> si la valeur est invalide).</summary>
+    string SearchPrefix { get; }
 }
 
 /// <summary>
@@ -55,4 +61,17 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
 
     /// <inheritdoc />
     public bool RefuseUnverifiedCodec => _configuration.Current.RefuseUnverifiedCodec;
+
+    /// <inheritdoc />
+    public bool OdyseeSearchEnabled => _configuration.Current.OdyseeSearchEnabled;
+
+    /// <inheritdoc />
+    public string SearchPrefix
+    {
+        get
+        {
+            var prefix = _configuration.Current.SearchPrefix?.Trim();
+            return ConfigurationValidator.IsValidSearchPrefix(prefix) ? prefix! : ConfigurationValidator.DefaultSearchPrefix;
+        }
+    }
 }

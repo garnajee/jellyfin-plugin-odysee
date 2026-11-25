@@ -74,6 +74,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
             // L'état de migration du modèle de source n'est jamais modifiable par une requête.
             incoming.SourceModelVersion = current.SourceModelVersion;
+            incoming.UserChannelMigrationVersion = current.UserChannelMigrationVersion;
 
             ConfigurationValidator.Normalize(incoming);
         }
@@ -110,6 +111,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public void SetSourceModelVersion(int version)
     {
         Configuration.SourceModelVersion = version;
+        SaveConfiguration();
+    }
+
+    /// <summary>
+    /// Note la migration vers les canaux privés (appelé par le plugin lui-même, jamais par une requête).
+    /// </summary>
+    /// <param name="version">Version appliquée.</param>
+    public void SetUserChannelMigrationVersion(int version)
+    {
+        Configuration.UserChannelMigrationVersion = version;
         SaveConfiguration();
     }
 

@@ -82,6 +82,52 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
 - [ ] **F8** oracle temporel résiduel (lot L8)
 - [x] I1 test de non-régression : boîte MP4 64 bits proche de `long.MaxValue`
 
+## v0.2.0 — étape A : canaux privés par utilisateur (2026-11-24, branche `feat/v0.2-private-channels`)
+
+- Fait : 32 canaux enregistrés, capacité réglable (`UserChannelSlots`, 2 à 32, 12 par défaut, à chaud) ; noms de
+  fournisseur opaques, nom affiché « Odysee » ; `UserSlotStore` persistant (empreintes HMAC, générations) ; Id HMAC par
+  portée pour tous les éléments et dossiers ; garde + `IHasCacheKey` ; filtre MVC `PrivateChannelAccessFilter` ;
+  racine Abonnements/Chaînes (vides), Tendances, Récents, Recherche, Conservées ; playlist privée « Historique Odysee » ;
+  libération + purge à la suppression d'un utilisateur ; migration v0.1.0 (canal partagé supprimé, positions perdues).
+  Détails et résidus : ADR-002 §9.
+- Non fait (décision) : `BlockedChannels` (désactiverait les restrictions de canaux d'autres plugins).
+- À vérifier par l'utilisateur : clients Android / Android TV (nom affiché, playlist, « Reprendre »).
+
+## v0.2.0 — étape B : chaînes, Abonnements, recherche `ody:` (2026-11-24, branche `feat/v0.2-private-channels`)
+
+- Fait : dossier de chaîne (`Container`, Id HMAC par portée, `ProviderIds[OdyseeChannel]`, dernières vidéos gratuites
+  par `claim_search channel_ids`) ; registre « Chaînes » par emplacement (`channels-sNN.json`, 0600, 500 au plus,
+  favorites jamais évincées, purgé avec l'emplacement) ; « Abonnements » = cœur Jellyfin du propriétaire
+  (`IUserDataManager`), lots de 20 chaînes, 50 vidéos, cache 5 min, époque de cache relevée à chaque cœur ;
+  recherche globale limitée aux termes préfixés `ody:` (réglable, désactivable), vidéos + chaînes (lighthouse
+  `claimType=channel`), sous-dossier « Chaînes trouvées » ; miniature de chaîne par `OdyseeImageProvider` ; nom de la
+  chaîne dans la description des vidéos ; compteurs `SearchPrefixMiss`, `SearchChannelsFound`. Détails : ADR-002 §10.
+- Vérifié en conteneur (ZIP 0.2.0.0, alice et bob, conteneur restauré ensuite) : voir ADR-002 §10.
+- Résidus : rafraîchissement des nouvelles vidéos des chaînes favorites borné par le cache de 3 h de l'hôte ; chaînes
+  absentes de la recherche Web (dossiers) ; clients Android / Android TV non vérifiés.
+
+## Réserves de la revue sécurité v0.2 (2026-11-24, branche `feat/v0.2-private-channels`)
+
+- [x] **E1** clé `slots` illisible : isolation en échec fermé (Id de canal déduits des noms enregistrés, éléments
+  étrangers pour tous, garde de lecture refusant) — `SlotsKeyUnreadableTests`
+- [x] **M1** réutilisation d'un emplacement : affectation annulée si `slots.json` n'est pas écrit, génération tirée au
+  hasard, emplacement encore peuplé repassé en purge, registres liés à la portée, éléments hors portée courante
+  étrangers pour tous — `SlotReuseTests`
+- [x] **M2** `/Sessions` : éléments en cours et file de lecture d'un canal étranger retirés (résidu : WebSocket
+  « Sessions », journal d'activité)
+- [x] **M3** affectation réservée à la requête interactive d'un utilisateur existant, actif, autorisé par sa politique de
+  canaux ; action `POST Odysee/Admin/Slots/Release`. Non fait : libération après longue inactivité (suivi de
+  l'activité persistant et réglage de la page d'administration à ajouter ; l'action manuelle couvre le besoin)
+- [x] **F1** corps de requête parcourus sur 3 niveaux, tout Guid inspecté quel que soit son nom
+- [x] **F2** suppression des registres sous la porte des écritures, emplacement libéré seulement si les deux fichiers
+  ont disparu
+- [x] **F3** balayage des propriétaires : liste lue sous le verrou, rien libéré si elle est vide ou si plus de
+  max(2, 25 %) des emplacements partiraient
+- [x] **F4** exemption `Image` limitée au rendu (GET/HEAD d'une route `{imageType}`)
+- [ ] F5 (optionnel) `TotalRecordCount` des requêtes « au nom de » d'un administrateur : non fait
+- À vérifier en conteneur : affectation au premier `/Channels` d'un utilisateur, refus pendant « Actualiser les
+  chaînes », `/Sessions` vu par l'administrateur, `GET /Items/{id}/Images` d'un élément étranger, action de libération.
+
 ## Note sur les agents
 
 Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).

@@ -94,4 +94,20 @@ public class LighthouseClientTests
     [Fact]
     public async Task BlankTerm_IsRejected()
         => await Assert.ThrowsAnyAsync<ArgumentException>(() => Create(new FakeHttpMessageHandler((_, _) => Hits("[]"))).SearchAsync(" ", 0, 10, CancellationToken.None));
+
+    [Fact]
+    public async Task SearchChannels_AsksForChannels_WithoutVideoOrPriceFilters()
+    {
+        var a = new string('a', 40);
+        var handler = new FakeHttpMessageHandler((_, _) => Hits("[{\"channel_claim_id\":null,\"claimId\":\"" + a + "\",\"name\":\"@Linux\"},{\"claimId\":\"bad\"}]"));
+
+        var ids = await Create(handler).SearchChannelsAsync("linux", 0, 20, CancellationToken.None);
+
+        Assert.Equal(new[] { a }, ids);
+        var query = Assert.Single(handler.Requests).Request.RequestUri!.Query;
+        Assert.Contains("claimType=channel", query, StringComparison.Ordinal);
+        Assert.Contains("nsfw=false", query, StringComparison.Ordinal);
+        Assert.DoesNotContain("mediaType", query, StringComparison.Ordinal);
+        Assert.DoesNotContain("free_only", query, StringComparison.Ordinal);
+    }
 }

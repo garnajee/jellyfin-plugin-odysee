@@ -101,7 +101,9 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         _wait = wait;
     }
 
-    private bool IsActive => _settings?.Enabled ?? true;
+    private bool IsActive => (_settings?.Enabled ?? true) && (_settings?.OdyseeSearchEnabled ?? true);
+
+    private string Prefix => _settings?.SearchPrefix ?? ConfigurationValidator.DefaultSearchPrefix;
 
     /// <inheritdoc />
     public string Name => "Odysee";
@@ -113,30 +115,98 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     public int Priority => 200; // après SqlSearchProvider (100)
 
     /// <inheritdoc />
-    public bool CanSearch(SearchProviderQuery query) => IsActive && _identity.IsAvailable && IsEligible(query, _lookup.ChannelId);
+    /// <remarks>
+    /// Préfixe obligatoire (v0.2.0 étape B) : sans <c>ody:</c> (réglable), faux, donc aucun appel Odysee ni élément
+    /// créé ; la recherche SQL de l'hôte reste seule. Compteur <see cref="PluginCounter.SearchPrefixMiss"/>.
+    /// </remarks>
+    public bool CanSearch(SearchProviderQuery query)
+    {
+        if (!IsActive || !_identity.IsAvailable || query is null)
+        {
+            return false;
+        }
+
+        if (StripPrefix(query.SearchTerm, Prefix) is null)
+        {
+            if (!string.IsNullOrWhiteSpace(query.SearchTerm))
+            {
+                _metrics.Increment(PluginCounter.SearchPrefixMiss);
+            }
+
+            return false;
+        }
+
+        return IsEligible(query, _lookup.IsOdyseeChannel, Prefix);
+    }
+
+    /// <summary>
+    /// Retire le préfixe de recherche Odysee d'un terme : insensible à la casse, espaces tolérés avant, dans et après le
+    /// préfixe (<c>ody:linux</c>, <c>  ODY : linux</c>).
+    /// </summary>
+    /// <param name="term">Terme brut.</param>
+    /// <param name="prefix">Préfixe (<c>ody:</c> par défaut).</param>
+    /// <returns>Le terme sans le préfixe (espaces de bord retirés), ou null si le terme ne commence pas par le préfixe.</returns>
+    public static string? StripPrefix(string? term, string prefix)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(prefix);
+        if (string.IsNullOrWhiteSpace(term))
+        {
+            return null;
+        }
+
+        var i = 0;
+        foreach (var expected in prefix)
+        {
+            while (i < term.Length && char.IsWhiteSpace(term[i]))
+            {
+                i++;
+            }
+
+            if (i >= term.Length || char.ToLowerInvariant(term[i]) != char.ToLowerInvariant(expected))
+            {
+                return null;
+            }
+
+            i++;
+        }
+
+        return term[i..].Trim();
+    }
 
     /// <summary>
     /// Filtre strict : le web lance ~7 requêtes /Items?searchTerm= en parallèle et Android TV ~15 ; on ne répond
     /// qu'aux requêtes susceptibles d'afficher des vidéos de canal (type Jellyfin « Video »).
     /// </summary>
     /// <param name="query">Requête.</param>
-    /// <param name="channelId">Id interne du canal.</param>
+    /// <param name="isOdyseeChannel">Indique si un Id est celui d'un canal privé du plugin.</param>
     /// <returns>Vrai si éligible.</returns>
-    public static bool IsEligible(SearchProviderQuery query, Guid channelId)
+    public static bool IsEligible(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel)
+        => IsEligible(query, isOdyseeChannel, ConfigurationValidator.DefaultSearchPrefix);
+
+    /// <summary>
+    /// Filtre strict avec préfixe : le terme doit commencer par <paramref name="prefix"/>, et ce qui suit compter au moins
+    /// 3 caractères.
+    /// </summary>
+    /// <param name="query">Requête.</param>
+    /// <param name="isOdyseeChannel">Indique si un Id est celui d'un canal privé du plugin.</param>
+    /// <param name="prefix">Préfixe de recherche Odysee.</param>
+    /// <returns>Vrai si éligible.</returns>
+    public static bool IsEligible(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel, string prefix)
     {
+        ArgumentNullException.ThrowIfNull(isOdyseeChannel);
         ArgumentNullException.ThrowIfNull(query);
         if (query.UserId is null || query.UserId.Value.Equals(Guid.Empty))
         {
             return false;
         }
 
-        var term = NormalizeTerm(query.SearchTerm);
+        var term = NormalizeTerm(StripPrefix(query.SearchTerm, prefix));
         if (term is null)
         {
             return false;
         }
 
-        if (query.ParentId is Guid parent && !parent.Equals(Guid.Empty) && !parent.Equals(channelId))
+        if (query.ParentId is Guid parent && !parent.Equals(Guid.Empty) && !isOdyseeChannel(parent))
         {
             return false;
         }
@@ -202,7 +272,9 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         SearchEntry? entry = null;
         try
         {
-            if (query is null || NormalizeTerm(query.SearchTerm) is not { } term || LookupTerm(query.SearchTerm) is not { } lookup || query.UserId is not Guid requested || requested == Guid.Empty || !IsActive || !_identity.IsAvailable)
+            // Préfixe revérifié ici (SearchManager appelle CanSearch d'abord) : sans lui, ni quota, ni entrée, ni appel.
+            var stripped = query is null ? null : StripPrefix(query.SearchTerm, Prefix);
+            if (query is null || NormalizeTerm(stripped) is not { } term || LookupTerm(stripped) is not { } lookup || query.UserId is not Guid requested || requested == Guid.Empty || !IsActive || !_identity.IsAvailable)
             {
                 return Array.Empty<SearchResult>();
             }
@@ -223,7 +295,14 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
                 return Array.Empty<SearchResult>();
             }
 
-            var acquisition = _store.Acquire(effective, term, lookup);
+            // Les résultats vivent dans le canal privé de l'utilisateur (ADR-002 §9) : identité de session obligatoire
+            // (plus de recherche anonyme), emplacement obligatoire (pool plein : aucun résultat).
+            if (effective == Guid.Empty || _host.SlotOf(effective) is not { } slot)
+            {
+                return Array.Empty<SearchResult>();
+            }
+
+            var acquisition = _store.Acquire(effective, term, lookup, slot);
             entry = acquisition.Entry;
             if (acquisition.Refused)
             {

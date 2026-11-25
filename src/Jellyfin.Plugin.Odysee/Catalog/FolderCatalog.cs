@@ -39,6 +39,15 @@ public sealed class FolderCatalog
 
     private const int OverFetchFactor = 3;
 
+    /// <summary>Chaînes par requête <c>claim_search channel_ids</c> (v0.2.0 étape B).</summary>
+    public const int MaxChannelsPerQuery = 20;
+
+    /// <summary>Chaînes favorites prises en compte au plus pour « Abonnements » (5 requêtes au plus).</summary>
+    public const int MaxSubscribedChannels = 100;
+
+    /// <summary>Vidéos au plus dans « Abonnements ».</summary>
+    public const int SubscriptionItemCount = 50;
+
     /// <summary>Taille approximative d'un claim hydraté en mémoire, pour la comptabilité du cache.</summary>
     private const long ApproximateClaimBytes = 6 * 1024;
 
@@ -87,6 +96,52 @@ public sealed class FolderCatalog
     /// <returns>Les claims gardés.</returns>
     public Task<IReadOnlyList<CatalogEntry>> GetRecentAsync(int count, CancellationToken cancellationToken)
         => ListAsync("odysee:recent:" + count.ToString(CultureInfo.InvariantCulture), ClaimOrder.Recent, count, cancellationToken);
+
+    /// <summary>
+    /// Dernières vidéos gratuites d'une ou plusieurs chaînes (dossier d'une chaîne, « Abonnements » ; v0.2.0 étape B) :
+    /// <c>claim_search channel_ids</c> par lots de <see cref="MaxChannelsPerQuery"/>, <c>order_by release_time</c>,
+    /// <c>fee_amount "&lt;=0"</c>, garde appliquée à chaque claim, fusion par date de publication décroissante. Cache
+    /// mémoire borné de 5 min (clé : empreinte des chaînes triées) ; aucun appel de flux ni RSS.
+    /// </summary>
+    /// <param name="channelIds">claim_id des chaînes (les <see cref="MaxSubscribedChannels"/> premiers dans l'ordre trié).</param>
+    /// <param name="count">Nombre maximal de vidéos.</param>
+    /// <param name="cancellationToken">Jeton d'annulation.</param>
+    /// <returns>Les claims gardés, le plus récent d'abord.</returns>
+    public async Task<IReadOnlyList<CatalogEntry>> GetChannelVideosAsync(IReadOnlyList<string> channelIds, int count, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(channelIds);
+        var ids = channelIds.Where(ClaimAccessGuard.IsClaimId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(MaxSubscribedChannels).ToList();
+        if (ids.Count == 0 || count <= 0)
+        {
+            return Array.Empty<CatalogEntry>();
+        }
+
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(string.Join(',', ids))))[..32];
+        var key = "odysee:channels:" + Variant() + ":" + count.ToString(CultureInfo.InvariantCulture) + ":" + digest;
+        if (_cache.TryGet(key, out IReadOnlyList<CatalogEntry>? cached) && cached is not null)
+        {
+            return cached;
+        }
+
+        var now = _timeProvider.GetUtcNow();
+        var merged = new List<CatalogEntry>();
+        foreach (var chunk in ids.Chunk(MaxChannelsPerQuery))
+        {
+            var query = new ClaimQuery { Order = ClaimOrder.Recent, ChannelIds = chunk, PageSize = Math.Min(count * 2, 100), FreeOnly = true };
+            var claims = await _catalog.SearchClaimsAsync(query, cancellationToken).ConfigureAwait(false);
+            merged.AddRange(claims.Select(c => Retain(c, now, allowUnavailable: true)).OfType<CatalogEntry>());
+        }
+
+        IReadOnlyList<CatalogEntry> result = merged
+            .GroupBy(e => e.Claim.ClaimId!, StringComparer.Ordinal)
+            .Select(g => g.First())
+            .OrderByDescending(e => e.Claim.Value?.ReleaseTime ?? e.Claim.Timestamp ?? 0)
+            .ThenBy(e => e.Claim.ClaimId, StringComparer.Ordinal)
+            .Take(count)
+            .ToList();
+        Store(key, result);
+        return result;
+    }
 
     /// <summary>
     /// Recherche lighthouse, hydratation par <c>claim_search</c>, puis garde ; ordre de pertinence conservé. Un

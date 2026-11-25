@@ -146,6 +146,32 @@ public static partial class ClaimAccessGuard
     }
 
     /// <summary>
+    /// Garde d'une CHAÎNE (claim <c>value_type = "channel"</c>, v0.2.0 étape B) : identifiant valide, nom <c>@…</c>
+    /// valide, tags lisibles, ni mature, ni non répertoriée, ni privée. Une chaîne n'est jamais lue : seul son contenu
+    /// (vidéos) l'est, et chaque vidéo repasse par <see cref="Evaluate"/>. En cas de doute, refus.
+    /// </summary>
+    /// <param name="claim">Claim brut.</param>
+    /// <returns>Vrai si la chaîne peut être présentée comme dossier.</returns>
+    public static bool IsListableChannel(OdyseeClaim? claim)
+    {
+        if (claim is null || claim.Value is null || !IsClaimId(claim.ClaimId) || !IsValidClaimName(claim.Name)
+            || !string.Equals(claim.ValueType, "channel", StringComparison.Ordinal)
+            || !claim.Name!.StartsWith('@'))
+        {
+            return false;
+        }
+
+        if (!TryNormalizeTags(claim.Value.Tags, out var tags))
+        {
+            return false;
+        }
+
+        return !tags.Exists(t => ContentPolicy.IsMatureTag(t)
+            || t.StartsWith(ContentPolicy.UnlistedTagPrefix, StringComparison.Ordinal)
+            || t.StartsWith(ContentPolicy.PrivateTagPrefix, StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// Vrai seulement pour un montant exactement nul, écrit sans signe ni exposant (<c>0</c>, <c>0.0</c>, <c>"0"</c>).
     /// Négatif, illisible, absent ou objet sans montant : faux (audit F1).
     /// </summary>

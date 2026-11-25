@@ -23,6 +23,9 @@ public sealed class PluginConfigurationAccessor : IPluginConfigurationAccessor
     }
 
     /// <inheritdoc />
+    public void SetUserChannelMigrationVersion(int version) => Plugin.Instance?.SetUserChannelMigrationVersion(version);
+
+    /// <inheritdoc />
     public void SetIdentityCheckValue(string value)
     {
         if (Plugin.Instance is { } plugin)

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Security.Claims;
 using System.Threading.Tasks;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Playback;
 using Jellyfin.Plugin.Odysee.Security;
@@ -176,12 +175,13 @@ public class StreamGuardFilterTests
         var library = Proxy.Create<ILibraryManager>((method, args) => method.Name == "GetNewItemId"
             ? ItemIdentity.ComputeNewItemId((string)args![0]!, ((Type)args[1]!).FullName!)
             : null);
-        var lookup = new OdyseeItemLookup(library);
+        var fixture = new PrivateFixture(library);
+        var lookup = fixture.Lookup;
         var video = new Video
         {
             Id = _itemId,
-            ChannelId = channelItem ? lookup.ChannelId : Guid.NewGuid(),
-            ExternalId = authentic ? ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId) : "forged",
+            ChannelId = channelItem ? fixture.ChannelId : Guid.NewGuid(),
+            ExternalId = authentic ? fixture.ExternalId(Claims.FreeId) : "forged",
             ProviderIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [ItemIdentity.ProviderKey] = Claims.FreeId },
         };
         ((Proxy)(object)library).Handler = (method, args) => method.Name switch
@@ -240,6 +240,18 @@ internal sealed class TestVerifier : IItemIdentityVerifier
     public bool IsAuthentic(string? externalId, string? claimId)
         => claimId is not null && externalId is not null
            && string.Equals(externalId, ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), claimId), StringComparison.Ordinal);
+
+    public bool IsAuthentic(string? externalId, string? claimId, string scope)
+        => claimId is not null && externalId is not null
+           && string.Equals(externalId, ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), scope, claimId), StringComparison.Ordinal);
+
+    public bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope)
+        => ClaimAccessGuard.IsClaimId(channelClaimId) && externalId is not null
+           && string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, ItemIdentity.CreatorFolderKey(channelClaimId!)), StringComparison.Ordinal);
+
+    public bool IsAuthenticSlotFolder(string? externalId, string scope, string folderKey)
+        => externalId is not null
+           && string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, folderKey), StringComparison.Ordinal);
 }
 
 /// <summary>Faux générique par <see cref="DispatchProxy"/> : chaque appel passe par <see cref="Handler"/>.</summary>

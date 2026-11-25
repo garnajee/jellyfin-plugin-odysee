@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
@@ -74,7 +75,7 @@ public sealed class SourceModelMigrationService : BackgroundService
         {
             var items = _libraryManager.GetItemList(new InternalItemsQuery
             {
-                ChannelIds = new[] { _lookup.ChannelId },
+                ChannelIds = _lookup.Directory.ChannelIds.Append(_lookup.Directory.LegacyChannelId).ToArray(),
                 IncludeItemTypes = new[] { BaseItemKind.Video },
                 Recursive = true,
             });

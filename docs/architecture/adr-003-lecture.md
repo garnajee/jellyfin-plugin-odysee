@@ -24,6 +24,22 @@ Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`). `web:` = `.work/web-
 v12.4 `0a580ce`, `src/components/playback/playbackmanager.js`). `atv:` = jellyfin-androidtv v0.20.0, cité d'après
 `jellyfin12-study.md` §5.5 (dépôt non recloné dans cette phase).
 
+### Amendement v0.2.0 étape A (2026-11-24) : identité d'un élément Odysee
+
+- Un élément est un élément Odysee si son `ChannelId` est l'un des 32 canaux privés du plugin (ADR-002 §9),
+  et non plus l'Id du seul canal « Odysee » (`OdyseeItemLookup.IsOdyseeChannel`, utilisé par `PlaybackGate`,
+  `StreamGuardFilter`, `PlaybackInfoFilter`, `DynamicSourceFactory`, `OdyseeImageProvider`, recherche). Le canal partagé
+  de v0.1.0 n'en fait plus partie (migré, ADR-002 §9).
+- Authenticité : `ExternalId` = HMAC de la **portée** de l'emplacement (emplacement + génération d'affectation) et du
+  `claim_id` (`IItemIdentityVerifier.IsAuthentic(externalId, claimId, scope)`). Un élément d'une génération antérieure
+  n'est pas authentique : réponse « Id inconnu ».
+- Propriétaire : `StreamGuardFilter` traite l'élément du canal privé d'un autre utilisateur comme un Id inconnu
+  (raison de journal `not-owner`), en plus du filtre global `PrivateChannelAccessFilter` (ADR-002 §9, couche 4), qui
+  s'exécute avant lui (ordre -1000). Le rappel `GetChannelItemMediaInfo` (sans utilisateur) retrouve l'élément par son
+  `ExternalId`, unique par emplacement.
+- VÉRIFIÉ en conteneur (2026-11-24) : lecture statique et saut (`Range` → 206) par le propriétaire ; bob contre les Id
+  d'alice : réponses identiques à un Id inconnu (`/Videos/{id}/stream`, `/Items/{id}/PlaybackInfo`).
+
 ### Amendement L7 (2026-11-23) : synthèse
 
 - **§3a, étape 1** : la réponse « Id inconnu » est obtenue en exécutant l'action de l'hôte avec un Id aléatoire

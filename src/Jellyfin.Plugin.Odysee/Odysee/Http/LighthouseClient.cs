@@ -21,7 +21,7 @@ namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 /// dans aucun message d'erreur ni journal. La réponse est lue en flux : son <c>Content-Type</c> est atypique
 /// (<c>application/json; …; application/x-www-form-urlencoded</c>, api-inventory §2.1).
 /// </summary>
-public sealed class LighthouseClient : IOdyseeTextSearchApi
+public sealed class LighthouseClient : IOdyseeTextSearchApi, IOdyseeChannelSearchApi
 {
     /// <summary>Plafond de taille de page posé par le plugin (pas une limite documentée de lighthouse).</summary>
     internal const int MaxPageSize = 50;
@@ -53,7 +53,7 @@ public sealed class LighthouseClient : IOdyseeTextSearchApi
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> SearchAsync(string term, int from, int size, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<string>> SearchAsync(string term, int from, int size, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(term);
         var query = new Dictionary<string, string?>
@@ -66,9 +66,34 @@ public sealed class LighthouseClient : IOdyseeTextSearchApi
             ["free_only"] = "true",
             ["nsfw"] = "false",
         };
+        return SendAsync(query, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <c>claimType=channel</c> (api-inventory §2.1, testé le 2026-11-24) ; <c>mediaType</c> et <c>free_only</c> ne
+    /// s'appliquent pas aux chaînes. Les chaînes matures sont exclues par <c>nsfw=false</c> puis par la garde à
+    /// l'hydratation.
+    /// </remarks>
+    public Task<IReadOnlyList<string>> SearchChannelsAsync(string term, int from, int size, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(term);
+        var query = new Dictionary<string, string?>
+        {
+            ["s"] = term,
+            ["size"] = Math.Clamp(size, 1, MaxPageSize).ToString(CultureInfo.InvariantCulture),
+            ["from"] = Math.Max(from, 0).ToString(CultureInfo.InvariantCulture),
+            ["claimType"] = "channel",
+            ["nsfw"] = "false",
+        };
+        return SendAsync(query, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<string>> SendAsync(Dictionary<string, string?> query, CancellationToken cancellationToken)
+    {
         var url = new Uri(QueryHelpers.AddQueryString(OdyseeUrls.LighthouseSearch, query));
 
-        async Task<List<LighthouseHit>?> SendAsync(CancellationToken token)
+        async Task<List<LighthouseHit>?> SendOnceAsync(CancellationToken token)
         {
             var client = _httpClientFactory.CreateClient(OdyseeConstants.HttpClientName);
             using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -90,7 +115,7 @@ public sealed class LighthouseClient : IOdyseeTextSearchApi
             }
         }
 
-        var hits = await _executor.ExecuteAsync("lighthouse.search", true, SendAsync, cancellationToken).ConfigureAwait(false);
+        var hits = await _executor.ExecuteAsync("lighthouse.search", true, SendOnceAsync, cancellationToken).ConfigureAwait(false);
 
         return (hits ?? new List<LighthouseHit>())
             .Where(h => h is not null)

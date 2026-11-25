@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using Jellyfin.Database.Implementations.Entities;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
 using Jellyfin.Plugin.Odysee.Playback;
@@ -90,12 +89,13 @@ public class PlaybackInfoFilterBudgetTests
     private static (PlaybackInfoFilter Filter, RateLimiter Limiter, PlaybackGate Gate) Create(bool visible, int anonymousLimit)
     {
         var library = Proxy.Create<ILibraryManager>((_, _) => null);
-        var lookup = new OdyseeItemLookup(library);
+        var fixture = new PrivateFixture(library);
+        var lookup = fixture.Lookup;
         var video = new Video
         {
             Id = _itemId,
-            ChannelId = lookup.ChannelId,
-            ExternalId = ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId),
+            ChannelId = fixture.ChannelId,
+            ExternalId = fixture.ExternalId(Claims.FreeId),
             ProviderIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [ItemIdentity.ProviderKey] = Claims.FreeId },
         };
         ((Proxy)(object)library).Handler = (method, args) => method.Name switch

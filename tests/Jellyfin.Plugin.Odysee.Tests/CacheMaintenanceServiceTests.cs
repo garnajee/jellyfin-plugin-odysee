@@ -81,6 +81,7 @@ public sealed class CacheMaintenanceServiceTests : IDisposable
         services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Library.IUserManager, LibraryProxy>());
         services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Library.IUserDataManager, LibraryProxy>());
         services.AddSingleton(DispatchProxy.Create<MediaBrowser.Model.IO.IFileSystem, LibraryProxy>());
+        services.AddSingleton(DispatchProxy.Create<MediaBrowser.Controller.Playlists.IPlaylistManager, LibraryProxy>());
         new PluginServiceRegistrator().RegisterServices(services, null!);
         using var provider = services.BuildServiceProvider();
 

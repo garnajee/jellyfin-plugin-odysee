@@ -191,5 +191,26 @@ public class PluginConfigurationTests
         public void SetIdentityCheckValue(string value) => Current.IdentityCheckValue = value;
 
         public void AcceptIdentityReset(string value) => Current.IdentityResetAcceptedValue = value;
+
+        public void SetUserChannelMigrationVersion(int version) => Current.UserChannelMigrationVersion = version;
+    }
+
+    [Theory]
+    [InlineData(null, "ody:")]
+    [InlineData("", "ody:")]
+    [InlineData(" yt: ", "yt:")]
+    [InlineData("ODY:", "ODY:")]
+    [InlineData("o", "ody:")]
+    [InlineData("toolongprefix", "ody:")]
+    [InlineData("::", "ody:")]
+    [InlineData("o d:", "ody:")]
+    [InlineData("é:", "ody:")]
+    public void Validator_BoundsTheSearchPrefix(string? prefix, string expected)
+    {
+        var configuration = new PluginConfiguration { SearchPrefix = prefix! };
+        ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(expected, configuration.SearchPrefix);
+        Assert.True(new PluginConfiguration().OdyseeSearchEnabled);
+        Assert.Equal("ody:", new PluginConfiguration().SearchPrefix);
     }
 }

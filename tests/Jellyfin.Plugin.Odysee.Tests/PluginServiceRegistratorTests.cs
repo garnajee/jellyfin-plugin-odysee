@@ -127,3 +127,35 @@ public class PluginServiceRegistratorTests
         Assert.Contains(typeof(RetentionHost), visited); // le graphe parcouru atteint bien le maillon fautif d'origine
     }
 }
+
+/// <summary>Revue sécurité v0.2 (M1) : les défenses optionnelles des constructeurs sont branchées en production.</summary>
+public sealed class PrivateChannelWiringTests : IDisposable
+{
+    private readonly string _data = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "odysee-wiring-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (System.IO.Directory.Exists(_data))
+        {
+            System.IO.Directory.Delete(_data, true);
+        }
+    }
+
+    [Fact]
+    public void Production_BindsRegistriesToTheSlotScope_AndVerifiesItemScopes()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMemoryCache();
+        new PluginServiceRegistrator().RegisterServices(services, null!);
+        services.AddSingleton(Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<MediaBrowser.Controller.Library.ILibraryManager>((_, _) => null));
+        services.AddSingleton(Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<MediaBrowser.Common.Configuration.IApplicationPaths>(
+            (method, _) => method.Name == "get_DataPath" ? _data : null));
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = false, ValidateScopes = true });
+
+        Assert.True(provider.GetRequiredService<OdyseeItemLookup>().VerifiesScope);
+        Assert.True(provider.GetRequiredService<RetentionRegistries>().IsScopeBound);
+        Assert.True(provider.GetRequiredService<ChannelRegistries>().IsScopeBound);
+        Assert.NotNull(provider.GetRequiredService<SlotAssignment>()); // M3 : résolu pour les canaux et la recherche
+    }
+}

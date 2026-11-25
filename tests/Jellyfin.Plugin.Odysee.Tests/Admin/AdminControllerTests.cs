@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Odysee.Admin;
 using Jellyfin.Plugin.Odysee.Caching;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Playback;
 using Jellyfin.Plugin.Odysee.Security;
@@ -63,7 +62,7 @@ public sealed class AdminControllerTests : IDisposable
     [Fact]
     public void Stats_AreSerializable_AndCarryNoUserIdNorName_OnlyFingerprints()
     {
-        var gate = new PlaybackGate(new OdyseeItemLookup(Proxy.Create<ILibraryManager>((_, _) => null)), new TestVerifier());
+        var gate = new PlaybackGate(new PrivateFixture(Proxy.Create<ILibraryManager>((_, _) => null)).Lookup, new TestVerifier());
         var user = Guid.Parse("9b2f1c3e-aaaa-4bbb-8ccc-1234567890ab");
         var key = gate.UserKey(user);
         Assert.Equal(key, gate.UserKey(user)); // stable pour un même utilisateur
@@ -165,6 +164,31 @@ public sealed class AdminControllerTests : IDisposable
         Assert.DoesNotMatch(new Regex("[0-9a-f]{32,}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
         Assert.DoesNotMatch(new Regex(@"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
         Assert.DoesNotContain("innerHTML", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SlotRelease_NeedsTheExactConfirmation_AndAnAssignedSlotIndex()
+    {
+        using var slots = new TestSlots();
+        slots.Store.GetOrAssign(PrivateFixture.Owner);
+        var controller = new AdminController(_disk, _memory, _metrics, _errors, _limiter, _identity, _settings, slots.Store)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+        var stats = Assert.IsType<StatsView>(controller.Stats().Value);
+        Assert.Equal(new[] { 0 }, stats.PrivateChannels!.AssignedSlots);
+
+        Assert.IsType<BadRequestObjectResult>(controller.ReleaseSlot(null));
+        Assert.IsType<BadRequestObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 0, Confirm = "yes" }));
+        Assert.IsType<BadRequestObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.Equal(0, slots.Store.FindSlot(PrivateFixture.Owner));
+
+        Assert.IsType<NotFoundObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 5, Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.IsType<NotFoundObjectResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 99, Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.IsType<NoContentResult>(controller.ReleaseSlot(new SlotReleaseRequest { Slot = 0, Confirm = AdminController.SlotReleaseConfirmation }));
+        Assert.Null(slots.Store.FindSlot(PrivateFixture.Owner));
+        Assert.Equal(Jellyfin.Plugin.Odysee.Catalog.SlotState.Purging, slots.Store.Snapshot()[0].State);
     }
 
     private AdminController Controller()

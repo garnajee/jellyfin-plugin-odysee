@@ -35,6 +35,9 @@ public static class ClaimMapper
     /// <summary>Longueur maximale de la description produite, en caractères (RS-F7, réglable plus tard).</summary>
     public const int MaxOverviewLength = 4000;
 
+    /// <summary>Début de la ligne qui nomme la chaîne dans la description d'une vidéo.</summary>
+    public const string ChannelLinePrefix = "Chaîne : ";
+
     /// <summary>Longueur maximale d'un titre produit.</summary>
     public const int MaxTitleLength = 200;
 
@@ -102,7 +105,7 @@ public static class ClaimMapper
             Type = ChannelItemType.Media,
             MediaType = ChannelMediaType.Video,
             ContentType = ChannelMediaContentType.Clip,
-            Overview = BuildOverview(notice, webUrl, value.Description),
+            Overview = BuildOverview(notice, webUrl, channelTitle, value.Description),
 
             // ImageUrl volontairement jamais renseignée (ADR-005 §1, E1) ; People jamais remplie (ADR-002 §6 bis, RS-F1).
             RunTimeTicks = runTimeTicks,
@@ -123,11 +126,17 @@ public static class ClaimMapper
     private static DateTime? FromUnix(long? seconds)
         => seconds is > 0 and < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(seconds.Value).UtcDateTime : null;
 
-    private static string BuildOverview(string? notice, string webUrl, string? description)
+    private static string BuildOverview(string? notice, string webUrl, string channelTitle, string? description)
     {
-        // Lien odysee.com construit par le plugin (§6), jamais recopié d'un champ de l'éditeur ; la limite de 4 000
-        // caractères s'applique au texte final : seule la description est tronquée.
+        // Lien odysee.com construit par le plugin (§6), jamais recopié d'un champ de l'éditeur ; nom de la chaîne nettoyé
+        // (aucune URL, v0.2.0 étape B). La limite de 4 000 caractères s'applique au texte final : seule la description
+        // est tronquée.
         var head = notice is null ? webUrl : notice + "\n\n" + webUrl;
+        if (channelTitle.Length > 0)
+        {
+            head = head + "\n" + ChannelLinePrefix + channelTitle;
+        }
+
         var room = MaxOverviewLength - head.Length - 2;
         var body = room > 0 ? TextSanitizer.ToPlainText(description, room) : string.Empty;
         return body.Length == 0 ? head : head + "\n\n" + body;
