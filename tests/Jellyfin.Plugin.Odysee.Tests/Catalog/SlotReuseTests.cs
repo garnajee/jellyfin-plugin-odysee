@@ -159,4 +159,31 @@ public sealed class SlotReuseTests : IDisposable
         Assert.False(lookup.IsForeignDto(current, channelId, Alice));
         Assert.True(lookup.IsForeignId(current, Bob));
     }
+
+    /// <summary>
+    /// Régression D1 (validation v0.2 en conteneur) : Jellyfin donne à l'entité canal un <c>ChannelId</c> égal à son
+    /// propre Id ; elle ne doit pas être vérifiée comme dossier fixe, sinon son propriétaire ne la voit plus.
+    /// </summary>
+    [Fact]
+    public void TheChannelEntityItself_IsVisibleToItsOwnerAndForeignToOthers()
+    {
+        var items = new Dictionary<Guid, BaseItem>();
+        var library = Proxy.Create<ILibraryManager>((method, args) => method.Name switch
+        {
+            "GetNewItemId" => ItemIdentity.ComputeNewItemId((string)args![0]!, ((Type)args[1]!).FullName!),
+            "GetItemById" when args is { Length: 1 } && args[0] is Guid g => items.GetValueOrDefault(g),
+            _ => null,
+        });
+        _slots.Store.GetOrAssign(Alice);
+        var directory = _slots.DirectoryOver(library);
+        var lookup = new OdyseeItemLookup(library, directory, new TestVerifier());
+        var channelId = ItemIdentity.ComputeChannelId(_slots.Store.ProviderName(0));
+        items[channelId] = new MediaBrowser.Controller.Channels.Channel { Id = channelId, ChannelId = channelId };
+
+        Assert.False(lookup.IsForeignId(channelId, Alice));
+        Assert.False(lookup.IsForeignDto(channelId, channelId, Alice));
+        Assert.False(lookup.IsForeign(items[channelId], Alice));
+        Assert.True(lookup.IsForeignId(channelId, Bob));
+        Assert.True(lookup.IsForeignDto(channelId, channelId, Bob));
+    }
 }

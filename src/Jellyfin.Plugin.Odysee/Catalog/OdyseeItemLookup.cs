@@ -159,7 +159,10 @@ public sealed class OdyseeItemLookup
     /// </summary>
     private bool IsOfCurrentScope(BaseItem? item, int slot)
     {
-        if (_verifier is null || item is null || _directory.SlotOfChannel(item.ChannelId) != slot)
+        // L'entité canal elle-même (Jellyfin lui donne pour ChannelId son propre Id, ChannelManager.cs, v12.4) n'est
+        // pas un enfant de la portée : la vérifier comme dossier fixe la rendrait invisible à son propriétaire
+        // (régression constatée en conteneur, validation v0.2, D1).
+        if (_verifier is null || item is null || item.Id == item.ChannelId || _directory.SlotOfChannel(item.ChannelId) != slot)
         {
             return true;
         }
