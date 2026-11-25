@@ -7,6 +7,10 @@ dans `config/data/plugins/Odysee_0.2.0.0` (dossier 0755, fichiers 0644). Le doss
 (copie locale hors dépôt). `PLUGIN_DIR=odysee-dev` dans `docker/test/.env` : le montage de dev est ignoré par Jellyfin.
 **État final : v0.2.0.0 installée et `Active`, utilisateurs admin, alice et bob.**
 
+**Mise à jour du 2026-11-25 (07:57-08:00) : D1 corrigé par `69b0ca4`, revalidé en conteneur (scénarios 1, 2 et 5
+pour le canal, voir « Revalidation après le correctif D1 »). La v0.2.0.0 issue de `69b0ca4` reste installée et
+`Active`.**
+
 Appels Odysee : 4 vidéos distinctes au total, une par utilisateur et par fenêtre de 120 s (budget du plugin, voir 3).
 Aucun flux lu au-delà de `Range: bytes=0-1`. Ni mot de passe ni jeton ne figure ici. Les Id sont tronqués.
 
@@ -14,17 +18,21 @@ Aucun flux lu au-delà de `Range: bytes=0-1`. Ni mot de passe ni jeton ne figure
 
 | # | Scénario | Verdict |
 |---|---|---|
-| 1 | Migration v0.1.0 et démarrage | **ÉCHEC bloquant** : migration correcte, mais aucun utilisateur ne voit son canal « Odysee » (régression, voir « Défaut D1 ») |
-| 2 | Affectation au premier accès, « Actualiser les chaînes », suppression | Affectation, tâche et purge : RÉUSSI. Canal visible : ÉCHEC (D1) |
+| 1 | Migration v0.1.0 et démarrage | Migration : RÉUSSI. Canal visible : ÉCHEC (D1) le 24, **RÉUSSI après `69b0ca4`** (revalidation) |
+| 2 | Affectation au premier accès, « Actualiser les chaînes », suppression | Affectation, tâche et purge : RÉUSSI. Canal visible et ouvrable : **RÉUSSI après `69b0ca4`** |
 | 3 | Historique et reprise | RÉUSSI (une limite de l'hôte sur les vidéos courtes) |
 | 4 | Recherche `ody:`, Chaînes trouvées, cœur et Abonnements | RÉUSSI |
-| 5 | Isolation bob et admin contre les Id d'alice | RÉUSSI (canal lui-même : non testable, 404 aussi pour le propriétaire, D1) ; `/Sessions` M2 : RÉUSSI (admin, clé API) ; bob avec contrôle à distance : non concluant |
+| 5 | Isolation bob et admin contre les Id d'alice | RÉUSSI (canal lui-même : **RÉUSSI après `69b0ca4`**, 200 au propriétaire, 404 identique à un Id inconnu pour les autres) ; `/Sessions` M2 : RÉUSSI (admin, clé API) ; bob avec contrôle à distance : non concluant |
 | 6 | E1, clé `slots` illisible | RÉUSSI (échec fermé, puis retour à l'identique) |
 | 7 | M1, ancien `slots.json` restauré | RÉUSSI |
 | 8 | `POST Odysee/Admin/Slots/Release`, page de configuration | RÉUSSI |
 | 9 | Lecture, refus, latence | RÉUSSI (profil Web réel non rejoué, voir 9) |
 
 ## Défaut D1 (bloquant) : le canal privé est filtré pour son propre propriétaire
+
+**Statut : CORRIGÉ** par `69b0ca4` (`IsOfCurrentScope` ignore l'entité canal, `item.Id == item.ChannelId` ; test de
+non-régression dans `SlotReuseTests.cs`). Revalidé en conteneur le 2026-11-25, voir « Revalidation après le correctif
+D1 ». Analyse d'origine conservée ci-dessous.
 
 **Constat.** Après migration, alice, bob et admin reçoivent `{"Items":[],"TotalRecordCount":0}` sur `/Channels` et
 sur `/UserViews`, même après l'affectation de leur emplacement (`Stats.PrivateChannels.AssignedSlots` = `[0,1,2]`).
@@ -52,7 +60,7 @@ sert. **Aucun utilisateur ne voit Odysee dans l'interface.**
   (`SlotReuseTests.cs` L158-159, `CreatorFolderIsolationTests.cs` L68-70) portent sur des vidéos et des dossiers,
   jamais sur le DTO du canal.
 
-**Correction suggérée (non appliquée).** Dans `IsOfCurrentScope` et `IsForeignDto`, ne pas vérifier la portée quand
+**Correction suggérée (appliquée depuis par `69b0ca4`).** Dans `IsOfCurrentScope` et `IsForeignDto`, ne pas vérifier la portée quand
 l'élément est le canal lui-même (`item.Id == item.ChannelId`, ou `id == channelId`). Ajouter un test de non-régression
 avec une entité `Channel` dont `ChannelId` vaut son `Id`, et refaire les vérifications 1, 2 et 5 en conteneur.
 
@@ -219,6 +227,66 @@ d'admin (jamais la clé API, qui n'est propriétaire de rien).
 | `/UserViews` | 14 à 38 ms |
 | `/Items/Latest` | 8 à 27 ms |
 
+## Revalidation après le correctif D1 (2026-11-25, 07:57-08:00)
+
+HEAD `69b0ca4`. `CI=true VERSION=0.2.0 scripts/package.sh` → `odysee_0.2.0.0.zip` (SHA-256 `4f0fecc7…`), DLL
+SHA-256 `9e209af6…` identique à `artifacts/package/publish`. Contenu de `Odysee_0.2.0.0` remplacé par `unzip -o`
+(dossier 0755, fichiers 0644), `docker restart odysee-jellyfin-test`, `/System/Info/Public` 200, journal
+`Loaded plugin: "Odysee" "0.2.0.0"`, `/Plugins` → `0.2.0.0 Active`. Emplacements : `AssignedSlots` = `[0,1,3]`
+(bob, alice, admin depuis le scénario 7), `Available=true`. Jetons de session neufs pour admin, alice et bob.
+
+**1. Un canal par utilisateur.**
+
+| Utilisateur | `/Channels?userId=` | `/UserViews` | `GET /Items/{son canal}` |
+|---|---|---|---|
+| alice | 1 canal « Odysee » `4f1917…` | « Odysee » `4f1917…` + Playlists | 200, `Type=Channel` |
+| bob | 1 canal « Odysee » `ef7a50…` | « Odysee » `ef7a50…` | 200, `Type=Channel` |
+| admin | 1 canal « Odysee » `4398b6…` | « Odysee » `4398b6…` | 200, `Type=Channel` |
+
+Trois Id distincts. Accès au canal d'un autre, comparé à un Guid aléatoire (statut, taille, empreinte du corps sans
+`traceId` ni Id) :
+
+| Appelant → cible | `/Items/{id}` | `/Items?ids=` | `/Channels/{id}/Items` | Verdict |
+|---|---|---|---|---|
+| bob → alice, admin | 404 | 200 vide | 400 | identique |
+| admin → alice, bob | 404 | 200 vide | 400 | identique |
+| alice → bob, admin | 404 | 200 vide | 400 | identique |
+| clé API → les trois, sans `userId` | 400 (hôte, `ArgumentNullException`) | 200 vide | 400 | identique |
+| clé API → les trois, `userId` = admin (`/Items/{id}` et `/Users/{u}/Items/{id}`) | 404 | non rejoué | non rejoué | identique |
+| alice → son canal (référence) | 200 | 200, 1 élément | 200 | différent, attendu |
+
+Avec la clé API, même le canal d'admin donne 404 quand `userId` = admin : la clé n'est propriétaire de rien
+(conception, voir 5).
+
+**2. Ouverture et lecture.**
+- `/Channels/{canal}/Items` (racine) pour alice, bob et admin : Abonnements, Chaînes, Conservées, Récents,
+  Recherche, Tendances.
+- Tendances d'alice : 22 vidéos. Vidéo `d86f5f…` (1949 s) : `PlaybackInfo` (profil mp4 de `common.sh`) → une
+  source, `SupportsDirectStream=true`, `SupportsDirectPlay=false`, `SupportsTranscoding=false`, `TranscodingUrl` nul,
+  `Path` nul, aucun en-tête requis, `hevc/Main` + `aac/LC`.
+- `/Videos/{id}/stream?static=true` en `Range: bytes=0-1` : **206**, 2 octets, `Content-Type: video/mp4`,
+  `Content-Range: bytes 0-1/711212268`. Journal : `StreamGuardFilter: Flux Odysee autorisé`, puis
+  `RelayController: Point loopback Odysee : 302`.
+
+**3. Accès croisé aux Id courants d'alice** (dossier Tendances `6d09f3…`, vidéo `d86f5f…`), bob puis admin :
+`/Items/{id}` 404, `/Items?ids=` 200 vide, `/Items?parentId=` 400, `PlaybackInfo` 404, `stream` en `Range 0-1`
+404 : **identiques** à un Guid aléatoire. Alice, en référence : 200 sur le dossier.
+
+**4. `/Sessions` (M2).** Alice en lecture active (`Playing` 204, `Playing/Progress` 204 à 20 %, sans `Stopped`) :
+- admin (jeton de session) et clé API : session d'alice avec `NowPlayingItem` nul, `PlayState.PositionTicks` nul,
+  `NowPlayingQueue` vide ;
+- alice : son élément `d86f5f…` et sa position (3 898 000 000 ticks) ;
+- bob : ne voit que sa propre session.
+`Playing/Stopped` envoyé ensuite (204).
+
+**5. Journal depuis le redémarrage.** Aucune ligne WRN, ERR ou FTL émise par le plugin, aucun cadre
+`Jellyfin.Plugin.Odysee` dans une pile d'exception. Les 35 ERR présentes viennent toutes de
+`ExceptionMiddleware` de l'hôte pour les requêtes de test en 400 ou 404 voulues (Guid aléatoires, Id d'autrui,
+clé API sans `userId`). Seules WRN : démarrage de l'hôte (`StartupCheck`, `NetworkManager`).
+
+**Appels Odysee.** Au plus une liste Tendances (cache non vérifié), une sonde MP4 de la vidéo (`DynamicSourceFactory` : 2 requêtes, 626 905
+octets, sur un fichier de 711 Mo), deux relais `Range 0-1` (302 loopback). Aucune lecture complète.
+
 ## Commandes (sans secret)
 
 Assistants : `.work/l7/jf.sh` (jetons dans `/tmp`, 0600) et `/tmp/v2/*.sh` (hors dépôt).
@@ -241,8 +309,7 @@ premier essai ; utiliser `/bin/cp -f`.
 
 ## Résidus et suites
 
-1. **D1** : à corriger avant toute publication de la v0.2.0, puis refaire les scénarios 1, 2 et 5 (canal) en
-   conteneur.
+1. **D1** : corrigé par `69b0ca4` et revalidé en conteneur (scénarios 1, 2 et 5 pour le canal). Clos.
 2. Rendu `Images/Primary` exempté : servi à qui connaît l'Id, anonyme compris (connu, ADR-002 §9).
 3. Clé API : `TotalRecordCount` avec `limit=0` révèle le nombre d'éléments privés (connu).
 4. `/Sessions` pour un non-administrateur avec contrôle à distance : non concluant, faute de session pilotable.
