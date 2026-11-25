@@ -1,5 +1,5 @@
-# Métadonnées du paquet (ADR-008 §4 et §5), lues par scripts/package.sh.
-# version : X.Y.Z.0 (4 parties) ; surchargée en CI par l'étiquette vX.Y.Z.
+# Package metadata (ADR-008 §4 and §5), read by scripts/package.sh.
+# version: X.Y.Z.0 (4 parts); overridden in CI by the vX.Y.Z tag.
 name: "Odysee"
 guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
 version: "0.3.0.0"

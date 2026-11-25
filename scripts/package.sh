@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Empaquetage du plugin (ADR-008 §5) : ZIP à plat (DLL + meta.json), sommes MD5 et SHA-256, manifeste de dépôt.
+# Plugin packaging (ADR-008 §5): flat ZIP (DLL + meta.json), MD5 and SHA-256 checksums, repository manifest.
 #
-#   scripts/package.sh            version lue dans build.yaml
-#   VERSION=0.2.0 scripts/package.sh   (ou 0.2.0.0) : version imposée, par exemple depuis l'étiquette vX.Y.Z en CI
+#   scripts/package.sh            version read from build.yaml
+#   VERSION=0.2.0 scripts/package.sh   (or 0.2.0.0): forced version, e.g. from the vX.Y.Z tag in CI
 #
-# Sortie : artifacts/package/ (JAMAIS artifacts/plugin/, monté par l'environnement Docker de test).
-# Contrôle : le dossier publié ne doit contenir qu'une seule DLL (dépendances fournies par Jellyfin).
-# Horodatage : SOURCE_DATE_EPOCH, sinon date du dernier commit : ZIP reproductible pour un commit donné.
-# Le manifeste n'est pas joignable par Jellyfin tant que le dépôt est privé (ADR-008 §5) ; sourceUrl est indicatif.
+# Output: artifacts/package/ (NEVER artifacts/plugin/, which is mounted by the Docker test environment).
+# Check: the published folder must contain a single DLL (dependencies are provided by Jellyfin).
+# Timestamp: SOURCE_DATE_EPOCH, otherwise the date of the last commit: reproducible ZIP for a given commit.
+# The manifest is not reachable by Jellyfin while the repository is private (ADR-008 §5); sourceUrl is indicative.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,10 +18,10 @@ STAGE_DIR="$OUT_DIR/stage"
 DLL="Jellyfin.Plugin.Odysee.dll"
 REPO_URL="https://github.com/garnajee/jellyfin-plugin-odysee"
 
-command -v python3 >/dev/null || { echo "ERREUR : python3 requis" >&2; exit 1; }
-command -v zip >/dev/null || { echo "ERREUR : zip requis" >&2; exit 1; }
+command -v python3 >/dev/null || { echo "ERROR: python3 required" >&2; exit 1; }
+command -v zip >/dev/null || { echo "ERROR: zip required" >&2; exit 1; }
 
-# Lecture de build.yaml (sous-ensemble : scalaires entre guillemets, liste « artifacts », bloc « changelog: |- »).
+# Reads build.yaml (subset: quoted scalars, "artifacts" list, "changelog: |-" block).
 read_meta() {
   python3 -I - "$ROOT/build.yaml" <<'PY'
 import json, re, sys
@@ -47,7 +47,7 @@ for raw in open(sys.argv[1], encoding="utf-8"):
     m = re.match(r'^\s+-\s*"(.*)"\s*$', line)
     if m and key:
         meta[key].append(m.group(1)); continue
-    raise SystemExit("build.yaml : ligne non reconnue : " + line)
+    raise SystemExit("build.yaml: unrecognized line: " + line)
 for k, v in list(meta.items()):
     if isinstance(v, list) and k == "changelog":
         meta[k] = "\n".join(v).strip()
@@ -64,7 +64,7 @@ if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   VERSION="$VERSION.0"
 fi
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.0$ ]]; then
-  echo "ERREUR : version invalide « $VERSION » (attendu X.Y.Z ou X.Y.Z.0)" >&2
+  echo "ERROR: invalid version "$VERSION" (expected X.Y.Z or X.Y.Z.0)" >&2
   exit 1
 fi
 TAG="v${VERSION%.0}"
@@ -73,10 +73,10 @@ EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || 
 TIMESTAMP="$(python3 -I -c 'import sys,datetime; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$EPOCH")"
 ZIP_NAME="odysee_${VERSION}.zip"
 
-echo "==> Version $VERSION ($TAG), horodatage $TIMESTAMP"
+echo "==> Version $VERSION ($TAG), timestamp $TIMESTAMP"
 case "$OUT_DIR" in
   "$ROOT"/artifacts/package) ;;
-  *) echo "ERREUR : chemin de sortie inattendu : $OUT_DIR" >&2; exit 1 ;;
+  *) echo "ERROR: unexpected output path: $OUT_DIR" >&2; exit 1 ;;
 esac
 rm -rf "$OUT_DIR"
 mkdir -p "$PUBLISH_DIR" "$STAGE_DIR"
@@ -85,12 +85,12 @@ echo "==> dotnet publish (Release)"
 dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --nologo -p:Version="$VERSION"
 
 if [[ ! -f "$PUBLISH_DIR/$DLL" ]]; then
-  echo "ERREUR : $DLL absent de $PUBLISH_DIR" >&2
+  echo "ERROR: $DLL missing from $PUBLISH_DIR" >&2
   exit 1
 fi
 EXTRA_DLLS="$(find "$PUBLISH_DIR" -maxdepth 1 -name '*.dll' ! -name "$DLL" -exec basename {} \; | sort || true)"
 if [[ -n "$EXTRA_DLLS" ]]; then
-  echo "ERREUR : DLL supplémentaires publiées (le ZIP ne doit contenir que $DLL) :" >&2
+  echo "ERROR: extra DLLs published (the ZIP must only contain $DLL):" >&2
   echo "$EXTRA_DLLS" >&2
   exit 1
 fi
@@ -99,7 +99,7 @@ cp "$PUBLISH_DIR/$DLL" "$STAGE_DIR/"
 python3 -I - "$META_JSON" "$VERSION" "$TIMESTAMP" "$STAGE_DIR/meta.json" <<'PY'
 import json, sys
 meta, version, timestamp, path = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
-# Champs de MediaBrowser.Common/Plugins/PluginManifest.cs (v12.4, L33-123).
+# Fields of MediaBrowser.Common/Plugins/PluginManifest.cs (v12.4, L33-123).
 manifest = {
     "category": meta["category"],
     "changelog": meta["changelog"],
@@ -122,7 +122,7 @@ with open(path, "w", encoding="utf-8") as f:
 PY
 
 echo "==> ZIP $ZIP_NAME"
-# Dates de fichiers fixées et attributs supplémentaires exclus (-X) : ZIP reproductible pour un même contenu.
+# File dates fixed and extra attributes excluded (-X): reproducible ZIP for the same content.
 TOUCH_TIME="$(python3 -I -c 'import sys,datetime; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y%m%d%H%M.%S"))' "$EPOCH")"
 TZ=UTC touch -t "$TOUCH_TIME" "$STAGE_DIR/$DLL" "$STAGE_DIR/meta.json"
 (cd "$STAGE_DIR" && TZ=UTC zip -q -X -D "$OUT_DIR/$ZIP_NAME" "$DLL" meta.json)
@@ -140,8 +140,8 @@ fi
 echo "$MD5  $ZIP_NAME" > "$OUT_DIR/$ZIP_NAME.md5"
 echo "$SHA256  $ZIP_NAME" > "$OUT_DIR/$ZIP_NAME.sha256"
 
-# Manifeste de dépôt : tableau de PackageInfo / VersionInfo (MediaBrowser.Model/Updates, v12.4) ;
-# checksum = MD5 hexadécimal du ZIP (InstallationManager.cs L586-594).
+# Repository manifest: array of PackageInfo / VersionInfo (MediaBrowser.Model/Updates, v12.4);
+# checksum = hexadecimal MD5 of the ZIP (InstallationManager.cs L586-594).
 python3 -I - "$META_JSON" "$VERSION" "$TIMESTAMP" "$MD5" "$REPO_URL/releases/download/$TAG/$ZIP_NAME" "$OUT_DIR/manifest.json" <<'PY'
 import json, sys
 meta, version, timestamp, md5, source_url, path = json.loads(sys.argv[1]), *sys.argv[2:]
@@ -169,13 +169,13 @@ PY
 
 rm -rf "$STAGE_DIR"
 SIZE="$(wc -c < "$OUT_DIR/$ZIP_NAME" | tr -d ' ')"
-echo "==> Contenu de $OUT_DIR"
+echo "==> Contents of $OUT_DIR"
 ls -la "$OUT_DIR"
 unzip -l "$OUT_DIR/$ZIP_NAME"
 echo "MD5    $MD5"
 echo "SHA256 $SHA256"
 if (( SIZE > 1048576 )); then
-  echo "ERREUR : ZIP de $SIZE octets, plus de 1 Mio (ADR-008 §5)" >&2
+  echo "ERROR: ZIP of $SIZE bytes, over 1 MiB (ADR-008 §5)" >&2
   exit 1
 fi
-echo "OK : $ZIP_NAME ($SIZE octets)"
+echo "OK : $ZIP_NAME ($SIZE bytes)"

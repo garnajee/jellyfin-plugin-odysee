@@ -1,5 +1,5 @@
-# Environnement de test local Jellyfin 12.4 (image LinuxServer épinglée).
-# Ne jamais utiliser pour la production. Pull/build : scripts/docker-build-lock.sh uniquement.
+# Local Jellyfin 12.4 test environment (pinned LinuxServer image).
+# Never use for production. Pull/build: scripts/docker-build-lock.sh only.
 services:
   jellyfin:
     image: lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60
@@ -12,8 +12,8 @@ services:
       - "127.0.0.1:8096:8096"
     volumes:
       - ./config:/config
-      # Plugin compilé, monté en lecture-écriture comme une vraie installation (Jellyfin réécrit
-      # meta.json au chargement : un montage :ro fait échouer le plugin, voir prototype-notes §7). Jellyfin ne scanne que les dossiers dont le nom contient
-      # un point (PluginManager.DiscoverPlugins, motif "*.*") et lit la version après le dernier "_".
+      # Built plugin, mounted read-write like a real installation (Jellyfin rewrites
+      # meta.json on load: a :ro mount makes the plugin fail, see prototype-notes §7). Jellyfin only scans folders whose name contains
+      # a dot (PluginManager.DiscoverPlugins, pattern "*.*") and reads the version after the last "_".
       - ../../artifacts/plugin:/config/data/plugins/${PLUGIN_DIR:-Odysee_0.0.1.0}
     restart: "no"

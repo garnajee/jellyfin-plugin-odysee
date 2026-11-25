@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # date du dernier commit : ZIP reproductible (scripts/package.sh)
+          fetch-depth: 0 # date of the last commit: reproducible ZIP (scripts/package.sh)
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -62,7 +62,7 @@ jobs:
           name: test-results
           path: TestResults/
 
-      # Seulement si toutes les étapes précédentes ont réussi (if: success() implicite) : pas d'artefact si un test casse.
+      # Only if all previous steps succeeded (implicit if: success()): no artifact when a test fails.
       - uses: actions/upload-artifact@v7
         with:
           name: plugin
