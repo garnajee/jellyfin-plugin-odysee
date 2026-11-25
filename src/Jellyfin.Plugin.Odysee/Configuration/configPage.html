@@ -111,6 +111,14 @@
                 </div>
             </form>
 
+            <h3 data-t="secUsers"></h3>
+            <p class="fieldDescription" data-t="usersD"></p>
+            <div id="odyUsers"></div>
+            <p class="fieldDescription" style="color:#e8a000; font-weight:bold;" data-t="usersWarning"></p>
+            <div>
+                <button is="emby-button" type="button" id="odyUsersSave" class="raised button-submit block"><span data-t="usersSave"></span></button>
+            </div>
+
             <h3 data-t="secStats"></h3>
             <p class="fieldDescription" data-t="statsD"></p>
             <div>
@@ -162,6 +170,11 @@
                     lease: 'Relay maximum lifetime (minutes, 15 to 720)', leaseD: 'Default 240. A relay slot not released after this time is taken back, so stuck connections cannot exhaust the relays. Set it above your longest video.',
                     refuseCodec: 'Refuse playback if the codec could not be verified', refuseCodecD: 'Off by default. On: a video whose codecs could not be read is refused (explicit error) instead of tried with assumed H.264/AAC. The refusal can be remembered by Jellyfin for about 5 minutes.',
                     save: 'Save', saved: 'Settings saved.', saveFailed: 'Could not save the settings.',
+                    secUsers: 'Users', usersD: 'Untick a user to disable Odysee for them: no Odysee channel, no Odysee search, no playback. Saved separately from the settings above.',
+                    usersEnabled: 'Odysee enabled', usersHasChannel: 'has a private channel',
+                    usersWarning: 'Disabling a user who has a private channel PERMANENTLY deletes it: their Odysee items, "Odysee history" playlist, kept videos, channels and hearts. Re-enabling them later gives a new, empty channel.',
+                    usersSave: 'Save users', usersConfirm: 'Disable Odysee for the unticked users?\n\nTheir private Odysee channel, history playlist, kept videos and hearted channels are PERMANENTLY deleted. Re-enabling them later gives a new, empty channel.',
+                    usersSaved: 'Users saved.', usersFailed: 'Could not save the users.', usersNone: 'No user.',
                     secStats: 'Statistics', statsD: 'In memory only: reset at every restart. Refusals are listed by an anonymous fingerprint of the user (8 characters, changes at each restart), never by name or Id.',
                     refresh: 'Refresh', clear: 'Clear the plugin cache', clearConfirm: 'Clear the plugin disk and memory caches?', cleared: 'Cache cleared.',
                     secErrors: 'Latest API errors', errorsD: 'The last 50, cleaned of any URL, token or search term.', noErrors: 'No error recorded since the last restart.',
@@ -199,6 +212,11 @@
                     lease: 'Durée de vie maximale d\'un relais (minutes, 15 à 720)', leaseD: 'Défaut 240. Un relais non rendu après ce délai est repris : des connexions bloquées ne peuvent pas épuiser les relais. Réglez-le au-dessus de votre vidéo la plus longue.',
                     refuseCodec: 'Refuser la lecture si le codec n\'a pas pu être vérifié', refuseCodecD: 'Désactivé par défaut. Activé : une vidéo dont les codecs n\'ont pas pu être lus est refusée (erreur explicite) au lieu d\'être tentée en H.264/AAC supposés. Jellyfin peut mémoriser ce refus environ 5 minutes.',
                     save: 'Enregistrer', saved: 'Réglages enregistrés.', saveFailed: 'Impossible d\'enregistrer les réglages.',
+                    secUsers: 'Utilisateurs', usersD: 'Décochez un utilisateur pour lui désactiver Odysee : pas de canal Odysee, pas de recherche Odysee, pas de lecture. Enregistré séparément des réglages ci-dessus.',
+                    usersEnabled: 'Odysee activé', usersHasChannel: 'a un canal privé',
+                    usersWarning: 'Désactiver un utilisateur qui a un canal privé le SUPPRIME définitivement : ses éléments Odysee, sa playlist « Historique Odysee », ses vidéos conservées, ses chaînes et ses cœurs. Le réactiver plus tard lui donne un canal neuf, vide.',
+                    usersSave: 'Enregistrer les utilisateurs', usersConfirm: 'Désactiver Odysee pour les utilisateurs décochés ?\n\nLeur canal Odysee privé, leur playlist d\'historique, leurs vidéos conservées et leurs chaînes favorites sont SUPPRIMÉS définitivement. Les réactiver plus tard leur donne un canal neuf, vide.',
+                    usersSaved: 'Utilisateurs enregistrés.', usersFailed: 'Impossible d\'enregistrer les utilisateurs.', usersNone: 'Aucun utilisateur.',
                     secStats: 'Statistiques', statsD: 'En mémoire seulement : remises à zéro à chaque redémarrage. Les refus sont listés par une empreinte anonyme de l\'utilisateur (8 caractères, change à chaque redémarrage), jamais par nom ni Id.',
                     refresh: 'Actualiser', clear: 'Vider le cache du plugin', clearConfirm: 'Vider les caches disque et mémoire du plugin ?', cleared: 'Cache vidé.',
                     secErrors: 'Dernières erreurs API', errorsD: 'Les 50 dernières, nettoyées de toute URL, jeton ou terme de recherche.', noErrors: 'Aucune erreur enregistrée depuis le dernier redémarrage.',
@@ -214,7 +232,7 @@
             };
             // Language chosen in the plugin settings (never detected from the browser); English until it is loaded.
             var T = TEXTS.en;
-            function setLanguage(value) { T = TEXTS[value === 'fr' ? 'fr' : 'en']; applyTexts(); }
+            function setLanguage(value) { T = TEXTS[value === 'fr' ? 'fr' : 'en']; applyTexts(); if (users) { renderUsers(users); } }
 
             function applyTexts() {
                 var nodes = page.querySelectorAll('[data-t]');
@@ -374,6 +392,49 @@
                 });
             }
 
+            // Users (v0.3.0): rendered with textContent only; Ids stay in memory, never in the static page.
+            var users = null;
+            function renderUsers(list) {
+                users = list || [];
+                var box = el('odyUsers');
+                empty(box);
+                if (users.length === 0) { add(box, 'p', T.usersNone); return; }
+                users.forEach(function (u, i) {
+                    var row = add(box, 'div');
+                    row.className = 'checkboxContainer';
+                    var label = add(row, 'label');
+                    label.className = 'emby-checkbox-label';
+                    var input = document.createElement('input', { is: 'emby-checkbox' });
+                    input.type = 'checkbox';
+                    input.setAttribute('data-index', String(i));
+                    input.checked = get(u, 'Disabled') !== true;
+                    label.appendChild(input);
+                    add(label, 'span', (get(u, 'Name') || '') + ' - ' + T.usersEnabled + (get(u, 'HasChannel') ? ' (' + T.usersHasChannel + ')' : ''));
+                });
+            }
+            function loadUsers() { return api('GET', 'Odysee/Admin/Users').then(renderUsers); }
+            function saveUsers() {
+                if (!users) { return; }
+                var ids = [];
+                var purge = false;
+                var inputs = el('odyUsers').querySelectorAll('input[data-index]');
+                for (var i = 0; i < inputs.length; i++) {
+                    var u = users[parseInt(inputs[i].getAttribute('data-index'), 10)];
+                    if (!u || inputs[i].checked) { continue; }
+                    ids.push(get(u, 'Id'));
+                    if (get(u, 'Disabled') !== true && get(u, 'HasChannel') === true) { purge = true; }
+                }
+                if (purge && !window.confirm(T.usersConfirm)) { return; }
+                Dashboard.showLoadingMsg();
+                api('POST', 'Odysee/Admin/Users/Disabled', { UserIds: ids, ConfirmPurge: purge }).then(loadUsers).then(function () {
+                    Dashboard.hideLoadingMsg();
+                    toast(T.usersSaved);
+                }, function () {
+                    Dashboard.hideLoadingMsg();
+                    toast(T.usersFailed);
+                });
+            }
+
             function refresh() {
                 return api('GET', 'Odysee/Admin/Stats').then(renderStats).then(function () {
                     return api('GET', 'Odysee/Admin/Errors');
@@ -383,11 +444,12 @@
             page.addEventListener('pageshow', function () {
                 applyTexts();
                 Dashboard.showLoadingMsg();
-                loadConfig().then(refresh).then(function () { Dashboard.hideLoadingMsg(); }, function () { Dashboard.hideLoadingMsg(); });
+                loadConfig().then(refresh).then(loadUsers).then(function () { Dashboard.hideLoadingMsg(); }, function () { Dashboard.hideLoadingMsg(); });
             });
             el('odyPathMode').addEventListener('change', showPathWarning);
             el('OdyseeConfigForm').addEventListener('submit', function (e) { e.preventDefault(); saveConfig(); return false; });
             el('odyRefresh').addEventListener('click', function () { refresh(); });
+            el('odyUsersSave').addEventListener('click', saveUsers);
             el('odyClear').addEventListener('click', function () {
                 if (!window.confirm(T.clearConfirm)) { return; }
                 api('POST', 'Odysee/Admin/Cache/Clear').then(function () { toast(T.cleared); return refresh(); });

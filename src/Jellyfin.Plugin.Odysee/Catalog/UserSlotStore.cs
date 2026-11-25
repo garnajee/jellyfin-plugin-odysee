@@ -41,6 +41,14 @@ public sealed record SlotInfo(int Slot, SlotState State, int Generation, Guid? P
 /// <param name="Withheld">Libérations retenues (départ massif suspect), 0 sinon.</param>
 public sealed record SlotSweep(IReadOnlyList<int> Released, int Withheld);
 
+/// <summary>Release of a slot (it now awaits its purge).</summary>
+/// <param name="slot">Released slot.</param>
+public sealed class SlotReleasedEventArgs(int slot) : EventArgs
+{
+    /// <summary>Gets the released slot.</summary>
+    public int Slot { get; } = slot;
+}
+
 /// <summary>Affectation d'un emplacement.</summary>
 /// <param name="slot">Emplacement affecté.</param>
 public sealed class SlotAssignedEventArgs(int slot) : EventArgs
@@ -70,6 +78,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     private readonly string _path;
     private readonly Func<int> _capacity;
     private readonly ILogger<UserSlotStore> _logger;
+    private readonly Func<Guid, bool> _isDisabled;
     private readonly object _lock = new();
     private readonly ConcurrentDictionary<Guid, string> _fingerprints = new();
     private readonly long[] _epochs = new long[ItemIdentity.MaxSlots];
@@ -86,17 +95,20 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     /// <param name="paths">Chemins du serveur.</param>
     /// <param name="configuration">Configuration (capacité).</param>
     /// <param name="logger">Journal.</param>
-    public UserSlotStore(IPluginKeyStore keys, IApplicationPaths paths, IPluginConfigurationAccessor configuration, ILogger<UserSlotStore> logger)
+    /// <param name="disabled">Users for whom the plugin is disabled (v0.3.0).</param>
+    public UserSlotStore(IPluginKeyStore keys, IApplicationPaths paths, IPluginConfigurationAccessor configuration, ILogger<UserSlotStore> logger, DisabledUsers disabled)
         : this(
             keys,
             Path.Combine((paths ?? throw new ArgumentNullException(nameof(paths))).DataPath, "odysee"),
             () => configuration.Current.UserChannelSlots,
-            logger)
+            logger,
+            (disabled ?? throw new ArgumentNullException(nameof(disabled))).Contains)
     {
     }
 
-    internal UserSlotStore(IPluginKeyStore keys, string directory, Func<int> capacity, ILogger<UserSlotStore> logger)
+    internal UserSlotStore(IPluginKeyStore keys, string directory, Func<int> capacity, ILogger<UserSlotStore> logger, Func<Guid, bool>? isDisabled = null)
     {
+        _isDisabled = isDisabled ?? (_ => false);
         _keys = keys;
         _directory = directory;
         _path = Path.Combine(directory, FileName);
@@ -111,6 +123,10 @@ public sealed class UserSlotStore : IPrivateChannelStatus
 
     /// <summary>Raised when un emplacement vient d'être affecté (hors verrou).</summary>
     public event EventHandler<SlotAssignedEventArgs>? SlotAssigned;
+
+    /// <summary>Raised when a slot has just been released by an explicit action (user disabled, deleted, or admin release),
+    /// outside the lock: the maintenance purges it without waiting for its period.</summary>
+    public event EventHandler<SlotReleasedEventArgs>? SlotReleased;
 
     /// <summary>Gets a value indicating whether la clé des emplacements est chargée.</summary>
     public bool IsAvailable => EnsureKey() is not null;
@@ -181,7 +197,25 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     /// </summary>
     /// <param name="userId">Utilisateur.</param>
     /// <returns>L'emplacement, ou null.</returns>
-    public int? FindSlot(Guid userId)
+    /// <remarks>
+    /// A user for whom the plugin is disabled (v0.3.0) has no usable slot: null here, so <see cref="IsOwner"/>, every
+    /// access filter, the search and the channel visibility refuse them like a stranger (404 identical to an unknown Id).
+    /// </remarks>
+    public int? FindSlot(Guid userId) => _isDisabled(userId) ? null : FindAssignedSlot(userId);
+
+    /// <summary>
+    /// Indicates whether the plugin is disabled for a user (v0.3.0).
+    /// </summary>
+    /// <param name="userId">User.</param>
+    /// <returns>True if disabled.</returns>
+    public bool IsDisabled(Guid userId) => _isDisabled(userId);
+
+    /// <summary>
+    /// Slot assigned to a user, even if the plugin is disabled for them (release and administration only, never access).
+    /// </summary>
+    /// <param name="userId">User.</param>
+    /// <returns>The slot, or null.</returns>
+    public int? FindAssignedSlot(Guid userId)
     {
         if (userId == Guid.Empty || Fingerprint(userId) is not { } fingerprint)
         {
@@ -222,6 +256,12 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     /// <returns>L'emplacement, ou null.</returns>
     public int? GetOrAssign(Guid userId, Func<int, bool>? allowed)
     {
+        if (_isDisabled(userId))
+        {
+            // Plugin disabled for this user (v0.3.0): never a slot.
+            return null;
+        }
+
         if (FindSlot(userId) is { } existing)
         {
             return existing;
@@ -446,17 +486,23 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     /// <returns>L'emplacement libéré, ou null.</returns>
     public int? Release(Guid userId)
     {
-        if (FindSlot(userId) is not { } slot)
+        if (FindAssignedSlot(userId) is not { } slot)
         {
             return null;
         }
 
         lock (_lock)
         {
+            if (Slots()[slot].State != SlotState.Assigned)
+            {
+                return null;
+            }
+
             MarkPurgingLocked(slot);
         }
 
         _fingerprints.TryRemove(userId, out _);
+        SlotReleased?.Invoke(this, new SlotReleasedEventArgs(slot));
         return slot;
     }
 
@@ -516,6 +562,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             if (entry.State == SlotState.Purging)
             {
                 entry.State = SlotState.Free;
+                entry.Playlist = null;
                 Save();
             }
         }
@@ -553,8 +600,15 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         }
 
         _logger.LogInformation("Canal Odysee privé : emplacement {Slot} libéré par un administrateur", slot);
+        SlotReleased?.Invoke(this, new SlotReleasedEventArgs(slot));
         return true;
     }
+
+    /// <inheritdoc />
+    public bool HasSlot(Guid userId) => FindAssignedSlot(userId) is not null;
+
+    /// <inheritdoc />
+    public bool ReleaseUser(Guid userId) => Release(userId) is not null;
 
     private static bool FixedEquals(string? left, string right)
         => left is not null && CryptographicOperations.FixedTimeEquals(
@@ -618,7 +672,9 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         var entry = Slots()[slot];
         entry.State = SlotState.Purging;
         entry.Owner = null;
-        entry.Playlist = null;
+
+        // The history playlist is kept until the purge deletes it (v0.3.0: a disabled user still exists, the host would
+        // not delete it); meanwhile it maps to a purging slot, hence foreign to everyone.
         Interlocked.Increment(ref _epochs[slot]);
         Save();
         _logger.LogInformation("Canal Odysee privé : emplacement {Slot} libéré, purge en attente", slot);

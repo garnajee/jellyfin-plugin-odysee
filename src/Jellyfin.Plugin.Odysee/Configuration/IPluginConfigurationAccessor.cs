@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace Jellyfin.Plugin.Odysee.Configuration;
 
 /// <summary>
@@ -35,4 +37,8 @@ public interface IPluginConfigurationAccessor
     /// <summary>Records the language of the texts already rewritten on stored videos.</summary>
     /// <param name="language">Applied language.</param>
     void SetItemTextLanguage(string language);
+
+    /// <summary>Replaces the users for whom the plugin is disabled (dedicated admin endpoint only).</summary>
+    /// <param name="userIds">Validated Ids.</param>
+    void SetDisabledUserIds(IReadOnlyCollection<System.Guid> userIds);
 }

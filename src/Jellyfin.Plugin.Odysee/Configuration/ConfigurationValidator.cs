@@ -39,6 +39,9 @@ public static class ConfigurationValidator
     /// <summary>Préfixe de recherche Odysee par défaut.</summary>
     public const string DefaultSearchPrefix = "ody:";
 
+    /// <summary>Maximum number of users for whom the plugin can be disabled.</summary>
+    public const int MaxDisabledUsers = 256;
+
     /// <summary>Default language of the plugin texts and admin page.</summary>
     public const string DefaultLanguage = "en";
 
@@ -118,6 +121,13 @@ public static class ConfigurationValidator
             }
 
             configuration.Language = language;
+        }
+
+        var disabled = (configuration.DisabledUserIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().Take(MaxDisabledUsers).ToArray();
+        if (configuration.DisabledUserIds is null || disabled.Length != configuration.DisabledUserIds.Length)
+        {
+            configuration.DisabledUserIds = disabled;
+            corrected.Add(nameof(PluginConfiguration.DisabledUserIds));
         }
 
         // Le plafond de résolutions RSS (claims engagés compris) ne peut pas être inférieur au budget de nouveaux claims.

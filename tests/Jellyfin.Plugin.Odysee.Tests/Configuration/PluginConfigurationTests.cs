@@ -176,6 +176,8 @@ public class PluginConfigurationTests
         public void SetItemRatingVersion(int version) => Current.ItemRatingVersion = version;
 
         public void SetItemTextLanguage(string language) => Current.ItemTextLanguage = language;
+
+        public void SetDisabledUserIds(System.Collections.Generic.IReadOnlyCollection<Guid> userIds) => Current.DisabledUserIds = System.Linq.Enumerable.ToArray(userIds);
     }
 
     [Theory]

@@ -48,6 +48,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<IPluginKeyStore, PluginKeyStore>();
 
         // Canaux privés (ADR-002 §9) : emplacements persistants, correspondance emplacement ↔ canal ↔ Id.
+        serviceCollection.AddSingleton<DisabledUsers>();
         serviceCollection.AddSingleton<UserSlotStore>();
         serviceCollection.AddSingleton<IPrivateChannelStatus>(provider => provider.GetRequiredService<UserSlotStore>());
         serviceCollection.AddSingleton<PrivateChannelDirectory>();

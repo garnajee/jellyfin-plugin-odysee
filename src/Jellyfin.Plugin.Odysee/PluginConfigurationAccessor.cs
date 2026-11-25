@@ -32,6 +32,9 @@ public sealed class PluginConfigurationAccessor : IPluginConfigurationAccessor
     public void SetItemTextLanguage(string language) => Plugin.Instance?.SetItemTextLanguage(language);
 
     /// <inheritdoc />
+    public void SetDisabledUserIds(System.Collections.Generic.IReadOnlyCollection<System.Guid> userIds) => Plugin.Instance?.SetDisabledUserIds(userIds);
+
+    /// <inheritdoc />
     public void SetIdentityCheckValue(string value)
     {
         if (Plugin.Instance is { } plugin)

@@ -25,4 +25,20 @@ public interface IPrivateChannelStatus
     /// <param name="slot">Index de l'emplacement (affiché par les statistiques).</param>
     /// <returns>Vrai si l'emplacement était affecté.</returns>
     bool ReleaseSlot(int slot);
+
+    /// <summary>
+    /// Indicates whether a user holds a private channel slot (administration only; true even if the plugin is disabled
+    /// for them and the release is pending).
+    /// </summary>
+    /// <param name="userId">User.</param>
+    /// <returns>True if a slot is assigned.</returns>
+    bool HasSlot(System.Guid userId);
+
+    /// <summary>
+    /// Releases the slot of a user (plugin disabled for them, v0.3.0): it awaits its purge (channel, history playlist,
+    /// registries).
+    /// </summary>
+    /// <param name="userId">User.</param>
+    /// <returns>True if a slot was released.</returns>
+    bool ReleaseUser(System.Guid userId);
 }

@@ -165,6 +165,67 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     }
 
     [Fact]
+    public async Task DisabledUser_IsReleasedAndPurged_HistoryPlaylistIncluded_AndReEnablingGivesANewEmptyChannel()
+    {
+        var host = new FakeMaintenanceHost { Users = new[] { PrivateFixture.Owner } };
+        var configuration = new FakeConfigurationAccessor();
+        configuration.Current.UserChannelMigrationVersion = PluginConfiguration.CurrentUserChannelMigrationVersion;
+        var playlist = Guid.NewGuid();
+        _slots.Store.SetPlaylist(0, playlist);
+        var generation = _slots.Store.Generation(0);
+        using var maintenance = Maintenance(host, configuration, out var registries);
+        using (registries)
+        {
+            registries.For(0).Touch(Claims.FreeId, _time.Now);
+            await registries.FlushAllAsync(CancellationToken.None);
+            _channels.For(0).Touch(new string('c', 40), "Chan", _time.Now);
+            _channels.For(0).SetFavorite(new string('c', 40), true);
+            await _channels.For(0).FlushAsync(CancellationToken.None);
+
+            // Disabled (config saved; the release is done by the maintenance even if the admin request stopped early).
+            configuration.Current.DisabledUserIds = new[] { PrivateFixture.Owner };
+            _slots.Disabled.Add(PrivateFixture.Owner);
+            Assert.Null(_slots.Store.FindSlot(PrivateFixture.Owner)); // no usable slot at once
+            Assert.Equal(0, _slots.Store.FindAssignedSlot(PrivateFixture.Owner));
+            await maintenance.RunOnceAsync(CancellationToken.None);
+
+            Assert.Equal(_slots.ChannelDirectory.ChannelId(0), Assert.Single(host.Deleted).ChannelId);
+            Assert.Equal(new[] { playlist }, host.DeletedPlaylists); // the user still exists: the plugin deletes it
+            Assert.Empty(registries.For(0).Claims);
+            Assert.Equal(0, _channels.For(0).Count);
+            Assert.Equal(Jellyfin.Plugin.Odysee.Catalog.SlotState.Free, _slots.Store.Snapshot()[0].State);
+            Assert.Null(_slots.Store.Snapshot()[0].PlaylistId);
+            Assert.Null(_slots.Store.GetOrAssign(PrivateFixture.Owner)); // never a new slot while disabled
+            Assert.False(_slots.Store.HasSlot(PrivateFixture.Owner));
+
+            // Re-enabled: a NEW empty channel (new generation, so new Ids; registries already empty).
+            configuration.Current.DisabledUserIds = Array.Empty<Guid>();
+            _slots.Disabled.Clear();
+            Assert.Equal(0, _slots.Store.GetOrAssign(PrivateFixture.Owner));
+            Assert.NotEqual(generation, _slots.Store.Generation(0));
+            Assert.Empty(registries.For(0).Claims);
+            Assert.Equal(0, _channels.For(0).Count);
+            Assert.Null(_slots.Store.Snapshot()[0].PlaylistId);
+        }
+    }
+
+    [Fact]
+    public void ReleasingADisabledUser_KeepsThePlaylistMappedToThePurgingSlot_AndRaisesTheEvent()
+    {
+        var playlist = Guid.NewGuid();
+        _slots.Store.SetPlaylist(0, playlist);
+        var released = new List<int>();
+        _slots.Store.SlotReleased += (_, e) => released.Add(e.Slot);
+        _slots.Disabled.Add(PrivateFixture.Owner);
+
+        Assert.True(_slots.Store.ReleaseUser(PrivateFixture.Owner));
+        Assert.False(_slots.Store.ReleaseUser(PrivateFixture.Owner)); // once
+        Assert.Equal(new[] { 0 }, released);
+        Assert.Equal(0, _slots.Store.SlotOfPlaylist(playlist)); // foreign to everyone until purged
+        Assert.True(_slots.ChannelDirectory.IsForeign(0, PrivateFixture.Owner));
+    }
+
+    [Fact]
     public async Task Sweep_ReleasesSlotsWhoseOwnerVanished()
     {
         var host = new FakeMaintenanceHost { Users = new[] { Guid.NewGuid() } }; // liste non vide : hôte prêt
@@ -303,6 +364,14 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         {
             Deleted.Add((channelId, deleteChannel));
             return 1;
+        }
+
+        public List<Guid> DeletedPlaylists { get; } = new();
+
+        public bool DeletePlaylist(Guid playlistId)
+        {
+            DeletedPlaylists.Add(playlistId);
+            return true;
         }
     }
 

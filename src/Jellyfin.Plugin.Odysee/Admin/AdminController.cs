@@ -7,6 +7,7 @@ using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Diagnostics;
 using Jellyfin.Plugin.Odysee.Security;
 using MediaBrowser.Common.Api;
+using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -29,6 +30,27 @@ public sealed class SlotReleaseRequest
     /// <summary>Gets or sets le texte de confirmation attendu : <see cref="AdminController.SlotReleaseConfirmation"/>.</summary>
     public string? Confirm { get; set; }
 }
+
+/// <summary>
+/// Body of <c>POST Odysee/Admin/Users/Disabled</c> (v0.3.0): the complete set of users for whom the plugin is disabled.
+/// </summary>
+public sealed class DisabledUsersRequest
+{
+    /// <summary>Gets or sets the Ids of the users to disable (every other user is enabled).</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2227:Collection properties should be read only", Justification = "JSON request body.")]
+    public List<Guid>? UserIds { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the administrator confirms the purge of the private channels of
+    /// newly disabled users (required as soon as one of them holds a channel).</summary>
+    public bool ConfirmPurge { get; set; }
+}
+
+/// <summary>A Jellyfin user as seen by the Odysee administration (no data beyond what the Jellyfin dashboard shows).</summary>
+/// <param name="Id">User Id.</param>
+/// <param name="Name">User name.</param>
+/// <param name="Disabled">The plugin is disabled for this user.</param>
+/// <param name="HasChannel">The user holds a private Odysee channel slot.</param>
+public sealed record OdyseeUserView(Guid Id, string Name, bool Disabled, bool HasChannel);
 
 /// <summary>Occupation d'un cache.</summary>
 /// <param name="Entries">Entrées.</param>
@@ -123,6 +145,8 @@ public sealed partial class AdminController : ControllerBase
     private readonly IIdentityKeyAdministration _identity;
     private readonly IOdyseeSettings _settings;
     private readonly IPrivateChannelStatus? _slots;
+    private readonly IUserManager? _users;
+    private readonly IPluginConfigurationAccessor? _configuration;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AdminController"/> class.
@@ -135,6 +159,8 @@ public sealed partial class AdminController : ControllerBase
     /// <param name="identity">Clé d'identité.</param>
     /// <param name="settings">Réglages.</param>
     /// <param name="slots">Emplacements des canaux privés.</param>
+    /// <param name="users">Jellyfin users (user administration, v0.3.0).</param>
+    /// <param name="configuration">Configuration (disabled users, v0.3.0).</param>
     public AdminController(
         DiskCache disk,
         BoundedMemoryCache memory,
@@ -143,8 +169,12 @@ public sealed partial class AdminController : ControllerBase
         RateLimiter limiter,
         IIdentityKeyAdministration identity,
         IOdyseeSettings settings,
-        IPrivateChannelStatus? slots = null)
+        IPrivateChannelStatus? slots = null,
+        IUserManager? users = null,
+        IPluginConfigurationAccessor? configuration = null)
     {
+        _users = users;
+        _configuration = configuration;
         _slots = slots;
         _disk = disk;
         _memory = memory;
@@ -297,6 +327,90 @@ public sealed partial class AdminController : ControllerBase
         }
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Jellyfin users with their Odysee state (v0.3.0).
+    /// </summary>
+    /// <returns>The users, sorted by name.</returns>
+    [HttpGet("Users")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public ActionResult<IReadOnlyList<OdyseeUserView>> Users()
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (_users is null || _configuration is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "User administration unavailable.");
+        }
+
+        return UserViews(_configuration.Current.DisabledUserIds ?? Array.Empty<Guid>());
+    }
+
+    /// <summary>
+    /// Replaces the set of users for whom the plugin is disabled (v0.3.0). Strict validation: existing users only, at most
+    /// <see cref="ConfigurationValidator.MaxDisabledUsers"/>; disabling a user who holds a private channel purges it
+    /// (channel, history playlist, registries) and needs <see cref="DisabledUsersRequest.ConfirmPurge"/>. Re-enabled
+    /// users get a new, empty channel at their next request.
+    /// </summary>
+    /// <param name="request">Complete set of disabled users and purge confirmation.</param>
+    /// <returns>The users after the change.</returns>
+    [HttpPost("Users/Disabled")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status503ServiceUnavailable)]
+    public ActionResult<IReadOnlyList<OdyseeUserView>> SetDisabledUsers([FromBody] DisabledUsersRequest? request)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (_users is null || _configuration is null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "User administration unavailable.");
+        }
+
+        if (request?.UserIds is not { } ids)
+        {
+            return BadRequest("UserIds required.");
+        }
+
+        var wanted = ids.Distinct().ToList();
+        if (wanted.Count > ConfigurationValidator.MaxDisabledUsers)
+        {
+            return BadRequest("Too many users.");
+        }
+
+        var existing = _users.GetUsers().Select(u => u.Id).ToHashSet();
+        if (wanted.Any(id => id == Guid.Empty || !existing.Contains(id)))
+        {
+            return BadRequest("Unknown user.");
+        }
+
+        var current = (_configuration.Current.DisabledUserIds ?? Array.Empty<Guid>()).ToHashSet();
+        var added = wanted.Where(id => !current.Contains(id)).ToList();
+        if (!request.ConfirmPurge && added.Any(id => _slots?.HasSlot(id) == true))
+        {
+            return BadRequest("Purge confirmation required: at least one user to disable has a private Odysee channel.");
+        }
+
+        // Saved first: from now on the disabled users have no usable slot (UserSlotStore.FindSlot). Then their slots are
+        // released for purge (the maintenance also releases them if this step is interrupted). The release is logged with
+        // the slot index only, never a user Id nor name.
+        _configuration.SetDisabledUserIds(wanted);
+        foreach (var id in added)
+        {
+            _slots?.ReleaseUser(id);
+        }
+
+        return UserViews(wanted);
+    }
+
+    private List<OdyseeUserView> UserViews(IReadOnlyCollection<Guid> disabled)
+    {
+        var set = disabled.ToHashSet();
+        return _users!.GetUsers()
+            .Select(u => new OdyseeUserView(u.Id, u.Username ?? string.Empty, set.Contains(u.Id), _slots?.HasSlot(u.Id) == true))
+            .OrderBy(u => u.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(u => u.Id)
+            .ToList();
     }
 
     [GeneratedRegex(@"^[0-9a-f]{8}\z", RegexOptions.CultureInvariant)]

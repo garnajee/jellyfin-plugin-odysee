@@ -1,3 +1,4 @@
+using System;
 using MediaBrowser.Model.Plugins;
 
 namespace Jellyfin.Plugin.Odysee.Configuration;
@@ -132,4 +133,13 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Written by the plugin; never modifiable by a request.
     /// </summary>
     public string ItemTextLanguage { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Jellyfin users for whom the plugin is disabled (v0.3.0, at most
+    /// <see cref="ConfigurationValidator.MaxDisabledUsers"/>): no private channel, no Odysee search, no playback, no image.
+    /// Changed only through <c>POST Odysee/Admin/Users/Disabled</c> (purge confirmation); never by the generic
+    /// configuration request. Not secrets, but never logged.
+    /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "XML-serialized plugin configuration.")]
+    public Guid[] DisabledUserIds { get; set; } = Array.Empty<Guid>();
 }

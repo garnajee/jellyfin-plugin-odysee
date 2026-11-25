@@ -53,6 +53,14 @@ public interface IPrivateChannelMaintenanceHost
     /// <param name="cancellationToken">Annulation.</param>
     /// <returns>Le nombre d'éléments supprimés.</returns>
     int DeleteChannelContent(Guid channelId, bool deleteChannel, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes the history playlist of a released slot (v0.3.0: the owner may still exist, e.g. a disabled user, so the
+    /// host does not delete it), like <c>PlaylistManager.RemovePlaylistsAsync</c> (L575-600, v12.4).
+    /// </summary>
+    /// <param name="playlistId">Playlist recorded for the slot.</param>
+    /// <returns>True if a playlist was deleted.</returns>
+    bool DeletePlaylist(Guid playlistId);
 }
 
 /// <summary>Implémentation sur <see cref="ILibraryManager"/>, <see cref="IUserManager"/> et le gestionnaire de canaux.</summary>
@@ -106,6 +114,18 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
     public bool HasChannelContent(Guid channelId)
         => channelId != Guid.Empty
            && _libraryManager.GetItemList(new InternalItemsQuery { ChannelIds = new[] { channelId }, Limit = 2 }).Any(i => i.Id != channelId);
+
+    /// <inheritdoc />
+    public bool DeletePlaylist(Guid playlistId)
+    {
+        if (playlistId == Guid.Empty || _libraryManager.GetItemById(playlistId) is not MediaBrowser.Controller.Playlists.Playlist playlist)
+        {
+            return false;
+        }
+
+        _libraryManager.DeleteItem(playlist, new DeleteOptions { DeleteFileLocation = false, DeleteFromExternalProvider = false }, playlist.GetParent(), false);
+        return true;
+    }
 
     /// <inheritdoc />
     public int DeleteChannelContent(Guid channelId, bool deleteChannel, CancellationToken cancellationToken)
@@ -200,6 +220,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         _directory.Slots.SlotAssigned += OnSlotAssigned;
+        _directory.Slots.SlotReleased += OnSlotReleased;
         ConnectLeftoverProbe();
         return base.StartAsync(cancellationToken);
     }
@@ -208,6 +229,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _directory.Slots.SlotAssigned -= OnSlotAssigned;
+        _directory.Slots.SlotReleased -= OnSlotReleased;
         _directory.Slots.LeftoverProbe = null;
         await _stopping.CancelAsync().ConfigureAwait(false);
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
@@ -277,6 +299,11 @@ public sealed class PrivateChannelMaintenance : BackgroundService
 
                 return Task.CompletedTask;
             }).ConfigureAwait(false);
+            await Step("disabled", () =>
+            {
+                ReleaseDisabled();
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
             await Step("purge", () => PurgeReleasedAsync(cancellationToken)).ConfigureAwait(false);
             await Step("rename", () => RenameAsync(cancellationToken)).ConfigureAwait(false);
         }
@@ -331,6 +358,31 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         }
     }
 
+    /// <summary>
+    /// Releases the slots of the users for whom the plugin is disabled (v0.3.0). An explicit administrator choice: outside
+    /// the mass-departure guard of the sweep. Also catches a disable request saved before its release completed.
+    /// </summary>
+    /// <returns>The number of released slots.</returns>
+    internal int ReleaseDisabled()
+    {
+        var released = 0;
+        foreach (var userId in _configuration.Current.DisabledUserIds ?? Array.Empty<Guid>())
+        {
+            if (_directory.Slots.Release(userId) is not null)
+            {
+                released++;
+            }
+        }
+
+        if (released > 0)
+        {
+            // Only a count: never a user Id.
+            _logger.LogInformation("Odysee disabled for {Count} users: their private channels are released and purged", released);
+        }
+
+        return released;
+    }
+
     private async Task PurgeReleasedAsync(CancellationToken cancellationToken)
     {
         foreach (var info in _directory.Slots.Snapshot().Where(s => s.State == SlotState.Purging))
@@ -339,6 +391,11 @@ public sealed class PrivateChannelMaintenance : BackgroundService
             // l'emplacement affectable (sa génération, déjà incrémentée à la prochaine affectation, change aussi tous
             // les Id). Les playlists de l'utilisateur supprimé sont supprimées par l'hôte (UserController.cs L164).
             var deleted = _host.DeleteChannelContent(_directory.ChannelId(info.Slot), deleteChannel: false, cancellationToken);
+            if (info.PlaylistId is { } playlist && _host.DeletePlaylist(playlist))
+            {
+                _logger.LogInformation("Slot {Slot}: Odysee history playlist deleted", info.Slot);
+            }
+
             var retentionDeleted = await _registries.DeleteAsync(info.Slot, cancellationToken).ConfigureAwait(false);
             var channelsDeleted = _channels is null || await _channels.DeleteAsync(info.Slot, cancellationToken).ConfigureAwait(false);
             _searches.ForgetSlot(info.Slot);
@@ -385,9 +442,13 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         }
     }
 
-    private void OnSlotAssigned(object? sender, SlotAssignedEventArgs e)
+    private void OnSlotReleased(object? sender, SlotReleasedEventArgs e) => ScheduleRun();
+
+    private void OnSlotAssigned(object? sender, SlotAssignedEventArgs e) => ScheduleRun();
+
+    private void ScheduleRun()
     {
-        // Renommage rapide de l'entité du canal du nouvel utilisateur (hors de la requête en cours).
+        // Quick pass outside the current request: rename the channel entity of a new user, or purge a released slot.
         _ = Task.Run(async () =>
         {
             try

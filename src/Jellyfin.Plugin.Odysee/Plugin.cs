@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Jellyfin.Plugin.Odysee.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
@@ -78,6 +79,10 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             incoming.ItemRatingVersion = current.ItemRatingVersion;
             incoming.ItemTextLanguage = current.ItemTextLanguage;
 
+            // Disabled users change only through POST Odysee/Admin/Users/Disabled (purge confirmation): a generic save, or
+            // a page holding a stale copy, never re-enables nor disables anyone.
+            incoming.DisabledUserIds = current.DisabledUserIds;
+
             ConfigurationValidator.Normalize(incoming);
         }
 
@@ -124,6 +129,19 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     {
         Configuration.ItemRatingVersion = version;
         SaveConfiguration();
+    }
+
+    /// <summary>
+    /// Replaces the users for whom the plugin is disabled (dedicated admin endpoint only), then notifies the change.
+    /// </summary>
+    /// <param name="userIds">Validated Ids.</param>
+    public void SetDisabledUserIds(IReadOnlyCollection<Guid> userIds)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+        Configuration.DisabledUserIds = userIds.ToArray();
+        ConfigurationValidator.Normalize(Configuration);
+        SaveConfiguration();
+        ConfigurationEvents.NotifyApplied();
     }
 
     /// <summary>

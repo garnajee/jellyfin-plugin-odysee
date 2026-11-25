@@ -246,8 +246,11 @@ internal sealed class TestSlots : IDisposable
 
     public Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory ChannelDirectory { get; }
 
+    /// <summary>Gets the users for whom the plugin is disabled (v0.3.0).</summary>
+    public HashSet<Guid> Disabled { get; } = new();
+
     /// <summary>Ouvre un nouveau magasin sur le même dossier (redémarrage).</summary>
-    public Jellyfin.Plugin.Odysee.Catalog.UserSlotStore Open() => new(Keys, Directory, () => Capacity, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Odysee.Catalog.UserSlotStore>.Instance);
+    public Jellyfin.Plugin.Odysee.Catalog.UserSlotStore Open() => new(Keys, Directory, () => Capacity, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Odysee.Catalog.UserSlotStore>.Instance, Disabled.Contains);
 
     /// <summary>Directory over a given library manager.</summary>
     public Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory DirectoryOver(MediaBrowser.Controller.Library.ILibraryManager library) => new(Store, library);
@@ -293,6 +296,12 @@ internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
     {
         Writes++;
         Current.ItemTextLanguage = language;
+    }
+
+    public void SetDisabledUserIds(IReadOnlyCollection<Guid> userIds)
+    {
+        Writes++;
+        Current.DisabledUserIds = System.Linq.Enumerable.ToArray(userIds);
     }
 
     public void AcceptIdentityReset(string value)
