@@ -400,9 +400,10 @@
                 empty(box);
                 if (users.length === 0) { add(box, 'p', T.usersNone); return; }
                 users.forEach(function (u, i) {
-                    var row = add(box, 'div');
+                    // Built detached in the order of the static markup (input, then its span), attached last.
+                    var row = document.createElement('div');
                     row.className = 'checkboxContainer';
-                    var label = add(row, 'label');
+                    var label = document.createElement('label');
                     label.className = 'emby-checkbox-label';
                     var input = document.createElement('input', { is: 'emby-checkbox' });
                     input.type = 'checkbox';
@@ -410,6 +411,8 @@
                     input.checked = get(u, 'Disabled') !== true;
                     label.appendChild(input);
                     add(label, 'span', (get(u, 'Name') || '') + ' - ' + T.usersEnabled + (get(u, 'HasChannel') ? ' (' + T.usersHasChannel + ')' : ''));
+                    row.appendChild(label);
+                    box.appendChild(row);
                 });
             }
             function loadUsers() { return api('GET', 'Odysee/Admin/Users').then(renderUsers); }
