@@ -9,20 +9,20 @@ using Jellyfin.Plugin.Odysee.Security;
 
 namespace Jellyfin.Plugin.Odysee.Images;
 
-/// <summary>Résout un nom d'hôte en adresses (injectable pour les tests).</summary>
-/// <param name="host">Nom d'hôte.</param>
-/// <param name="cancellationToken">Annulation.</param>
-/// <returns>Les adresses résolues.</returns>
+/// <summary>Resolves a host name to addresses (injectable for tests).</summary>
+/// <param name="host">Host name.</param>
+/// <param name="cancellationToken">Cancellation.</param>
+/// <returns>The resolved addresses.</returns>
 internal delegate Task<IPAddress[]> HostResolver(string host, CancellationToken cancellationToken);
 
-/// <summary>Ouvre une connexion TCP vers une adresse déjà validée (injectable pour les tests).</summary>
-/// <param name="address">Adresse validée.</param>
+/// <summary>Opens a TCP connection to an already validated address (injectable for tests).</summary>
+/// <param name="address">Validated address.</param>
 /// <param name="port">Port.</param>
-/// <param name="cancellationToken">Annulation.</param>
-/// <returns>Le flux connecté.</returns>
+/// <param name="cancellationToken">Cancellation.</param>
+/// <returns>The connected stream.</returns>
 internal delegate Task<Stream> TcpConnector(IPAddress address, int port, CancellationToken cancellationToken);
 
-/// <summary>Refus de la politique d'adresses ou de port (jamais d'URL ni d'adresse complète dans le message).</summary>
+/// <summary>Refusal by the address or port policy (never a URL or full address in the message).</summary>
 public sealed class SsrfRefusedException : Exception
 {
     /// <summary>
@@ -35,7 +35,7 @@ public sealed class SsrfRefusedException : Exception
     /// <summary>
     /// Initializes a new instance of the <see cref="SsrfRefusedException"/> class.
     /// </summary>
-    /// <param name="message">Raison du refus.</param>
+    /// <param name="message">Reason for the refusal.</param>
     public SsrfRefusedException(string message)
         : base(message)
     {
@@ -44,7 +44,7 @@ public sealed class SsrfRefusedException : Exception
     /// <summary>
     /// Initializes a new instance of the <see cref="SsrfRefusedException"/> class.
     /// </summary>
-    /// <param name="message">Raison du refus.</param>
+    /// <param name="message">Reason for the refusal.</param>
     /// <param name="innerException">Cause.</param>
     public SsrfRefusedException(string message, Exception innerException)
         : base(message, innerException)
@@ -53,9 +53,9 @@ public sealed class SsrfRefusedException : Exception
 }
 
 /// <summary>
-/// Logique du <c>SocketsHttpHandler.ConnectCallback</c> (ADR-005 §2) : UNE résolution DNS, validation de CHAQUE
-/// adresse par <see cref="IpAddressPolicy"/>, puis connexion à une adresse validée, sans seconde résolution (donc
-/// aucune reliaison DNS possible entre le contrôle et la connexion).
+/// Logic of the <c>SocketsHttpHandler.ConnectCallback</c> (ADR-005 §2): ONE DNS resolution, validation of EACH
+/// address by <see cref="IpAddressPolicy"/>, then connection to a validated address, without a second resolution (hence
+/// no possible DNS rebinding between the check and the connection).
 /// </summary>
 internal static class SafeConnector
 {
@@ -85,7 +85,7 @@ internal static class SafeConnector
             throw new SsrfRefusedException("port not allowed");
         }
 
-        // Une IP littérale n'est jamais acceptée comme hôte (ADR-005 §2).
+        // A literal IP is never accepted as a host (ADR-005 §2).
         if (IPAddress.TryParse(host, out _))
         {
             throw new SsrfRefusedException("ip literal host");
@@ -97,7 +97,7 @@ internal static class SafeConnector
             throw new SsrfRefusedException("host did not resolve");
         }
 
-        // Tout l'ensemble est refusé si UNE adresse l'est : un hôte qui mêle public et privé est suspect.
+        // The whole set is refused if ONE address is: a host mixing public and private is suspect.
         foreach (var address in addresses)
         {
             if (!IpAddressPolicy.IsAllowed(address))

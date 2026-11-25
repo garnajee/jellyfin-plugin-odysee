@@ -5,25 +5,25 @@ using System.Text;
 namespace Jellyfin.Plugin.Odysee.Domain;
 
 /// <summary>
-/// Normalisation des tags Odysee avant toute comparaison (ADR-003 §9, audit F1).
+/// Normalization of the Odysee tags before any comparison (ADR-003 §9, audit F1).
 /// </summary>
 /// <remarks>
-/// Étapes : NFKC, suppression des caractères ignorables par défaut (<see cref="IsDefaultIgnorable"/>) et des
-/// caractères de format (catégorie <c>Cf</c>, dont U+200B et les caractères « tag »
-/// U+E0020-E007F, qui sont hors du plan de base et doivent donc être examinés par point de code, pas par
-/// <see cref="char"/>) et des caractères de contrôle (<c>Cc</c>), espaces Unicode ramenés à une seule espace,
-/// suppression des espaces de début et de fin, minuscules invariantes, puis NFKC à nouveau (la suppression peut
-/// rapprocher des caractères combinables). Limite connue : les homoglyphes (« а » cyrillique) ne sont pas ramenés à
-/// l'alphabet latin.
+/// Steps: NFKC, removal of default-ignorable characters (<see cref="IsDefaultIgnorable"/>) and of
+/// format characters (category <c>Cf</c>, including U+200B and the "tag" characters
+/// U+E0020-E007F, which are outside the basic plane and must therefore be examined per code point, not per
+/// <see cref="char"/>) and of control characters (<c>Cc</c>), Unicode spaces reduced to a single space,
+/// trimming of leading and trailing spaces, invariant lowercase, then NFKC again (the removal can
+/// bring combinable characters together). Known limit: homoglyphs (Cyrillic "a") are not mapped back to
+/// the Latin alphabet.
 /// </remarks>
 public static class TagNormalizer
 {
     /// <summary>
-    /// Normalise un tag.
+    /// Normalizes a tag.
     /// </summary>
-    /// <param name="raw">Tag brut (null accepté : tag vide).</param>
-    /// <param name="normalized">Tag normalisé (vide si le tag ne contient rien d'utile).</param>
-    /// <returns>Faux si le tag est illisible (par exemple une demi-paire de substitution isolée) : la garde refuse.</returns>
+    /// <param name="raw">Raw tag (null accepted: empty tag).</param>
+    /// <param name="normalized">Normalized tag (empty if the tag contains nothing useful).</param>
+    /// <returns>False if the tag is unreadable (for example a lone half of a surrogate pair): the guard refuses.</returns>
     public static bool TryNormalize(string? raw, out string normalized)
     {
         normalized = string.Empty;
@@ -44,11 +44,11 @@ public static class TagNormalizer
             var category = Rune.GetUnicodeCategory(rune);
             if (category is UnicodeCategory.Surrogate || rune == Rune.ReplacementChar)
             {
-                // EnumerateRunes remplace une demi-paire isolée par U+FFFD : tag illisible.
+                // EnumerateRunes replaces a lone half of a pair with U+FFFD: unreadable tag.
                 return false;
             }
 
-            // Les espaces de contrôle (tabulation, saut de ligne) sont des séparateurs, pas des caractères à effacer.
+            // Control spaces (tab, line feed) are separators, not characters to erase.
             if (Rune.IsWhiteSpace(rune) || category is UnicodeCategory.SpaceSeparator
                 or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
             {
@@ -80,20 +80,20 @@ public static class TagNormalizer
     }
 
     /// <summary>
-    /// Normalise un tag, ou renvoie null s'il est illisible.
+    /// Normalizes a tag, or returns null if it is unreadable.
     /// </summary>
-    /// <param name="raw">Tag brut.</param>
-    /// <returns>Tag normalisé, ou null.</returns>
+    /// <param name="raw">Raw tag.</param>
+    /// <returns>Normalized tag, or null.</returns>
     public static string? Normalize(string? raw) => TryNormalize(raw, out var normalized) ? normalized : null;
 
     /// <summary>
-    /// Vrai pour un point de code « ignorable par défaut » (invisible), y compris hors de la catégorie <c>Cf</c> :
-    /// joncteur de graphèmes, sélecteurs de variante (<c>Mn</c>), remplissages hangul (<c>Lo</c>)…
-    /// Plages recopiées de <c>Default_Ignorable_Code_Point</c>, Unicode 16.0.0 <c>DerivedCoreProperties.txt</c>
-    /// (https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt, lu le 2026-11-22).
+    /// True for a "default-ignorable" code point (invisible), including outside the <c>Cf</c> category:
+    /// grapheme joiner, variation selectors (<c>Mn</c>), Hangul fillers (<c>Lo</c>)...
+    /// Ranges copied from <c>Default_Ignorable_Code_Point</c>, Unicode 16.0.0 <c>DerivedCoreProperties.txt</c>
+    /// (https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt, read on 2026-11-22).
     /// </summary>
-    /// <param name="rune">Point de code.</param>
-    /// <returns>Vrai si ignorable par défaut.</returns>
+    /// <param name="rune">Code point.</param>
+    /// <returns>True if default-ignorable.</returns>
     public static bool IsDefaultIgnorable(Rune rune)
     {
         var v = rune.Value;
@@ -122,7 +122,7 @@ public static class TagNormalizer
         }
         catch (ArgumentException)
         {
-            // string.Normalize lève sur une chaîne mal formée (demi-paire de substitution isolée).
+            // string.Normalize throws on a malformed string (lone half of a surrogate pair).
             result = string.Empty;
             return false;
         }

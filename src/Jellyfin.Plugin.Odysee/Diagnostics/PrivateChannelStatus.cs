@@ -2,28 +2,28 @@ using System.Collections.Generic;
 
 namespace Jellyfin.Plugin.Odysee.Diagnostics;
 
-/// <summary>État des emplacements de canaux privés, sans aucune donnée d'utilisateur (page d'administration).</summary>
-/// <param name="Capacity">Capacité configurée (nouvelles affectations).</param>
-/// <param name="Registered">Canaux enregistrés (borne haute).</param>
-/// <param name="Assigned">Emplacements affectés.</param>
-/// <param name="Purging">Emplacements libérés en attente de purge.</param>
-/// <param name="Available">Clé des emplacements chargée.</param>
-/// <param name="AssignedSlots">Index des emplacements affectés (aucun Id ni nom d'utilisateur).</param>
+/// <summary>State of the private channel slots, without any user data (administration page).</summary>
+/// <param name="Capacity">Configured capacity (new assignments).</param>
+/// <param name="Registered">Registered channels (upper bound).</param>
+/// <param name="Assigned">Assigned slots.</param>
+/// <param name="Purging">Released slots awaiting purge.</param>
+/// <param name="Available">Slot key loaded.</param>
+/// <param name="AssignedSlots">Indexes of the assigned slots (no user Id or name).</param>
 public sealed record PrivateChannelStatus(int Capacity, int Registered, int Assigned, int Purging, bool Available, IReadOnlyList<int>? AssignedSlots = null);
 
-/// <summary>Source de l'état des emplacements de canaux privés.</summary>
+/// <summary>Source of the private channel slots state.</summary>
 public interface IPrivateChannelStatus
 {
-    /// <summary>État courant.</summary>
-    /// <returns>L'état.</returns>
+    /// <summary>Current state.</summary>
+    /// <returns>The state.</returns>
     PrivateChannelStatus GetStatus();
 
     /// <summary>
-    /// Libère un emplacement affecté (action d'administration) : il passe en purge, son occupant recevra un canal
-    /// neuf à sa prochaine requête si un emplacement est libre.
+    /// Releases an assigned slot (administration action): it goes into purge, and its occupant will get a fresh
+    /// channel on their next request if a slot is free.
     /// </summary>
-    /// <param name="slot">Index de l'emplacement (affiché par les statistiques).</param>
-    /// <returns>Vrai si l'emplacement était affecté.</returns>
+    /// <param name="slot">Slot index (shown by the statistics).</param>
+    /// <returns>True if the slot was assigned.</returns>
     bool ReleaseSlot(int slot);
 
     /// <summary>

@@ -1,7 +1,7 @@
-// Garde financière stricte (ADR-001 §2, ADR-003 §9, audit F1 et F3).
-// Règle (docs/odysee/api-inventory.md §1 n° 5 et 8, §3, §7) : ne JAMAIS construire d'URL RSS ni appeler « get » sur un
-// claim payant, réservé aux membres, en location, non répertorié ou programmé. Le paiement fiat (c:purchase:*) laisse
-// « fee » absent : les tags comptent autant que « fee ». En cas de doute, la garde REFUSE.
+// Strict financial guard (ADR-001 §2, ADR-003 §9, audit F1 and F3).
+// Rule (docs/odysee/api-inventory.md §1 no. 5 and 8, §3, §7): NEVER build an RSS URL nor call "get" on a paid,
+// members-only, rental, unlisted or scheduled claim. Fiat payment (c:purchase:*) leaves "fee" absent: the tags count
+// as much as "fee". When in doubt, the guard REFUSES.
 using System;
 using System.Collections.Generic;
 using System.Text.Json;
@@ -10,42 +10,42 @@ using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
 namespace Jellyfin.Plugin.Odysee.Domain;
 
-/// <summary>Raison de la décision de la garde.</summary>
+/// <summary>Reason for the guard decision.</summary>
 public enum ClaimAccessReason
 {
-    /// <summary>Claim absent ou mal formé (identifiant, nom, tag ou date illisible). Valeur par défaut : refus.</summary>
+    /// <summary>Claim missing or malformed (unreadable identifier, name, tag or date). Default value: refusal.</summary>
     Invalid = 0,
 
-    /// <summary>Lisible : gratuit, public, vidéo MP4.</summary>
+    /// <summary>Readable: free, public, MP4 video.</summary>
     Allowed,
 
-    /// <summary>Pas un flux vidéo MP4 exploitable (chaîne, repost, collection, audio, autre conteneur, sd_hash invalide).</summary>
+    /// <summary>Not a usable MP4 video stream (channel, repost, collection, audio, other container, invalid sd_hash).</summary>
     NotPlayableMedia,
 
-    /// <summary>Tag mature (ADR-002 §5) : exclu partout.</summary>
+    /// <summary>Mature tag (ADR-002 §5): excluded everywhere.</summary>
     Mature,
 
-    /// <summary>Non répertorié ou privé : exclu (exige une signature).</summary>
+    /// <summary>Unlisted or private: excluded (requires a signature).</summary>
     Unlisted,
 
-    /// <summary>Publication programmée dans le futur : exclue.</summary>
+    /// <summary>Publication scheduled in the future: excluded.</summary>
     Scheduled,
 
-    /// <summary>Prix LBC non nul, négatif ou illisible.</summary>
+    /// <summary>LBC price non-zero, negative or unreadable.</summary>
     Paid,
 
-    /// <summary>Réservé aux membres.</summary>
+    /// <summary>Members only.</summary>
     MembersOnly,
 
-    /// <summary>Achat fiat.</summary>
+    /// <summary>Fiat purchase.</summary>
     Purchase,
 
-    /// <summary>Location fiat.</summary>
+    /// <summary>Fiat rental.</summary>
     Rental,
 }
 
 /// <summary>
-/// Décision de la garde. Seule une décision « lisible » porte un <see cref="VerifiedFreeClaim"/>.
+/// Guard decision. Only a "readable" decision carries a <see cref="VerifiedFreeClaim"/>.
 /// </summary>
 public sealed class ClaimAccessDecision
 {
@@ -55,43 +55,43 @@ public sealed class ClaimAccessDecision
         Verified = verified;
     }
 
-    /// <summary>Gets la raison.</summary>
+    /// <summary>Gets the reason.</summary>
     public ClaimAccessReason Reason { get; }
 
-    /// <summary>Gets le claim vérifié (non null si et seulement si le claim est lisible).</summary>
+    /// <summary>Gets the verified claim (non-null if and only if the claim is readable).</summary>
     public VerifiedFreeClaim? Verified { get; }
 
-    /// <summary>Gets a value indicating whether le claim est lisible.</summary>
+    /// <summary>Gets a value indicating whether the claim is readable.</summary>
     public bool IsAllowed => Verified is not null;
 
-    /// <summary>Gets la disponibilité : lisible, affichable comme indisponible, ou exclu.</summary>
+    /// <summary>Gets the availability: readable, displayable as unavailable, or excluded.</summary>
     public ClaimAvailability Availability => IsAllowed ? ClaimAvailability.Playable : ContentPolicy.GetAvailability(Reason);
 
-    /// <summary>Gets a value indicating whether le refus est d'ordre financier ou d'accès (réponse 403 plutôt que « non lisible »).</summary>
+    /// <summary>Gets a value indicating whether the refusal is financial or access-related (403 response rather than "not readable").</summary>
     public bool IsAccessRestriction => Reason is ClaimAccessReason.Paid or ClaimAccessReason.MembersOnly
         or ClaimAccessReason.Purchase or ClaimAccessReason.Rental or ClaimAccessReason.Unlisted
         or ClaimAccessReason.Scheduled or ClaimAccessReason.Mature;
 }
 
 /// <summary>
-/// Garde d'accès : un claim est lisible seulement s'il est gratuit, public, non mature et en vidéo MP4.
-/// C'est la seule fabrique de <see cref="VerifiedFreeClaim"/>.
+/// Access guard: a claim is readable only if it is free, public, non-mature and MP4 video.
+/// It is the only factory of <see cref="VerifiedFreeClaim"/>.
 /// </summary>
 public static partial class ClaimAccessGuard
 {
-    /// <summary>Type MIME accepté (seul le MP4 progressif est lisible sans transcodage en 12.x).</summary>
+    /// <summary>Accepted MIME type (only progressive MP4 is readable without transcoding in 12.x).</summary>
     public const string AcceptedMediaType = "video/mp4";
 
-    /// <summary>Longueur maximale acceptée d'un nom de claim (borne défensive, non issue d'Odysee).</summary>
+    /// <summary>Maximum accepted length of a claim name (defensive bound, not coming from Odysee).</summary>
     public const int MaxClaimNameLength = 255;
 
     /// <summary>
-    /// Évalue un claim. Ordre : mal formé, puis exclu (mature, non répertorié, programmé), puis indisponible (prix,
-    /// membres, achat, location), puis type de média. Un claim payant ET mature est donc exclu, jamais affiché.
+    /// Evaluates a claim. Order: malformed, then excluded (mature, unlisted, scheduled), then unavailable (price,
+    /// members, purchase, rental), then media type. A paid AND mature claim is therefore excluded, never displayed.
     /// </summary>
-    /// <param name="claim">Claim à évaluer.</param>
-    /// <param name="nowUtc">Instant courant (horloge injectée).</param>
-    /// <returns>La décision.</returns>
+    /// <param name="claim">Claim to evaluate.</param>
+    /// <param name="nowUtc">Current instant (injected clock).</param>
+    /// <returns>The decision.</returns>
     public static ClaimAccessDecision Evaluate(OdyseeClaim? claim, DateTimeOffset nowUtc)
     {
         var reason = Classify(claim, nowUtc);
@@ -100,28 +100,28 @@ public static partial class ClaimAccessGuard
             return new ClaimAccessDecision(reason, null);
         }
 
-        // Classify a vérifié la présence et la forme de chacune de ces valeurs.
+        // Classify has verified the presence and shape of each of these values.
         var verified = new VerifiedFreeClaim(claim!.ClaimId!, claim.Name!, claim.Value!.Source!.SdHash!, nowUtc);
         return new ClaimAccessDecision(ClaimAccessReason.Allowed, verified);
     }
 
-    /// <summary>Vérifie un identifiant de claim (40 caractères hexadécimaux minuscules).</summary>
-    /// <param name="claimId">Valeur.</param>
-    /// <returns>Vrai si valide.</returns>
+    /// <summary>Checks a claim identifier (40 lowercase hexadecimal characters).</summary>
+    /// <param name="claimId">Value.</param>
+    /// <returns>True if valid.</returns>
     public static bool IsClaimId(string? claimId) => claimId is not null && ClaimIdRegex().IsMatch(claimId);
 
-    /// <summary>Vérifie un sd_hash (exactement 96 caractères hexadécimaux).</summary>
-    /// <param name="sdHash">Valeur.</param>
-    /// <returns>Vrai si valide.</returns>
+    /// <summary>Checks an sd_hash (exactly 96 hexadecimal characters).</summary>
+    /// <param name="sdHash">Value.</param>
+    /// <returns>True if valid.</returns>
     public static bool IsSdHash(string? sdHash) => sdHash is not null && SdHashRegex().IsMatch(sdHash);
 
     /// <summary>
-    /// Vérifie un nom de claim destiné à devenir un segment de chemin (audit F3) : refus de <c>.</c>, <c>..</c>, du
-    /// vide, de <c>/</c>, <c>\</c>, <c>%</c>, <c>?</c>, <c>#</c> et des caractères de contrôle, de format ou
-    /// ignorables par défaut (invisibles).
+    /// Checks a claim name meant to become a path segment (audit F3): refuses <c>.</c>, <c>..</c>, the empty
+    /// string, <c>/</c>, <c>\</c>, <c>%</c>, <c>?</c>, <c>#</c> and control, format or default-ignorable
+    /// characters (invisible).
     /// </summary>
-    /// <param name="name">Nom.</param>
-    /// <returns>Vrai si valide.</returns>
+    /// <param name="name">Name.</param>
+    /// <returns>True if valid.</returns>
     public static bool IsValidClaimName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name) || name.Length > MaxClaimNameLength || name is "." or "..")
@@ -146,12 +146,12 @@ public static partial class ClaimAccessGuard
     }
 
     /// <summary>
-    /// Garde d'une CHAÎNE (claim <c>value_type = "channel"</c>, v0.2.0 étape B) : identifiant valide, nom <c>@…</c>
-    /// valide, tags lisibles, ni mature, ni non répertoriée, ni privée. Une chaîne n'est jamais lue : seul son contenu
-    /// (vidéos) l'est, et chaque vidéo repasse par <see cref="Evaluate"/>. En cas de doute, refus.
+    /// Guard for a CHANNEL (claim <c>value_type = "channel"</c>, v0.2.0 step B): valid identifier, valid <c>@...</c>
+    /// name, readable tags, neither mature, nor unlisted, nor private. A channel is never read: only its content
+    /// (videos) is, and each video goes back through <see cref="Evaluate"/>. When in doubt, refusal.
     /// </summary>
-    /// <param name="claim">Claim brut.</param>
-    /// <returns>Vrai si la chaîne peut être présentée comme dossier.</returns>
+    /// <param name="claim">Raw claim.</param>
+    /// <returns>True if the channel can be presented as a folder.</returns>
     public static bool IsListableChannel(OdyseeClaim? claim)
     {
         if (claim is null || claim.Value is null || !IsClaimId(claim.ClaimId) || !IsValidClaimName(claim.Name)
@@ -172,11 +172,11 @@ public static partial class ClaimAccessGuard
     }
 
     /// <summary>
-    /// Vrai seulement pour un montant exactement nul, écrit sans signe ni exposant (<c>0</c>, <c>0.0</c>, <c>"0"</c>).
-    /// Négatif, illisible, absent ou objet sans montant : faux (audit F1).
+    /// True only for an amount exactly zero, written without sign or exponent (<c>0</c>, <c>0.0</c>, <c>"0"</c>).
+    /// Negative, unreadable, absent or object without amount: false (audit F1).
     /// </summary>
-    /// <param name="fee">Prix.</param>
-    /// <returns>Vrai si gratuit.</returns>
+    /// <param name="fee">Price.</param>
+    /// <returns>True if free.</returns>
     internal static bool IsZeroFee(ClaimFee fee)
     {
         var text = fee.Amount.ValueKind switch
@@ -202,7 +202,7 @@ public static partial class ClaimAccessGuard
             return ClaimAccessReason.Invalid;
         }
 
-        // 1. Exclusions (jamais présentées).
+        // 1. Exclusions (never presented).
         if (tags.Exists(ContentPolicy.IsMatureTag))
         {
             return ClaimAccessReason.Mature;
@@ -230,11 +230,11 @@ public static partial class ClaimAccessGuard
 
         if (!released && tags.Exists(t => t.StartsWith(ContentPolicy.ScheduledTagPrefix, StringComparison.Ordinal)))
         {
-            // Tag de programmation sans date lisible : on ne peut pas prouver que la date est passée.
+            // Scheduling tag without a readable date: we cannot prove the date is past.
             return ClaimAccessReason.Scheduled;
         }
 
-        // 2. Restrictions financières et d'accès (affichables comme indisponibles, jamais lisibles).
+        // 2. Financial and access restrictions (displayable as unavailable, never readable).
         if (value.Fee is not null && !IsZeroFee(value.Fee))
         {
             return ClaimAccessReason.Paid;
@@ -257,7 +257,7 @@ public static partial class ClaimAccessGuard
             return ClaimAccessReason.Rental;
         }
 
-        // 3. Média lisible : flux vidéo MP4 avec un sd_hash complet.
+        // 3. Readable media: MP4 video stream with a full sd_hash.
         if (!string.Equals(claim.ValueType, "stream", StringComparison.Ordinal)
             || (value.StreamType is not null && !string.Equals(value.StreamType, "video", StringComparison.Ordinal))
             || !string.Equals(value.Source?.MediaType, AcceptedMediaType, StringComparison.OrdinalIgnoreCase)

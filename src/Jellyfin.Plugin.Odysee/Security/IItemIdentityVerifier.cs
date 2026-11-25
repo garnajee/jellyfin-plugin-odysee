@@ -1,45 +1,45 @@
 namespace Jellyfin.Plugin.Odysee.Security;
 
 /// <summary>
-/// Vérifie qu'un élément de la base est bien un élément Odysee authentique : son <c>ExternalId</c> vaut le HMAC de son
-/// <c>claim_id</c> sous la clé d'identité (ADR-002 §1 b, RS-M3). Interface de la couche Security, pour que les couches
-/// qui ne peuvent pas dépendre de <c>Catalog</c> ou de <c>Domain</c> (fournisseur d'images) l'utilisent.
+/// Checks that a database item is indeed an authentic Odysee item: its <c>ExternalId</c> equals the HMAC of its
+/// <c>claim_id</c> under the identity key (ADR-002 §1 b, RS-M3). Interface of the Security layer, so that the layers
+/// that cannot depend on <c>Catalog</c> or <c>Domain</c> (image provider) can use it.
 /// </summary>
 public interface IItemIdentityVerifier
 {
     /// <summary>
-    /// Vérifie, en temps constant, la correspondance entre l'Id externe et le claim.
+    /// Checks, in constant time, the match between the external Id and the claim.
     /// </summary>
-    /// <param name="externalId">Id externe de l'élément.</param>
-    /// <param name="claimId">Valeur de <c>ProviderIds["Odysee"]</c>.</param>
-    /// <returns>Vrai si la clé est disponible, le claim bien formé et l'Id externe authentique.</returns>
+    /// <param name="externalId">External Id of the item.</param>
+    /// <param name="claimId">Value of <c>ProviderIds["Odysee"]</c>.</param>
+    /// <returns>True if the key is available, the claim well formed and the external Id authentic.</returns>
     bool IsAuthentic(string? externalId, string? claimId);
 
     /// <summary>
-    /// Vérifie, en temps constant, l'Id externe d'une vidéo d'un canal privé pour la portée de son emplacement.
+    /// Checks, in constant time, the external Id of a video of a private channel for the scope of its slot.
     /// </summary>
-    /// <param name="externalId">Id externe de l'élément.</param>
-    /// <param name="claimId">Valeur de <c>ProviderIds["Odysee"]</c>.</param>
-    /// <param name="scope">Portée courante de l'emplacement du canal de l'élément.</param>
-    /// <returns>Vrai si authentique pour cette portée.</returns>
+    /// <param name="externalId">External Id of the item.</param>
+    /// <param name="claimId">Value of <c>ProviderIds["Odysee"]</c>.</param>
+    /// <param name="scope">Current scope of the slot of the item's channel.</param>
+    /// <returns>True if authentic for this scope.</returns>
     bool IsAuthentic(string? externalId, string? claimId, string scope);
 
     /// <summary>
-    /// Vérifie qu'un Id externe est celui du dossier d'une chaîne (créateur) dans une portée d'emplacement
-    /// (v0.2.0 étape B) : its folder in « Channels » or its sub-folder in « Subscriptions » (v0.3.0).
+    /// Checks that an external Id is that of the folder of a channel (creator) in a slot scope
+    /// (v0.2.0 step B): its folder in "Channels" or its sub-folder in "Subscriptions" (v0.3.0).
     /// </summary>
-    /// <param name="externalId">Id externe de l'élément.</param>
-    /// <param name="channelClaimId">claim_id de la chaîne lu dans <c>ProviderIds</c>.</param>
-    /// <param name="scope">Portée de l'emplacement.</param>
-    /// <returns>Vrai si authentique.</returns>
+    /// <param name="externalId">External Id of the item.</param>
+    /// <param name="channelClaimId">claim_id of the channel read from <c>ProviderIds</c>.</param>
+    /// <param name="scope">Scope of the slot.</param>
+    /// <returns>True if authentic.</returns>
     bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope);
 
     /// <summary>
-    /// Vérifie qu'un Id externe est celui d'un dossier fixe d'un canal privé (clé logique connue) dans une portée.
+    /// Checks that an external Id is that of a fixed folder of a private channel (known logical key) in a scope.
     /// </summary>
-    /// <param name="externalId">Id externe de l'élément.</param>
-    /// <param name="scope">Portée de l'emplacement.</param>
-    /// <param name="folderKey">Clé logique du dossier.</param>
-    /// <returns>Vrai si authentique.</returns>
+    /// <param name="externalId">External Id of the item.</param>
+    /// <param name="scope">Scope of the slot.</param>
+    /// <param name="folderKey">Logical key of the folder.</param>
+    /// <returns>True if authentic.</returns>
     bool IsAuthenticSlotFolder(string? externalId, string scope, string folderKey);
 }

@@ -7,8 +7,8 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Odysee.Security;
 
 /// <summary>
-/// Écriture atomique de fichiers privés du plugin (ADR-004 §3, RS-M7) : fichier temporaire du même dossier créé en 0600
-/// dès la création (<c>UnixCreateMode</c>, jamais de <c>chmod</c> après coup), vidé sur disque, puis renommé.
+/// Atomic writing of private plugin files (ADR-004 §3, RS-M7): temporary file in the same folder created with 0600
+/// from creation (<c>UnixCreateMode</c>, never a <c>chmod</c> afterwards), flushed to disk, then renamed.
 /// </summary>
 public static class AtomicFile
 {
@@ -16,9 +16,9 @@ public static class AtomicFile
     private const UnixFileMode DirectoryMode700 = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     /// <summary>
-    /// Crée un dossier en 0700 (resserré s'il existait avec des droits plus larges).
+    /// Creates a folder with 0700 (tightened if it existed with wider permissions).
     /// </summary>
-    /// <param name="directory">Dossier.</param>
+    /// <param name="directory">Folder.</param>
     public static void EnsurePrivateDirectory(string directory)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
@@ -36,12 +36,12 @@ public static class AtomicFile
     }
 
     /// <summary>
-    /// Écrit un fichier de façon atomique.
+    /// Writes a file atomically.
     /// </summary>
-    /// <param name="path">Chemin final.</param>
-    /// <param name="content">Contenu.</param>
-    /// <param name="overwrite">Remplacer une cible existante.</param>
-    /// <returns>Faux si <paramref name="overwrite"/> est faux et que la cible existe.</returns>
+    /// <param name="path">Final path.</param>
+    /// <param name="content">Content.</param>
+    /// <param name="overwrite">Replace an existing target.</param>
+    /// <returns>False if <paramref name="overwrite"/> is false and the target exists.</returns>
     public static bool Write(string path, byte[] content, bool overwrite)
     {
         var temp = TemporaryPathOf(path);
@@ -62,12 +62,12 @@ public static class AtomicFile
     }
 
     /// <summary>
-    /// Écrit un fichier de façon atomique et asynchrone (toujours en remplaçant la cible).
+    /// Writes a file atomically and asynchronously (always replacing the target).
     /// </summary>
-    /// <param name="path">Chemin final.</param>
-    /// <param name="content">Contenu.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="path">Final path.</param>
+    /// <param name="content">Content.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public static async Task WriteAsync(string path, byte[] content, CancellationToken cancellationToken)
     {
         var temp = TemporaryPathOf(path);
@@ -80,7 +80,7 @@ public static class AtomicFile
             {
                 await stream.WriteAsync(content, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-#pragma warning disable CA1849 // Pas d'équivalent asynchrone de Flush(flushToDisk: true) (fsync).
+#pragma warning disable CA1849 // No asynchronous equivalent of Flush(flushToDisk: true) (fsync).
                 stream.Flush(flushToDisk: true);
 #pragma warning restore CA1849
             }

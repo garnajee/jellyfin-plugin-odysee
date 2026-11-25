@@ -6,30 +6,30 @@ using Jellyfin.Plugin.Odysee.Security;
 namespace Jellyfin.Plugin.Odysee.Diagnostics;
 
 /// <summary>
-/// Une erreur API récente (ADR-006 §3) : horodatage UTC, capacité, type, opération symbolique, message nettoyé.
-/// Jamais de paramètres, de terme de recherche, d'URL signée, de jeton, d'Id ni de nom d'utilisateur.
+/// A recent API error (ADR-006 §3): UTC timestamp, capability, kind, symbolic operation, sanitized message.
+/// Never parameters, search term, signed URL, token, Id or user name.
 /// </summary>
-/// <param name="TimestampUtc">Horodatage UTC.</param>
-/// <param name="Capability">Capacité.</param>
-/// <param name="Kind">Type (<c>Timeout</c>, <c>Http 503</c>, <c>JsonRpc -32603</c>…).</param>
-/// <param name="Operation">Opération symbolique (<c>claim_search</c>, <c>lighthouse.search</c>, <c>rss.head</c>…).</param>
-/// <param name="Message">Message nettoyé par <see cref="LogRedactor"/> et tronqué.</param>
+/// <param name="TimestampUtc">UTC timestamp.</param>
+/// <param name="Capability">Capability.</param>
+/// <param name="Kind">Kind (<c>Timeout</c>, <c>Http 503</c>, <c>JsonRpc -32603</c>...).</param>
+/// <param name="Operation">Symbolic operation (<c>claim_search</c>, <c>lighthouse.search</c>, <c>rss.head</c>...).</param>
+/// <param name="Message">Message sanitized by <see cref="LogRedactor"/> and truncated.</param>
 public sealed record RecentError(DateTimeOffset TimestampUtc, OdyseeCapability Capability, string Kind, string Operation, string Message);
 
 /// <summary>
-/// Anneau des dernières erreurs API, en mémoire (ADR-006 §3).
+/// Ring of the last API errors, in memory (ADR-006 §3).
 /// </summary>
 /// <remarks>
-/// Dépend de <c>Security.LogRedactor</c> : écart nommé à la table des couches d'ADR-001 (« Diagnostics ne dépend de
-/// rien »), imposé par ADR-006 §3 (« message nettoyé par LogRedactor ») ; le nettoyage est fait ici, à l'entrée,
-/// pour ne pas dépendre de la discipline des appelants.
+/// Depends on <c>Security.LogRedactor</c>: a named deviation from the ADR-001 layer table ("Diagnostics depends on
+/// nothing"), required by ADR-006 §3 ("message sanitized by LogRedactor"); the sanitizing is done here, on entry,
+/// so as not to depend on the discipline of the callers.
 /// </remarks>
 public sealed partial class RecentErrors
 {
-    /// <summary>Capacité de l'anneau.</summary>
+    /// <summary>Capacity of the ring.</summary>
     public const int Capacity = 50;
 
-    /// <summary>Longueur maximale d'un message conservé.</summary>
+    /// <summary>Maximum length of a kept message.</summary>
     public const int MaxMessageLength = 300;
 
     private readonly RecentError[] _ring = new RecentError[Capacity];
@@ -41,20 +41,20 @@ public sealed partial class RecentErrors
     /// <summary>
     /// Initializes a new instance of the <see cref="RecentErrors"/> class.
     /// </summary>
-    /// <param name="timeProvider">Horloge (null = système).</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
     public RecentErrors(TimeProvider? timeProvider = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
-    /// Enregistre une erreur. Les libellés hors du jeu <c>[A-Za-z0-9 ._:+-]{1,64}</c> sont remplacés par
-    /// « unknown » (ils ne doivent porter aucune donnée) ; le message est nettoyé puis tronqué.
+    /// Records an error. Labels outside the set <c>[A-Za-z0-9 ._:+-]{1,64}</c> are replaced by
+    /// "unknown" (they must carry no data); the message is sanitized then truncated.
     /// </summary>
-    /// <param name="capability">Capacité.</param>
-    /// <param name="kind">Type.</param>
-    /// <param name="operation">Opération symbolique.</param>
-    /// <param name="message">Message (nettoyé ici).</param>
+    /// <param name="capability">Capability.</param>
+    /// <param name="kind">Kind.</param>
+    /// <param name="operation">Symbolic operation.</param>
+    /// <param name="message">Message (sanitized here).</param>
     public void Record(OdyseeCapability capability, string? kind, string? operation, string? message)
     {
         var cleaned = LogRedactor.RedactText(message);
@@ -73,9 +73,9 @@ public sealed partial class RecentErrors
     }
 
     /// <summary>
-    /// Renvoie les erreurs, de la plus récente à la plus ancienne.
+    /// Returns the errors, from the most recent to the oldest.
     /// </summary>
-    /// <returns>Les erreurs.</returns>
+    /// <returns>The errors.</returns>
     public IReadOnlyList<RecentError> Snapshot()
     {
         lock (_lock)
@@ -90,7 +90,7 @@ public sealed partial class RecentErrors
         }
     }
 
-    /// <summary>Vide l'anneau.</summary>
+    /// <summary>Empties the ring.</summary>
     public void Clear()
     {
         lock (_lock)

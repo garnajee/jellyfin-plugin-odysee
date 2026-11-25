@@ -17,19 +17,19 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Images;
 
 /// <summary>
-/// Miniatures des éléments du canal (ADR-005 §1) : l'URL de l'éditeur n'est jamais remise à Jellyfin
-/// (<c>ImageUrl</c> toujours vide, E1). L'image est demandée au redimensionneur d'Odysee, par le récupérateur sûr
-/// (<see cref="SafeImageFetcher"/>), puis conservée 15 min dans le cache disque du plugin. Aucun repli direct vers
-/// l'hôte de l'éditeur (RS-F2) : en cas d'échec, pas d'image, nouvel essai au rafraîchissement suivant. Un échec
-/// n'est jamais mis en cache. Découvert par <c>GetExports</c> (ADR-001 §3), actif pour un élément de canal grâce à
-/// <c>IDisableMediaSourceDisplay</c> sur le canal (VÉRIFIÉ L0.5).
+/// Thumbnails of the channel items (ADR-005 §1): the publisher URL is never handed to Jellyfin
+/// (<c>ImageUrl</c> always empty, E1). The image is requested from the Odysee resizer, through the safe fetcher
+/// (<see cref="SafeImageFetcher"/>), then kept for 15 min in the plugin's disk cache. No direct fallback to
+/// the publisher host (RS-F2): on failure, no image, a new attempt at the next refresh. A failure
+/// is never cached. Discovered through <c>GetExports</c> (ADR-001 §3), active for a channel item thanks to
+/// <c>IDisableMediaSourceDisplay</c> on the channel (VERIFIED L0.5).
 /// </summary>
 public sealed class OdyseeImageProvider : IDynamicImageProvider
 {
-    /// <summary>Largeur demandée au redimensionneur (VÉRIFIÉ L0.5 : <c>s:390:220</c>).</summary>
+    /// <summary>Width requested from the resizer (VERIFIED L0.5: <c>s:390:220</c>).</summary>
     public const int ThumbnailWidth = 390;
 
-    /// <summary>Hauteur demandée au redimensionneur.</summary>
+    /// <summary>Height requested from the resizer.</summary>
     public const int ThumbnailHeight = 220;
 
     private readonly OdyseeItemLookup _lookup;
@@ -45,15 +45,15 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeImageProvider"/> class.
     /// </summary>
-    /// <param name="lookup">Canaux Odysee du plugin (Id et portée des emplacements).</param>
-    /// <param name="verifier">Vérification d'identité (HMAC).</param>
-    /// <param name="thumbnails">URL de miniatures connues.</param>
-    /// <param name="catalog">Catalogue Odysee (repli : <c>claim_search claim_ids</c>, sans appel de flux).</param>
-    /// <param name="urlBuilder">Constructeur d'URL du redimensionneur.</param>
-    /// <param name="fetcher">Récupérateur d'images anti-SSRF.</param>
-    /// <param name="cache">Cache disque.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="settings">Réglages (interrupteur général, durée des miniatures).</param>
+    /// <param name="lookup">Odysee channels of the plugin (Id and scope of the slots).</param>
+    /// <param name="verifier">Identity verification (HMAC).</param>
+    /// <param name="thumbnails">Known thumbnail URLs.</param>
+    /// <param name="catalog">Odysee catalog (fallback: <c>claim_search claim_ids</c>, without a stream call).</param>
+    /// <param name="urlBuilder">Resizer URL builder.</param>
+    /// <param name="fetcher">Anti-SSRF image fetcher.</param>
+    /// <param name="cache">Disk cache.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="settings">Settings (master switch, thumbnail duration).</param>
     public OdyseeImageProvider(
         OdyseeItemLookup lookup,
         IItemIdentityVerifier verifier,
@@ -81,8 +81,8 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
 
     /// <inheritdoc />
     /// <remarks>
-    /// Aucune entrée-sortie : élément d'un canal privé du plugin, non dossier, dont l'Id externe est authentique pour la
-    /// portée de son emplacement (HMAC).
+    /// No input-output: item of a private channel of the plugin, not a folder, whose external Id is authentic for the
+    /// scope of its slot (HMAC).
     /// </remarks>
     public bool Supports(BaseItem item)
         => item is not null
@@ -127,7 +127,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Miniature Odysee indisponible ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Odysee thumbnail unavailable ({ErrorType})", ex.GetType().Name);
             return none;
         }
     }
@@ -140,7 +140,7 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
             return null;
         }
 
-        // Seule voie : le redimensionneur d'Odysee. L'URL de l'éditeur n'est jamais appelée directement (RS-F2).
+        // Only path: the Odysee resizer. The publisher URL is never called directly (RS-F2).
         var result = await _fetcher.FetchAsync(resized.AbsoluteUri, cancellationToken).ConfigureAwait(false);
         return result.IsSuccess && result.ContentType is { } contentType
             ? new DiskCacheEntry(result.Content, contentType)
@@ -164,9 +164,9 @@ public sealed class OdyseeImageProvider : IDynamicImageProvider
     }
 
     /// <summary>
-    /// Vidéo : claim_id de <c>ProviderIds[Odysee]</c> et Id externe de vidéo de la portée. Dossier : seul le dossier
-    /// d'une chaîne (v0.2.0 étape B), claim_id de <c>ProviderIds[OdyseeChannel]</c> et Id externe de dossier de chaîne
-    /// de la portée. La miniature de la chaîne passe par la même voie (redimensionneur d'Odysee, récupérateur anti-SSRF).
+    /// Video: claim_id from <c>ProviderIds[Odysee]</c> and the scope's video external Id. Folder: only the folder
+    /// of a channel (v0.2.0 step B), claim_id from <c>ProviderIds[OdyseeChannel]</c> and the scope's channel-folder external Id.
+    /// The channel thumbnail goes through the same path (Odysee resizer, anti-SSRF fetcher).
     /// </summary>
     private bool IsAuthentic(BaseItem item, out string? claimId)
     {
