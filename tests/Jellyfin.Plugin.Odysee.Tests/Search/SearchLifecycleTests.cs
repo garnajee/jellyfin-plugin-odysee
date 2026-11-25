@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Search;
 
-/// <summary>Cycle de vie de la recherche (ADR-002 §7, §8) : quotas, identité, terme, annulation, purge.</summary>
+/// <summary>Search lifecycle (ADR-002 §7, §8): quotas, identity, term, cancellation, purge.</summary>
 public class SearchLifecycleTests
 {
     private const string Secret = "secret-term-xyz";
@@ -81,7 +81,7 @@ public class SearchLifecycleTests
 
         public List<string> Listed { get; } = new();
 
-        public System.Collections.Concurrent.ConcurrentQueue<Guid> Refreshed { get; } = new(); // appelé en parallèle (RefreshParallelism)
+        public System.Collections.Concurrent.ConcurrentQueue<Guid> Refreshed { get; } = new(); // called in parallel (RefreshParallelism)
 
         public HashSet<Guid> Hidden { get; } = new();
 
@@ -182,11 +182,11 @@ public class SearchLifecycleTests
 
         public static string Id(char c) => new(c, 40);
 
-        /// <summary>Recherche AVEC le préfixe <c>ody: </c> (v0.2.0 étape B).</summary>
+        /// <summary>Search WITH the <c>ody: </c> prefix (v0.2.0 step B).</summary>
         public Task<IReadOnlyList<SearchResult>> Search(Guid user, string term, CancellationToken ct = default)
             => Provider.SearchAsync(new SearchProviderQuery { SearchTerm = "ody: " + term, UserId = user }, ct);
 
-        /// <summary>Recherche telle que saisie, sans préfixe ajouté.</summary>
+        /// <summary>Search as typed, without an added prefix.</summary>
         public Task<IReadOnlyList<SearchResult>> SearchRaw(Guid user, string term, CancellationToken ct = default)
             => Provider.SearchAsync(new SearchProviderQuery { SearchTerm = term, UserId = user }, ct);
     }
@@ -198,7 +198,7 @@ public class SearchLifecycleTests
         rig.Text.Ids = new[] { Rig.Id('b'), Rig.Id('a'), Rig.Id('c') };
         rig.Principal.User = Alice;
         var existing = rig.Host.GetVideoId(0, new FakeIdentity().GetSlotItemExternalId(FakeHost.ScopeFor(0), Rig.Id('a')));
-        rig.Host.Existing[existing] = Guid.NewGuid(); // déjà dans « Tendances » du canal d'Alice
+        rig.Host.Existing[existing] = Guid.NewGuid(); // already in the "Trending" folder of Alice's channel
 
         var results = await rig.Search(Alice, "linux");
 
@@ -221,11 +221,11 @@ public class SearchLifecycleTests
         await rig.Search(Alice, Secret + "2");
 
         Assert.DoesNotContain(rig.Host.Listed, e => e.Contains(Secret, StringComparison.OrdinalIgnoreCase));
-        Assert.All(rig.Host.Listed, e => Assert.Equal("0", e)); // dossier « Recherche » de l'emplacement d'Alice
+        Assert.All(rig.Host.Listed, e => Assert.Equal("0", e)); // "Search" folder of Alice's slot
         Assert.All(rig.ProviderLog.Lines.Concat(rig.MaterializerLog.Lines), l => Assert.DoesNotContain(Secret, l.Text, StringComparison.OrdinalIgnoreCase));
         Assert.Contains(rig.MaterializerLog.Lines, l => l.Level == LogLevel.Warning);
 
-        // Clé de cache : empreinte seule. Le terme en clair ne retrouve rien, l'empreinte oui.
+        // Cache key: fingerprint only. The plain term finds nothing, the fingerprint does.
         Assert.True(rig.Store.TryFingerprint(Guid.Empty, Secret.ToLowerInvariant() + "2", out _, out var termKey));
         Assert.True(rig.Cache.TryGet("odysee:search:u:20:" + termKey, out IReadOnlyList<CatalogEntry>? cached));
         Assert.NotNull(cached);
@@ -248,7 +248,7 @@ public class SearchLifecycleTests
         Assert.Empty(first);
         Assert.DoesNotContain(rig.ProviderLog.Lines.Concat(rig.MaterializerLog.Lines), l => l.Level >= LogLevel.Warning && l.Text.Contains(Secret, StringComparison.OrdinalIgnoreCase));
 
-        // L'entrée en vol n'a pas été retirée : un deuxième appel pendant la matérialisation ne la relance pas.
+        // The in-flight entry was not removed: a second call during materialization does not restart it.
         var second = rig.Search(Alice, Secret);
         gate.SetResult();
         Assert.Equal(2, (await second).Count);
@@ -294,9 +294,9 @@ public class SearchLifecycleTests
         var rig = new Rig();
         rig.Text.Ids = new[] { Rig.Id('a') };
 
-        rig.Principal.User = Alice; // administrateur Alice, userId=Bob
+        rig.Principal.User = Alice; // administrator Alice, userId=Bob
         Assert.Empty(await rig.Search(Bob, "linux"));
-        rig.Principal.User = null; // clé API ou aucun contexte
+        rig.Principal.User = null; // API key or no context
         Assert.Empty(await rig.Search(Bob, "linux2"));
         Assert.Empty(rig.Host.Listed);
         Assert.Equal(0, rig.Text.Calls);
@@ -305,7 +305,7 @@ public class SearchLifecycleTests
         Assert.Single(await rig.Search(Bob, "linux3"));
         Assert.Equal(new[] { "1" }, rig.Host.Listed);
         Assert.Single(rig.Store.ClaimsForSlot(1));
-        Assert.Empty(rig.Store.ClaimsForSlot(0)); // rien chez Alice
+        Assert.Empty(rig.Store.ClaimsForSlot(0)); // nothing for Alice
     }
 
     [Fact]
@@ -319,7 +319,7 @@ public class SearchLifecycleTests
         Assert.Empty(await rig.Search(Alice, "linux"));
         Assert.Equal(0, rig.Text.Calls);
 
-        // Principal visible mais utilisateur demandé masqué : refus aussi.
+        // Principal visible but requested user hidden: refused too.
         rig.Host.Hidden.Clear();
         rig.Host.Hidden.Add(Bob);
         Assert.Empty(await rig.Search(Bob, "linux"));
@@ -339,8 +339,8 @@ public class SearchLifecycleTests
         var refused = store.Acquire(Alice, "another", "another");
         Assert.True(refused.Refused);
         Assert.Null(refused.Entry);
-        Assert.True(store.Acquire(Bob, "another", "another").Created); // quota indépendant
-        Assert.False(store.Acquire(Alice, "term0", "term0").Refused); // déjà en cache : ne compte pas
+        Assert.True(store.Acquire(Bob, "another", "another").Created); // independent quota
+        Assert.False(store.Acquire(Alice, "term0", "term0").Refused); // already cached: does not count
 
         time.Now = time.Now.AddMinutes(10).AddSeconds(1);
         Assert.True(store.Acquire(Alice, "another", "another").Created);
@@ -397,10 +397,10 @@ public class SearchLifecycleTests
         store.Acquire(Alice, "live", "live", 0).Entry!.Done.TrySetResult();
         var purge = new SearchPurgeService(store, host, slots.Store, NullLogger<SearchPurgeService>.Instance, time);
 
-        Assert.Equal(1, await purge.PurgeOnceAsync(default)); // premier passage (après un redémarrage : purge de tout)
-        Assert.Equal(0, await purge.PurgeOnceAsync(default)); // rien n'a changé
+        Assert.Equal(1, await purge.PurgeOnceAsync(default)); // first pass (after a restart: purge everything)
+        Assert.Equal(0, await purge.PurgeOnceAsync(default)); // nothing changed
 
-        time.Now = time.Now.AddMinutes(61); // recherche expirée
+        time.Now = time.Now.AddMinutes(61); // search expired
         Assert.Equal(1, await purge.PurgeOnceAsync(default));
         Assert.Empty(store.ClaimsForSlot(0));
         Assert.Equal(new[] { "0", "0" }, host.Listed);
@@ -413,14 +413,14 @@ public class SearchLifecycleTests
         rig.Principal.User = Alice;
         rig.Text.Ids = new[] { Rig.Id('a') };
         var first = Assert.Single(await rig.Search(Alice, "linux"));
-        rig.Host.Existing[first.ItemId] = rig.Host.GetSearchFolderId(0); // créé sous « Recherche »
+        rig.Host.Existing[first.ItemId] = rig.Host.GetSearchFolderId(0); // created under the "Search" folder
         rig.Time.Now = rig.Time.Now.AddMinutes(6);
 
         var second = Assert.Single(await rig.Search(Alice, "linux"));
 
         Assert.Equal(first.ItemId, second.ItemId);
-        Assert.Single(rig.Host.Listed); // déjà présent : aucun nouveau listage
-        Assert.Single(rig.Store.ClaimsForSlot(0)); // gardé par la nouvelle entrée, sans doublon
+        Assert.Single(rig.Host.Listed); // already present: no new listing
+        Assert.Single(rig.Store.ClaimsForSlot(0)); // kept by the new entry, no duplicate
     }
 
     [Fact]
@@ -498,7 +498,7 @@ public class SearchLifecycleTests
         Assert.DoesNotContain(typeof(ISearchProvider), registered);
     }
 
-    // ----- préfixe « ody: » (v0.2.0 étape B) -----
+    // ----- "ody:" prefix (v0.2.0 step B) -----
     [Theory]
     [InlineData("ody: linux", "linux")]
     [InlineData("ody:linux", "linux")]
@@ -557,7 +557,7 @@ public class SearchLifecycleTests
 
         rig.Settings.OdyseeSearchEnabled = true;
         rig.Settings.SearchPrefix = "o:";
-        Assert.Empty(await rig.Search(Alice, "linux")); // « ody: linux » ne commence pas par « o: »
+        Assert.Empty(await rig.Search(Alice, "linux")); // "ody: linux" does not start with "o:"
         Assert.Equal(0, rig.Text.Calls);
         Assert.Single(await rig.SearchRaw(Alice, "O: linux"));
         Assert.Equal(1, rig.Text.Calls);
@@ -570,7 +570,7 @@ public class SearchLifecycleTests
         rig.Principal.User = Alice;
         rig.Text.Ids = new[] { Rig.Id('a') };
         await rig.SearchRaw(Alice, "ody: Linux");
-        await rig.SearchRaw(Alice, "ODY:linux"); // même terme : même dossier, aucun nouvel appel
+        await rig.SearchRaw(Alice, "ODY:linux"); // same term: same folder, no new call
         Assert.Equal(1, rig.Text.Calls);
         Assert.Equal(1, rig.Store.Count);
     }
@@ -589,7 +589,7 @@ public class SearchLifecycleTests
 
         var results = await rig.Search(Alice, "linux");
 
-        Assert.Single(results); // le fournisseur ne rend que des vidéos
+        Assert.Single(results); // the provider only returns videos
         Assert.Equal(channelId, Assert.Single(rig.Store.ChannelsForSlot(0)).ClaimId);
         Assert.Empty(rig.Store.ChannelsForSlot(1));
         Assert.Equal("Linux", rig.Registries.For(0).Find(channelId)!.Title);

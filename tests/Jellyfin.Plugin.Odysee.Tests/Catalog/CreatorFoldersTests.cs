@@ -21,8 +21,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
 /// <summary>
-/// v0.2.0 étape B (ADR-002 §10) : registre des chaînes, dossiers de chaînes, favoris par le cœur Jellyfin et
-/// « Abonnements ».
+/// v0.2.0 step B (ADR-002 §10): channel registry, channel folders, favorites through the Jellyfin core and
+/// "Subscriptions".
 /// </summary>
 public sealed class CreatorFoldersTests : IDisposable
 {
@@ -85,7 +85,7 @@ public sealed class CreatorFoldersTests : IDisposable
         Value = new ClaimValue { Title = title, Tags = tags.ToList(), Thumbnail = new ClaimThumbnail { Url = "https://thumbs.odycdn.com/c.webp" } },
     };
 
-    // ----- garde des chaînes -----
+    // ----- channel guard -----
     [Fact]
     public void ChannelGuard_AcceptsPublicChannels_RefusesMatureUnlistedStreamsAndBadNames()
     {
@@ -93,7 +93,7 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.False(ClaimAccessGuard.IsListableChannel(ChannelClaim(ChanA, "x", "mature")));
         Assert.False(ClaimAccessGuard.IsListableChannel(ChannelClaim(ChanA, "x", "c:unlisted")));
         Assert.False(ClaimAccessGuard.IsListableChannel(ChannelClaim(ChanA, "x", "c:private")));
-        Assert.False(ClaimAccessGuard.IsListableChannel(Claims.Free())); // un flux n'est pas une chaîne
+        Assert.False(ClaimAccessGuard.IsListableChannel(Claims.Free())); // a stream is not a channel
         var noAt = ChannelClaim(ChanA, "x");
         noAt.Name = "linux";
         Assert.False(ClaimAccessGuard.IsListableChannel(noAt));
@@ -102,13 +102,13 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.False(ClaimAccessGuard.IsListableChannel(null));
     }
 
-    // ----- registre -----
+    // ----- registry -----
     [Fact]
     public async Task Registry_Is0600_SanitizesTitles_AndSurvivesRestart()
     {
         var registry = _registries.For(0);
         Assert.True(registry.Touch(ChanA, "Linux <b>Tips</b> https://piege.invalid/x", _time.Now));
-        Assert.False(registry.Touch(ChanA, null, _time.Now)); // titre vide : jamais d'écrasement
+        Assert.False(registry.Touch(ChanA, null, _time.Now)); // empty title: never overwrites
         Assert.False(registry.Touch("not-an-id", "x", _time.Now));
         registry.SetFavorite(ChanA, true);
         await registry.FlushAsync(CancellationToken.None);
@@ -126,7 +126,7 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.True(known.IsFavorite);
         Assert.DoesNotContain("<", known.Title, StringComparison.Ordinal);
         Assert.DoesNotContain("piege", known.Title, StringComparison.Ordinal);
-        Assert.Empty(reopened.For(1).Channels); // un registre par emplacement
+        Assert.Empty(reopened.For(1).Channels); // one registry per slot
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class CreatorFoldersTests : IDisposable
 
         Assert.Equal(ChannelRegistry.MaxChannels, registry.Count);
         Assert.NotNull(registry.Find(Id(0)));
-        Assert.Null(registry.Find(Id(1))); // la plus ancienne non favorite est partie
+        Assert.Null(registry.Find(Id(1))); // the oldest non-favorite is gone
         Assert.NotNull(registry.Find(Id(ChannelRegistry.MaxChannels + 10)));
     }
 
@@ -157,12 +157,12 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.True(File.Exists(path + ".corrupt"));
     }
 
-    // ----- dossiers -----
+    // ----- folders -----
     [Fact]
     public async Task ListedVideos_FeedTheChannelsFolder_OfThatSlotOnly_WithoutAnyOdyseeCall()
     {
         var creators = Creators();
-        _api.Respond = _ => new[] { VideoOf(new string('1', 40), ChanA, "Chaîne A", 100), VideoOf(new string('2', 40), ChanB, "Chaîne B", 200) };
+        _api.Respond = _ => new[] { VideoOf(new string('1', 40), ChanA, "Channel A", 100), VideoOf(new string('2', 40), ChanB, "Channel B", 200) };
         var channel = Channel(0, creators);
         var root = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
         var trending = root.Items.Single(i => i.Name == OdyseeChannel.FolderName(PrivateFolder.Trending)).Id;
@@ -172,19 +172,19 @@ public sealed class CreatorFoldersTests : IDisposable
         var creatorsFolder = root.Items.Single(i => i.Name == OdyseeChannel.FolderName(PrivateFolder.Creators)).Id;
         var listed = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice, FolderId = creatorsFolder }, CancellationToken.None);
 
-        Assert.Equal(calls, _api.Queries.Count); // registre seul
+        Assert.Equal(calls, _api.Queries.Count); // registry only
         Assert.Equal(2, listed.Items.Count);
         Assert.All(listed.Items, i =>
         {
             Assert.Equal(ChannelItemType.Folder, i.Type);
-            Assert.Equal(ChannelFolderType.Container, i.FolderType); // jamais MusicArtist (spike S5)
+            Assert.Equal(ChannelFolderType.Container, i.FolderType); // never MusicArtist (spike S5)
             Assert.Matches("^[0-9a-f]{32}$", i.Id);
             Assert.True(string.IsNullOrEmpty(i.ImageUrl));
         });
-        Assert.Equal(new[] { "Chaîne A", "Chaîne B" }, listed.Items.Select(i => i.Name).Order());
-        Assert.Equal(ChanA, listed.Items.Single(i => i.Name == "Chaîne A").ProviderIds[OdyseeConstants.ChannelProviderKey]);
-        Assert.All(listed.Items, i => Assert.False(i.ProviderIds.ContainsKey(OdyseeConstants.ChannelName))); // jamais pris pour une vidéo
-        Assert.Empty(_registries.For(1).Channels); // Bob n'en hérite pas
+        Assert.Equal(new[] { "Channel A", "Channel B" }, listed.Items.Select(i => i.Name).Order());
+        Assert.Equal(ChanA, listed.Items.Single(i => i.Name == "Channel A").ProviderIds[OdyseeConstants.ChannelProviderKey]);
+        Assert.All(listed.Items, i => Assert.False(i.ProviderIds.ContainsKey(OdyseeConstants.ChannelName))); // never mistaken for a video
+        Assert.Empty(_registries.For(1).Channels); // Bob does not inherit it
     }
 
     [Fact]
@@ -195,16 +195,16 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.NotEqual(a0, creators.CreatorFolderId(Scope(1), ChanA));
         Assert.NotEqual(a0, creators.CreatorFolderId(ItemIdentity.SlotScope(0, 2), ChanA));
         Assert.DoesNotContain(ChanA, a0, StringComparison.Ordinal);
-        Assert.NotEqual(a0, new FakeIdentity().GetSlotItemExternalId(Scope(0), ChanA)); // domaine distinct des vidéos
+        Assert.NotEqual(a0, new FakeIdentity().GetSlotItemExternalId(Scope(0), ChanA)); // domain distinct from the videos
     }
 
     [Fact]
     public async Task ChannelFolder_ListsItsLatestFreeVideos_ByChannelIds_AndAForgedOrForeignIdListsNothing()
     {
         var creators = Creators();
-        _registries.For(0).Touch(ChanA, "Chaîne A", _time.Now);
-        _registries.For(1).Touch(ChanB, "Chaîne B", _time.Now);
-        _api.Respond = q => q.ChannelIds.Count > 0 ? new[] { VideoOf(new string('1', 40), ChanA, "Chaîne A", 100) } : Array.Empty<OdyseeClaim>();
+        _registries.For(0).Touch(ChanA, "Channel A", _time.Now);
+        _registries.For(1).Touch(ChanB, "Channel B", _time.Now);
+        _api.Respond = q => q.ChannelIds.Count > 0 ? new[] { VideoOf(new string('1', 40), ChanA, "Channel A", 100) } : Array.Empty<OdyseeClaim>();
         var channel = Channel(0, creators);
 
         var items = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice, FolderId = creators.CreatorFolderId(Scope(0), ChanA) }, CancellationToken.None);
@@ -215,13 +215,13 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.Single(items.Items);
         Assert.Equal(ChannelItemType.Media, items.Items[0].Type);
 
-        // Dossier de chaîne de Bob (portée de l'emplacement 1) demandé dans le canal d'Alice : inconnu, vide.
+        // Bob's channel folder (scope of slot 1) requested in Alice's channel: unknown, empty.
         var foreign = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice, FolderId = creators.CreatorFolderId(Scope(1), ChanB) }, CancellationToken.None);
         Assert.Empty(foreign.Items);
         Assert.Single(_api.Queries);
     }
 
-    // ----- favoris et Abonnements -----
+    // ----- favorites and Subscriptions -----
     [Fact]
     public async Task Subscriptions_ListOneSubFolderPerHeartedChannel_OfTheOwnerOnly_WithoutAnyOdyseeCall()
     {
@@ -339,9 +339,9 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.Equal(Alice, host.OwnerOf(0));
         Assert.Equal(Bob, host.OwnerOf(1));
         Assert.True(host.IsFavorite(0, Alice, externalId));
-        Assert.Null(host.IsFavorite(0, Bob, externalId));   // pas le propriétaire de l'emplacement 0
-        Assert.Null(host.IsFavorite(1, Bob, externalId));   // le dossier n'appartient pas au canal de l'emplacement 1
-        Assert.Null(host.IsFavorite(0, Alice, creators.CreatorFolderId(Scope(0), ChanB))); // absent de la base
+        Assert.Null(host.IsFavorite(0, Bob, externalId));   // not the owner of slot 0
+        Assert.Null(host.IsFavorite(1, Bob, externalId));   // the folder does not belong to the channel of slot 1
+        Assert.Null(host.IsFavorite(0, Alice, creators.CreatorFolderId(Scope(0), ChanB))); // absent from the database
         Assert.Equal(new[] { (Alice, folderId) }, asked);
     }
 
@@ -356,21 +356,21 @@ public sealed class CreatorFoldersTests : IDisposable
             Id = Guid.NewGuid(),
             ChannelId = _slots.ChannelDirectory.ChannelId(0),
             ExternalId = externalId,
-            Name = "Chaîne A",
+            Name = "Channel A",
             ProviderIds = new Dictionary<string, string> { [OdyseeConstants.ChannelProviderKey] = ChanA },
         };
         var epoch = _slots.Store.CacheEpoch(0);
 
-        Assert.False(watcher.Handle(Bob, folder, true));       // pas le propriétaire
+        Assert.False(watcher.Handle(Bob, folder, true));       // not the owner
         var forged = new Folder { Id = Guid.NewGuid(), ChannelId = folder.ChannelId, ExternalId = new string('0', 32), ProviderIds = folder.ProviderIds };
-        Assert.False(watcher.Handle(Alice, forged, true));     // Id externe non authentique
+        Assert.False(watcher.Handle(Alice, forged, true));     // inauthentic external Id
         Assert.Equal(epoch, _slots.Store.CacheEpoch(0));
 
         Assert.True(watcher.Handle(Alice, folder, true));
         Assert.Equal(new[] { ChanA }, _registries.For(0).Favorites);
-        Assert.Equal("Chaîne A", _registries.For(0).Find(ChanA)!.Title);
+        Assert.Equal("Channel A", _registries.For(0).Find(ChanA)!.Title);
         Assert.True(_slots.Store.CacheEpoch(0) > epoch);
-        Assert.False(watcher.Handle(Alice, folder, true));     // inchangé
+        Assert.False(watcher.Handle(Alice, folder, true));     // unchanged
         Assert.True(watcher.Handle(Alice, folder, false));
         Assert.Empty(_registries.For(0).Favorites);
     }
@@ -393,7 +393,7 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.Equal("Linux Chan", item.Name);
         Assert.Equal(creators.CreatorFolderId(Scope(0), ChanA), item.Id);
 
-        // Le dossier de la chaîne trouvée se liste même avant son entrée au registre.
+        // The folder of the found channel can be listed even before it enters the registry.
         _api.Respond = _ => Array.Empty<OdyseeClaim>();
         Assert.Empty((await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice, FolderId = item.Id }, CancellationToken.None)).Items);
         Assert.Single(_api.Queries);
@@ -486,6 +486,6 @@ public sealed class CreatorFoldersTests : IDisposable
     private sealed class NoText : IOdyseeTextSearchApi
     {
         public Task<IReadOnlyList<string>> SearchAsync(string term, int from, int size, CancellationToken cancellationToken)
-            => throw new InvalidOperationException("aucun appel lighthouse attendu");
+            => throw new InvalidOperationException("no lighthouse call expected");
     }
 }

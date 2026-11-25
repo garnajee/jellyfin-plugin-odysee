@@ -12,7 +12,7 @@ public class OdyseeUrlsTests
     [Fact]
     public void RssUrl_MatchesObservedFormat()
     {
-        // Format testé le 2026-11-19 : https://odysee.com/$/rss/media/channel-roundup-may-2026/ee58…/786fca.mp4
+        // Format tested on 2026-11-19: https://odysee.com/$/rss/media/channel-roundup-may-2026/ee58.../786fca.mp4
         var url = OdyseeUrls.BuildRssMediaUrl(Verify(Claims.Free()));
         Assert.Equal("https://odysee.com/$/rss/media/channel-roundup-may-2026/" + Claims.FreeId + "/786fca.mp4", url.AbsoluteUri);
     }
@@ -40,7 +40,7 @@ public class OdyseeUrlsTests
         => Assert.Throws<ArgumentNullException>(() => OdyseeUrls.BuildRssMediaUrl(null!));
 
     private static VerifiedFreeClaim Verify(OdyseeClaim claim)
-        => ClaimAccessGuard.Evaluate(claim, Claims.Now).Verified ?? throw new InvalidOperationException("claim refusé");
+        => ClaimAccessGuard.Evaluate(claim, Claims.Now).Verified ?? throw new InvalidOperationException("claim refused");
 
     [Theory]
     [InlineData("https://player.odycdn.com/v6/streams/x/786fca.mp4?download=true&rss_exp=1&rss_sig=abc")]
@@ -53,24 +53,24 @@ public class OdyseeUrlsTests
     }
 
     [Theory]
-    [InlineData("http://player.odycdn.com/v6/streams/x/786fca.mp4")] // pas https
+    [InlineData("http://player.odycdn.com/v6/streams/x/786fca.mp4")] // not https
     [InlineData("https://evil.example/v6/streams/x.mp4")]
     [InlineData("https://player.odycdn.com.evil.example/x.mp4")]
     [InlineData("https://evilplayer.odycdn.com/x.mp4")]
-    [InlineData("https://player.odycdn.com:8443/x.mp4")] // port non standard
+    [InlineData("https://player.odycdn.com:8443/x.mp4")] // non-standard port
     [InlineData("https://user:pass@player.odycdn.com/x.mp4")]
     [InlineData("ftp://player.odycdn.com/x.mp4")]
     [InlineData("https://127.0.0.1/x.mp4")]
     [InlineData("https://[::1]/x.mp4")]
     [InlineData("https://[2001:db8::1]/x.mp4")]
-    [InlineData("https://2130706433/x.mp4")] // IPv4 en décimal : littéral
+    [InlineData("https://2130706433/x.mp4")] // IPv4 in decimal: literal
     [InlineData("https://player.odycdn.com:80/x.mp4")]
     [InlineData("https://player.odycdn.com/x.mp4\n?a=b")]
-    [InlineData("https://player.odycdn.com/v6/streams/x/786fca.mp4#frag")] // fragment non vide
-    [InlineData("https://player.odycdn.com/x.mp4")] // chemin hors /v6/streams/
+    [InlineData("https://player.odycdn.com/v6/streams/x/786fca.mp4#frag")] // non-empty fragment
+    [InlineData("https://player.odycdn.com/x.mp4")] // path outside /v6/streams/
     [InlineData("https://player.odycdn.com/evil/v6/streams/x.mp4")]
     [InlineData("https://secure.odycdn.com/x.mp4")]
-    [InlineData("https://secure.odycdn.com/v6/streams/x.mp4")] // pas de segment de hachage
+    [InlineData("https://secure.odycdn.com/v6/streams/x.mp4")] // no hash segment
     public void Redirect_RejectsOthers(string location)
         => Assert.False(OdyseeUrls.TryValidateSignedRedirect(new Uri(location), out _));
 

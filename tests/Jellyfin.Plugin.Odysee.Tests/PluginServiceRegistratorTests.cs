@@ -13,14 +13,14 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests;
 
-/// <summary>Composition : les clients nommés ne suivent AUCUNE redirection (ADR-001 §4) et les services se résolvent.</summary>
+/// <summary>Composition: the named clients follow NO redirect (ADR-001 §4) and the services resolve.</summary>
 public class PluginServiceRegistratorTests
 {
     private static ServiceProvider Build()
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddMemoryCache(); // fourni par l'hôte en production (ApplicationHost.cs, v12.4)
+        services.AddMemoryCache(); // provided by the host in production (ApplicationHost.cs, v12.4)
         new PluginServiceRegistrator().RegisterServices(services, null!);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = false, ValidateScopes = true });
     }
@@ -38,7 +38,7 @@ public class PluginServiceRegistratorTests
         while (handler is DelegatingHandler delegating)
         {
             sawThrottle |= delegating is OdyseeThrottleHandler;
-            handler = delegating.InnerHandler ?? throw new InvalidOperationException("chaîne sans gestionnaire primaire");
+            handler = delegating.InnerHandler ?? throw new InvalidOperationException("chain without a primary handler");
         }
 
         var primary = Assert.IsType<SocketsHttpHandler>(handler);
@@ -78,10 +78,10 @@ public class PluginServiceRegistratorTests
     }
 
     /// <summary>
-    /// Jellyfin construit <see cref="IChannelManager"/> avec <c>IEnumerable&lt;IChannel&gt;</c>
-    /// (<c>src/Jellyfin.LiveTv/Channels/ChannelManager.cs</c>, v12.4) : aucun service atteignable depuis le
-    /// constructeur du canal ne doit injecter <see cref="IChannelManager"/>, sinon le serveur ne démarre pas
-    /// (dépendance circulaire, constatée en conteneur le 2026-11-23).
+    /// Jellyfin builds <see cref="IChannelManager"/> with <c>IEnumerable&lt;IChannel&gt;</c>
+    /// (<c>src/Jellyfin.LiveTv/Channels/ChannelManager.cs</c>, v12.4): no service reachable from the
+    /// channel constructor may inject <see cref="IChannelManager"/>, otherwise the server does not start
+    /// (circular dependency, observed in a container on 2026-11-23).
     /// </summary>
     [Fact]
     public void ChannelConstructionGraph_NeverInjectsChannelManager()
@@ -109,7 +109,7 @@ public class PluginServiceRegistratorTests
                     var dependency = parameter.ParameterType;
                     Assert.False(
                         dependency == typeof(IChannelManager),
-                        $"{type.Name} injecte IChannelManager ({string.Join(" <- ", path.Reverse().Append(type.Name))}) : dépendance circulaire au démarrage de Jellyfin");
+                        $"{type.Name} injects IChannelManager ({string.Join(" <- ", path.Reverse().Append(type.Name))}) : circular dependency at Jellyfin startup");
                     var next = implementations.TryGetValue(dependency, out var impl) ? impl
                         : dependency.Assembly == typeof(OdyseeChannel).Assembly && !dependency.IsInterface && !dependency.IsAbstract ? dependency
                         : null;
@@ -124,11 +124,11 @@ public class PluginServiceRegistratorTests
         }
 
         Visit(typeof(OdyseeChannel));
-        Assert.Contains(typeof(RetentionHost), visited); // le graphe parcouru atteint bien le maillon fautif d'origine
+        Assert.Contains(typeof(RetentionHost), visited); // the traversed graph does reach the original faulty link
     }
 }
 
-/// <summary>Revue sécurité v0.2 (M1) : les défenses optionnelles des constructeurs sont branchées en production.</summary>
+/// <summary>Security review v0.2 (M1): the optional defenses of the constructors are wired in production.</summary>
 public sealed class PrivateChannelWiringTests : IDisposable
 {
     private readonly string _data = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "odysee-wiring-" + Guid.NewGuid().ToString("N"));
@@ -156,6 +156,6 @@ public sealed class PrivateChannelWiringTests : IDisposable
         Assert.True(provider.GetRequiredService<OdyseeItemLookup>().VerifiesScope);
         Assert.True(provider.GetRequiredService<RetentionRegistries>().IsScopeBound);
         Assert.True(provider.GetRequiredService<ChannelRegistries>().IsScopeBound);
-        Assert.NotNull(provider.GetRequiredService<SlotAssignment>()); // M3 : résolu pour les canaux et la recherche
+        Assert.NotNull(provider.GetRequiredService<SlotAssignment>()); // M3: resolved for the channels and the search
     }
 }

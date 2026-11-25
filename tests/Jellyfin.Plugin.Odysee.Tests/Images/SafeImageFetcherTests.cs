@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Images;
 
-/// <summary>ADR-005 V2, V2 bis, V2 quater : récupérateur anti-SSRF, sans Internet.</summary>
+/// <summary>ADR-005 V2, V2 bis, V2 quater: anti-SSRF fetcher, without Internet.</summary>
 public sealed class SafeImageFetcherTests : IDisposable
 {
     private static readonly IPAddress _public = IPAddress.Parse("93.184.216.34");
@@ -116,17 +116,17 @@ public sealed class SafeImageFetcherTests : IDisposable
     [Fact]
     public async Task DnsRebinding_PublicThenPrivate_ConnectsOnlyToTheValidatedAddress()
     {
-        // Première résolution : publique ; la seconde (qui n'a jamais lieu pour la même connexion) serait privée.
+        // First resolution: public; the second (which never happens for the same connection) would be private.
         Dns("rebind.example.com", _public);
         Dns("rebind.example.com", IPAddress.Parse("127.0.0.1"));
         var fetcher = Create(_ => Respond("image/png", ImageBuilders.Png(10, 10)));
 
         var first = await fetcher.FetchAsync("https://rebind.example.com/a.png", CancellationToken.None);
         Assert.True(first.IsSuccess);
-        Assert.Single(_resolved); // une seule résolution par connexion
-        Assert.Equal([_public], _connected); // et la connexion va à l'adresse validée
+        Assert.Single(_resolved); // a single resolution per connection
+        Assert.Equal([_public], _connected); // and the connection goes to the validated address
 
-        // Une nouvelle connexion résout à nouveau : désormais privée, donc refusée.
+        // A new connection resolves again: now private, hence refused.
         var second = await fetcher.FetchAsync("https://rebind.example.com/a.png", CancellationToken.None);
         Assert.Equal(ImageFetchStatus.ForbiddenAddress, second.Status);
         Assert.Equal([_public], _connected);
@@ -165,7 +165,7 @@ public sealed class SafeImageFetcherTests : IDisposable
             : Respond("image/png", ImageBuilders.Png(10, 10)));
         var result = await fetcher.FetchAsync("https://cdn.example.com/a.png", CancellationToken.None);
         Assert.Equal(ImageFetchStatus.ForbiddenAddress, result.Status);
-        Assert.Equal([_public], _connected); // seule la première connexion (publique) a eu lieu
+        Assert.Equal([_public], _connected); // only the first (public) connection took place
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public sealed class SafeImageFetcherTests : IDisposable
         var forged = Create(_ => Respond("image/png", html));
         Assert.Equal(ImageFetchStatus.BadImage, (await forged.FetchAsync("https://cdn.example.com/a.png", CancellationToken.None)).Status);
 
-        // Type annoncé PNG mais octets JPEG : incohérent.
+        // Declared type PNG but JPEG bytes: inconsistent.
         var mismatch = Create(_ => Respond("image/png", ImageBuilders.Jpeg(10, 10)));
         Assert.Equal(ImageFetchStatus.BadImage, (await mismatch.FetchAsync("https://cdn.example.com/a.png", CancellationToken.None)).Status);
     }
@@ -303,7 +303,7 @@ public sealed class SafeImageFetcherTests : IDisposable
     [Fact]
     public async Task RealHandler_RefusesLoopbackBeforeAnyConnection()
     {
-        // Gestionnaire réel (SocketsHttpHandler + ConnectCallback), résolveur et connecteur factices.
+        // Real handler (SocketsHttpHandler + ConnectCallback), fake resolver and connector.
         var connections = 0;
         var fetcher = Track(new SafeImageFetcher(
             NullLogger<SafeImageFetcher>.Instance,
@@ -353,7 +353,7 @@ public sealed class SafeImageFetcherTests : IDisposable
     [Fact]
     public void RealHandler_IsConfiguredWithoutProxyRedirectOrCookies()
     {
-        // Le gestionnaire réel du récupérateur (même fabrique que le constructeur public), résolveur et connecteur factices.
+        // The fetcher's real handler (same factory as the public constructor), fake resolver and connector.
         using var handler = SafeImageFetcher.CreateHandler(
             (_, _) => Task.FromResult(new[] { _public }),
             (_, _, _) => throw new IOException("no network"));
@@ -392,7 +392,7 @@ public sealed class SafeImageFetcherTests : IDisposable
 
         var valid = await fetcher.FetchAsync("https://b.example.com/a.png", CancellationToken.None);
         Assert.Equal(ImageFetchStatus.NetworkError, valid.Status);
-        Assert.Equal(2, resolutions); // une seule résolution par tentative de connexion
+        Assert.Equal(2, resolutions); // a single resolution per connection attempt
         Assert.Equal([(_public, 443)], connections);
     }
 
@@ -413,7 +413,7 @@ public sealed class SafeImageFetcherTests : IDisposable
     [Fact]
     public async Task RealHandler_WithSystemResolver_RefusesLocalhost()
     {
-        // Aucun accès Internet nécessaire : « localhost » se résout localement vers une adresse de bouclage.
+        // No Internet access needed: "localhost" resolves locally to a loopback address.
         var fetcher = Track(new SafeImageFetcher(NullLogger<SafeImageFetcher>.Instance, null, null, null, null, null));
         var result = await fetcher.FetchAsync("https://localhost/a.png", CancellationToken.None);
         Assert.Contains(result.Status, new[] { ImageFetchStatus.ForbiddenAddress, ImageFetchStatus.NetworkError });
@@ -461,8 +461,8 @@ public sealed class SafeImageFetcherTests : IDisposable
     }
 
     /// <summary>
-    /// Fabrique un récupérateur dont le gestionnaire joue le rôle du <c>SocketsHttpHandler</c> : pour chaque requête,
-    /// il exécute d'abord la même logique de connexion que le <c>ConnectCallback</c> (résolution, politique, connexion).
+    /// Builds a fetcher whose handler plays the role of the <c>SocketsHttpHandler</c>: for each request,
+    /// it first runs the same connection logic as the <c>ConnectCallback</c> (resolution, policy, connection).
     /// </summary>
     private SafeImageFetcher Create(
         Func<HttpRequestMessage, HttpResponseMessage> respond,
@@ -503,7 +503,7 @@ public sealed class SafeImageFetcherTests : IDisposable
             => _send(request, cancellationToken);
     }
 
-    /// <summary>Contenu sans Content-Length (transfert segmenté) : en-tête valide puis remplissage.</summary>
+    /// <summary>Content without Content-Length (chunked transfer): valid header then padding.</summary>
     private sealed class NoLengthContent : HttpContent
     {
         private readonly byte[] _head;

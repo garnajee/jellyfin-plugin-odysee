@@ -15,7 +15,7 @@ public class ClaimMapperTests
     {
         var a = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
         var claim = Claims.Free();
-        claim.Value!.Title = "Titre modifié";
+        claim.Value!.Title = "Modified title";
         var b = ClaimMapper.ToChannelItem(claim, ExternalId);
         Assert.Equal(ExternalId, a.Id);
         Assert.NotEqual(Claims.FreeId, a.Id);
@@ -65,14 +65,14 @@ public class ClaimMapperTests
     [Fact]
     public void NoSourceIsSaved_DynamicModel()
     {
-        // ADR-003 §2 : la source est fournie à la lecture par le rappel dynamique ; rien n'est enregistré par l'hôte.
+        // ADR-003 §2: the source is provided at playback time by the dynamic callback; nothing is saved by the host.
         Assert.Empty(ClaimMapper.ToChannelItem(Claims.Free(), ExternalId).MediaSources);
     }
 
     [Fact]
     public void DateModified_CarriesTheSourceModelOffset()
     {
-        // Le décalage force ChannelManager à mettre à jour les éléments déjà enregistrés (Path effacé, JSON supprimé).
+        // The shift forces ChannelManager to update the already saved items (Path cleared, JSON removed).
         var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(Claims.Free().Timestamp!.Value).UtcDateTime + ClaimMapper.SourceModelOffset, item.DateModified);
     }

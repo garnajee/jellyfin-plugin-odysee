@@ -12,8 +12,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
 /// <summary>
-/// ADR-002 §6 bis (RS-F1, RS-F7), ADR-005 §1 : aucune URL d'éditeur dans un champ produit, description en texte brut,
-/// éléments indisponibles sans source.
+/// ADR-002 §6 bis (RS-F1, RS-F7), ADR-005 §1: no publisher URL in a product field, description as plain text,
+/// unavailable items without a source.
 /// </summary>
 public class ClaimMapperPublisherTextTests
 {
@@ -21,21 +21,21 @@ public class ClaimMapperPublisherTextTests
     private const string TrapUrl = "https://" + Trap + "/x?a=1";
     private static readonly string ExternalId = ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId);
 
-    /// <summary>Seule exception : la description, convertie en texte brut où l'URL n'est qu'un texte non cliquable (§6 bis).</summary>
+    /// <summary>Only exception: the description, converted to plain text where the URL is merely non-clickable text (§6 bis).</summary>
     private static readonly (Type Type, string Property)[] _allowed = [(typeof(ChannelItemInfo), nameof(ChannelItemInfo.Overview))];
 
     private static OdyseeClaim Hostile()
     {
         var claim = Claims.Free();
         claim.Value!.Title = "Titre " + TrapUrl;
-        claim.Value.Description = "Voir [ici](" + TrapUrl + ") ![img](" + TrapUrl + ") <a href=\"" + TrapUrl + "\">x</a> " + TrapUrl;
+        claim.Value.Description = "See [here](" + TrapUrl + ") ![img](" + TrapUrl + ") <a href=\"" + TrapUrl + "\">x</a> " + TrapUrl;
         claim.Value.Thumbnail!.Url = TrapUrl + "/thumb.png";
-        claim.Value.Tags = new List<string> { "ok", TrapUrl, "avant " + TrapUrl + " après", "c:disable-comments" };
+        claim.Value.Tags = new List<string> { "ok", TrapUrl, "before " + TrapUrl + " after", "c:disable-comments" };
         claim.SigningChannel = new SigningChannel
         {
             ClaimId = "8",
             Name = "@" + TrapUrl,
-            Value = new SigningChannelValue { Title = "Chaîne " + TrapUrl },
+            Value = new SigningChannelValue { Title = "Show " + TrapUrl },
         };
         return claim;
     }
@@ -165,7 +165,7 @@ public class ClaimMapperPublisherTextTests
         Assert.DoesNotContain("<", item.Overview, StringComparison.Ordinal);
         Assert.DoesNotContain("![", item.Overview, StringComparison.Ordinal);
         Assert.DoesNotContain("](", item.Overview, StringComparison.Ordinal);
-        Assert.Contains("ici (" + TrapUrl + ")", item.Overview, StringComparison.Ordinal);
+        Assert.Contains("here (" + TrapUrl + ")", item.Overview, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -195,9 +195,9 @@ public class ClaimMapperPublisherTextTests
         var claim = Hostile();
         claim.Value!.Description = null;
         var item = ClaimMapper.ToChannelItem(claim, ExternalId);
-        Assert.Equal(item.HomePageUrl + "\nChannel: Chaîne", item.Overview); // English by default
+        Assert.Equal(item.HomePageUrl + "\nChannel: Show", item.Overview); // English by default
         Assert.DoesNotContain(Trap, item.Overview, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(item.HomePageUrl + "\nChaîne : Chaîne", ClaimMapper.ToChannelItem(claim, ExternalId, language: "fr").Overview);
+        Assert.Equal(item.HomePageUrl + "\nChaîne : Show", ClaimMapper.ToChannelItem(claim, ExternalId, language: "fr").Overview);
     }
 
     [Theory]
@@ -236,7 +236,7 @@ public class ClaimMapperPublisherTextTests
         var item = ClaimMapper.ToChannelItem(Hostile(), ExternalId);
         Assert.DoesNotContain(ContentPolicy.UnavailableTag, item.Tags);
         Assert.Empty(item.MediaSources);
-        Assert.Equal(new[] { "ok", "avant après" }, item.Tags);
+        Assert.Equal(new[] { "ok", "before after" }, item.Tags);
     }
 
     [Fact]

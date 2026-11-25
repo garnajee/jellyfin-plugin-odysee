@@ -40,7 +40,7 @@ public class OdyseeThumbnailUrlBuilderTests
     {
         Assert.Null(_builder.Build(new Uri("https://thumbs.odycdn.com/" + new string('a', 2100)), 390, 220));
 
-        // Le « | » (séparateur de ConvertImageToLocal) ne survit jamais dans l'URL produite : il reste encodé.
+        // The "|" (ConvertImageToLocal separator) never survives in the produced URL: it stays encoded.
         var piped = _builder.Build(new Uri("https://thumbs.odycdn.com/a%7Cb|c.png"), 390, 220);
         Assert.DoesNotContain('|', piped!.AbsoluteUri);
         Assert.True(SafeImageFetcher.TryValidateUrl(piped.AbsoluteUri, out _));

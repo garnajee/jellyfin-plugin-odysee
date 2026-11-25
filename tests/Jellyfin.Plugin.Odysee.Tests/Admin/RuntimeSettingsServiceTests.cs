@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Admin;
 
-/// <summary>Les réglages d'administration atteignent réellement le limiteur et le cache disque (ADR-006 §2).</summary>
+/// <summary>The administration settings really reach the limiter and the disk cache (ADR-006 §2).</summary>
 public sealed class RuntimeSettingsServiceTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "odysee-rss-" + Guid.NewGuid().ToString("N"));
@@ -37,9 +37,9 @@ public sealed class RuntimeSettingsServiceTests : IDisposable
         Assert.Equal(8, options.MaxRelaysGlobal);
         Assert.Equal(12, options.GlobalRssResolutionsPerWindow);
         Assert.Equal(TimeSpan.FromMinutes(90), options.RelayLeaseMaxAge);
-        Assert.Equal(2, options.MaxRelaysPerUser); // fixe : jamais exposé
+        Assert.Equal(2, options.MaxRelaysPerUser); // fixed: never exposed
 
-        // Même une configuration non normalisée ne sort pas des bornes.
+        // Even a non-normalized configuration stays within bounds.
         RuntimeSettingsService.ApplyTo(new PluginConfiguration { GlobalNewClaimsPerWindow = 500, RateWindowSeconds = 0, MaxRelaysGlobal = 99, RelayLeaseMaxMinutes = 0 }, options);
         Assert.Equal(10, options.GlobalNewClaimsPerWindow);
         Assert.Equal(TimeSpan.FromSeconds(30), options.Window);
@@ -85,7 +85,7 @@ public sealed class RuntimeSettingsServiceTests : IDisposable
         Assert.Equal(50_000_000, stats.MaxBytes);
         Assert.True(stats.Bytes <= 50_000_000);
         Assert.True(stats.Evictions >= 1);
-        disk.SetMaxMegabytes(10_000); // jamais au-delà de 500 Mo
+        disk.SetMaxMegabytes(10_000); // never beyond 500 MB
         Assert.Equal(500_000_000, disk.MaxBytes);
     }
 }

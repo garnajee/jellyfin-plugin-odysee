@@ -13,25 +13,25 @@ public class TagNormalizerTests
     [InlineData("ns\u200Bfw", "nsfw")] // U+200B ZERO WIDTH SPACE (Cf)
     [InlineData("ns\u200C\u200Dfw", "nsfw")] // ZWNJ, ZWJ
     [InlineData("\uFEFFnsfw", "nsfw")] // BOM
-    [InlineData("ns\u00ADfw", "nsfw")] // trait d'union conditionnel
+    [InlineData("ns\u00ADfw", "nsfw")] // soft hyphen
     [InlineData("ns\u2060fw", "nsfw")] // WORD JOINER
-    [InlineData("nsfw\U000E0041\U000E007F", "nsfw")] // caractères « tag » hors du plan de base
-    [InlineData("ＮＳＦＷ", "nsfw")] // pleine largeur (NFKC)
-    [InlineData("c：members-only", "c:members-only")] // deux-points pleine largeur
+    [InlineData("nsfw\U000E0041\U000E007F", "nsfw")] // "tag" characters outside the basic plane
+    [InlineData("ＮＳＦＷ", "nsfw")] // full width (NFKC)
+    [InlineData("c：members-only", "c:members-only")] // full-width colon
     [InlineData("c:mem\u200Bbers-only", "c:members-only")]
     [InlineData("  c:unlisted  ", "c:unlisted")]
     [InlineData("big   boobs", "big boobs")]
     [InlineData("big\tboobs", "big boobs")]
-    [InlineData("big\u00A0boobs", "big boobs")] // espace insécable
-    [InlineData("big\u2003boobs", "big boobs")] // espace cadratin
+    [InlineData("big\u00A0boobs", "big boobs")] // non-breaking space
+    [InlineData("big\u2003boobs", "big boobs")] // em space
     [InlineData("big\u200B \u200Bboobs", "big boobs")]
-    [InlineData("a\u0001b", "ab")] // contrôle (Cc)
+    [InlineData("a\u0001b", "ab")] // control (Cc)
     [InlineData("ﬁlm", "film")] // ligature
     [InlineData("Ⅻ", "xii")]
-    [InlineData("nsf\u034Fw", "nsfw")] // COMBINING GRAPHEME JOINER (Mn, ignorable par défaut)
-    [InlineData("nsfw\uFE0F", "nsfw")] // sélecteur de variante (Mn)
-    [InlineData("nsfw\U000E0100", "nsfw")] // sélecteur de variante supplémentaire
-    [InlineData("nsfw\u3164", "nsfw")] // HANGUL FILLER (Lo, ramené à U+1160 par NFKC)
+    [InlineData("nsf\u034Fw", "nsfw")] // COMBINING GRAPHEME JOINER (Mn, default ignorable)
+    [InlineData("nsfw\uFE0F", "nsfw")] // variation selector (Mn)
+    [InlineData("nsfw\U000E0100", "nsfw")] // supplementary variation selector
+    [InlineData("nsfw\u3164", "nsfw")] // HANGUL FILLER (Lo, mapped to U+1160 by NFKC)
     [InlineData("ns\uFFA0fw", "nsfw")] // HALFWIDTH HANGUL FILLER
     [InlineData("ns\u115Ffw", "nsfw")]
     [InlineData("ns\u17B4fw", "nsfw")]
@@ -55,8 +55,8 @@ public class TagNormalizerTests
     }
 
     [Theory]
-    [InlineData("nsfw\uD800")] // demi-paire haute isolée
-    [InlineData("\uDC00nsfw")] // demi-paire basse isolée
+    [InlineData("nsfw\uD800")] // lone high surrogate
+    [InlineData("\uDC00nsfw")] // lone low surrogate
     public void LoneSurrogate_IsUnreadable_AndDoesNotThrow(string raw)
     {
         Assert.False(TagNormalizer.TryNormalize(raw, out var normalized));

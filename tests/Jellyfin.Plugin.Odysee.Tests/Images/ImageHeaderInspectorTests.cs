@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Images;
 
-/// <summary>ADR-005 V2 bis (RS-M8) : dimensions lues dans l'en-tête, bombes refusées.</summary>
+/// <summary>ADR-005 V2 bis (RS-M8): dimensions read from the header, bombs refused.</summary>
 public class ImageHeaderInspectorTests
 {
     private static byte[] ApngWith(uint frames)
@@ -38,12 +38,12 @@ public class ImageHeaderInspectorTests
     public void WebP_AnimatedVp8x_IsRefused()
     {
         var data = ImageBuilders.WebPExtended(100, 100);
-        data[20] = 0x02; // drapeau d'animation
+        data[20] = 0x02; // animation flag
         var result = ImageHeaderInspector.Inspect(data);
         Assert.False(result.Accepted);
         Assert.Equal(DetectedImageFormat.WebP, result.Format);
 
-        data[20] = 0x10; // métadonnées sans animation : accepté
+        data[20] = 0x10; // metadata without animation: accepted
         Assert.True(ImageHeaderInspector.Inspect(data).Accepted);
     }
 

@@ -8,8 +8,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Domain;
 
 /// <summary>
-/// ADR-002 V1 : formule d'identité figée. Valeurs attendues calculées indépendamment (Python : hmac/sha256,
-/// md5 de l'UTF-16LE, uuid bytes_le) et recoupées avec l'implémentation de Jellyfin (BaseExtensions.GetMD5).
+/// ADR-002 V1: frozen identity formula. Expected values computed independently (Python: hmac/sha256,
+/// md5 of the UTF-16LE, uuid bytes_le) and cross-checked with Jellyfin's implementation (BaseExtensions.GetMD5).
 /// </summary>
 public class ItemIdentityTests
 {
@@ -27,7 +27,7 @@ public class ItemIdentityTests
     [Fact]
     public void VideoId_MatchesJellyfinFormula()
     {
-        // ChannelManager.GetIdToHash + LibraryManager.GetNewItemId (v12.4), avec la vraie GetMD5 de Jellyfin.
+        // ChannelManager.GetIdToHash + LibraryManager.GetNewItemId (v12.4), with Jellyfin's real GetMD5.
         var external = ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId);
         var expected = (typeof(Video).FullName + external + "Odysee" + "16").GetMD5();
         Assert.Equal(expected, ItemIdentity.ComputeVideoId(external));
@@ -39,7 +39,7 @@ public class ItemIdentityTests
     [Fact]
     public void ChannelId_IsPinned_AndMatchesARealContainerValue()
     {
-        // 76d3c4b7… est l'Id du canal relevé dans le conteneur Jellyfin 12.4 du prototype (.work/ids.txt, phase 0).
+        // 76d3c4b7... is the channel Id observed in the prototype's Jellyfin 12.4 container (.work/ids.txt, phase 0).
         Assert.Equal(Guid.Parse("76d3c4b740c982f3292bc89c6466f626"), ItemIdentity.ComputeChannelId());
         Assert.Equal(("MediaBrowser.Controller.Channels.Channel" + "Channel Odysee").GetMD5(), ItemIdentity.ComputeChannelId());
     }
@@ -86,11 +86,11 @@ public class ItemIdentityTests
     [Fact]
     public void ExternalId_DependsOnlyOnTheClaimId_NotOnTheName()
     {
-        // L'API ne prend que le claim_id : le nom, le titre et la chaîne ne peuvent pas entrer dans l'Id.
+        // The API only takes the claim_id: the name, the title and the channel cannot enter the Id.
         var a = Claims.Free();
         var b = Claims.Free();
-        b.Name = "autre-nom";
-        b.Value!.Title = "Autre titre";
+        b.Name = "other-name";
+        b.Value!.Title = "Other title";
         Assert.Equal(
             ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), a.ClaimId!),
             ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), b.ClaimId!));

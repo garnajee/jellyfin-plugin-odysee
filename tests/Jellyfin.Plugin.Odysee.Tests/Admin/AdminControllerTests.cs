@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Admin;
 
-/// <summary>ADR-006 V1 (politique), V2 (page statique), V4, V7, V8 au niveau du contrôleur.</summary>
+/// <summary>ADR-006 V1 (policy), V2 (static page), V4, V7, V8 at the controller level.</summary>
 public sealed class AdminControllerTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "odysee-admin-" + Guid.NewGuid().ToString("N"));
@@ -65,11 +65,11 @@ public sealed class AdminControllerTests : IDisposable
         var gate = new PlaybackGate(new PrivateFixture(Proxy.Create<ILibraryManager>((_, _) => null)).Lookup, new TestVerifier());
         var user = Guid.Parse("9b2f1c3e-aaaa-4bbb-8ccc-1234567890ab");
         var key = gate.UserKey(user);
-        Assert.Equal(key, gate.UserKey(user)); // stable pour un même utilisateur
+        Assert.Equal(key, gate.UserKey(user)); // stable for the same user
         Assert.Matches("^[0-9a-f]{8}$", key);
         using var first = _limiter.TryAcquireRelay(key);
-        Assert.Null(_limiter.TryAcquireRelay(key)); // refus ventilé par empreinte
-        _limiter.TryAcquireRelay("Alice Martin"); // clé hors format : jamais exposée telle quelle
+        Assert.Null(_limiter.TryAcquireRelay(key)); // refusal broken down by fingerprint
+        _limiter.TryAcquireRelay("Alice Martin"); // out-of-format key: never exposed as is
         using var second = _limiter.TryAcquireRelay("Alice Martin");
         _metrics.RecordCall(OdyseeCapability.Catalog, true, TimeSpan.FromMilliseconds(120));
 
@@ -138,10 +138,10 @@ public sealed class AdminControllerTests : IDisposable
     public void IdentityReset_WhenDisabled_WithTheConfirmation_IsAccepted()
     {
         _identity.Available = false;
-        _identity.Reason = "clé d'identité absente";
+        _identity.Reason = "identity key missing";
         var controller = Controller();
         Assert.False(controller.Stats().Value!.IdentityAvailable);
-        Assert.Equal("clé d'identité absente", controller.Stats().Value!.IdentityReason);
+        Assert.Equal("identity key missing", controller.Stats().Value!.IdentityReason);
         Assert.IsType<NoContentResult>(controller.ResetIdentityKey(new IdentityResetRequest { Confirm = AdminController.ResetConfirmation }));
         Assert.True(controller.Stats().Value!.IdentityAvailable);
     }
@@ -160,7 +160,7 @@ public sealed class AdminControllerTests : IDisposable
         Assert.Contains("Odysee/Admin/Stats", html, StringComparison.Ordinal);
         Assert.Contains("PathApiKey", html, StringComparison.Ordinal);
 
-        // V2 : aucune donnée intégrée (la ressource est servie sans authentification) : ni jeton, ni clé, ni Id d'utilisateur.
+        // V2: no embedded data (the resource is served without authentication): no token, no key, no user Id.
         Assert.DoesNotMatch(new Regex("[0-9a-f]{32,}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
         Assert.DoesNotMatch(new Regex(@"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOptions.IgnoreCase), html.Replace("06d7b1df-69e7-40e5-af4c-ee7cc61b99a2", string.Empty, StringComparison.Ordinal));
         Assert.DoesNotContain("innerHTML", html, StringComparison.Ordinal);

@@ -17,7 +17,7 @@ public class LighthouseClientTests
 
     private static HttpResponseMessage Hits(string json)
     {
-        // Content-Type atypique de lighthouse (api-inventory §2.1) : la réponse doit rester lisible.
+        // Atypical Content-Type from lighthouse (api-inventory §2.1): the response must remain readable.
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
         response.Content.Headers.TryAddWithoutValidation("Content-Type", "application/json; charset=utf-8; application/x-www-form-urlencoded");
         return response;
@@ -75,7 +75,7 @@ public class LighthouseClientTests
         var ex = await Assert.ThrowsAsync<OdyseeApiException>(() => Create(handler).SearchAsync("very-private-term", 0, 10, CancellationToken.None));
         Assert.Equal(503, ex.StatusCode);
         Assert.DoesNotContain("private", ex.Message, StringComparison.Ordinal);
-        Assert.Equal(2, handler.Requests.Count); // 503 : un réessai
+        Assert.Equal(2, handler.Requests.Count); // 503: one retry
     }
 
     [Fact]

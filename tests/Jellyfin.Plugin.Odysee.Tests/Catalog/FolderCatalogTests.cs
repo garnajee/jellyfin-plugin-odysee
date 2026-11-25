@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>Contenu des dossiers : garde appliquée à chaque claim reçu, sur-échantillonnage, cache, ordre lighthouse.</summary>
+/// <summary>Folder content: guard applied to every received claim, oversampling, cache, lighthouse order.</summary>
 public class FolderCatalogTests
 {
     private sealed class FakeCatalog : IOdyseeCatalogApi

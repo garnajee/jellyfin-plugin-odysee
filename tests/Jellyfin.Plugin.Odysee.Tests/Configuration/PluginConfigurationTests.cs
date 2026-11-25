@@ -16,12 +16,12 @@ public class PluginConfigurationTests
     [Fact]
     public void Configuration_HasNoSecretProperty()
     {
-        // Audit F6, ADR-006 §2 : la configuration est renvoyée à tout administrateur par /Plugins/{id}/Configuration.
+        // Audit F6, ADR-006 §2: the configuration is returned to any administrator by /Plugins/{id}/Configuration.
         var properties = typeof(PluginConfiguration).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
         Assert.NotEmpty(properties);
         foreach (var property in properties)
         {
-            Assert.False(_secretName.IsMatch(property.Name), "Propriété suspecte : " + property.Name);
+            Assert.False(_secretName.IsMatch(property.Name), "Suspicious property: " + property.Name);
             Assert.NotEqual(typeof(byte[]), property.PropertyType);
         }
 
@@ -132,7 +132,7 @@ public class PluginConfigurationTests
     [Fact]
     public void LegacyXml_WithSecret_IsReadWithoutIt_AndNotWrittenBack()
     {
-        // L'ancien champ est ignoré à la lecture, donc absent à la première sauvegarde (migration ConfigVersion).
+        // The old field is ignored on read, hence absent on the first save (ConfigVersion migration).
         const string legacy = "<?xml version=\"1.0\"?><PluginConfiguration xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><AssumedVideoCodec>h264</AssumedVideoCodec><PlayTokenSecret>SECRETVALUE</PlayTokenSecret><PlayTokenLifetimeHours>8</PlayTokenLifetimeHours></PluginConfiguration>";
         var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
         using var text = new System.IO.StringReader(legacy);

@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>ADR-002 §3 et §3 bis : registre, contenu du dossier de conservation, recréation et élagage.</summary>
+/// <summary>ADR-002 §3 and §3 bis: registry, content of the retention folder, recreation and pruning.</summary>
 public sealed class RetentionTests : IDisposable
 {
     private static readonly string _a = new('a', 40);
@@ -37,7 +37,7 @@ public sealed class RetentionTests : IDisposable
 
     public RetentionTests()
     {
-        _slots.Store.GetOrAssign(PrivateFixture.Owner); // emplacement 0
+        _slots.Store.GetOrAssign(PrivateFixture.Owner); // slot 0
         _host.Owner = PrivateFixture.Owner;
     }
 
@@ -93,7 +93,7 @@ public sealed class RetentionTests : IDisposable
         return service;
     }
 
-    // ----- registre -----
+    // ----- registry -----
     [Fact]
     public async Task Registry_PersistsClaimsAndGeneration_In0600_WithNoUserId()
     {
@@ -167,7 +167,7 @@ public sealed class RetentionTests : IDisposable
         Assert.True(Set.For(1).Contains(_b));
     }
 
-    // ----- contenu du dossier -----
+    // ----- folder content -----
     private RetentionCatalog NewCatalog(out List<IReadOnlyList<string>> hydrated)
     {
         var calls = new List<IReadOnlyList<string>>();
@@ -186,9 +186,9 @@ public sealed class RetentionTests : IDisposable
     public async Task Folder_ListsMissingClaims_AndOwnChildren_ButNeverStealsAnItemFromAnotherParent()
     {
         var registry = Set.For(0);
-        registry.Touch(_a, _time.Now); // absent de la base
-        registry.Touch(_b, _time.Now); // enfant de « Conservées »
-        registry.Touch(_c, _time.Now); // encore dans « Tendances »
+        registry.Touch(_a, _time.Now); // absent from the database
+        registry.Touch(_b, _time.Now); // child of "Retained"
+        registry.Touch(_c, _time.Now); // still in "Trending"
         _host.Present[_host.GetVideoId(0, Ext(_b))] = _host.GetKeptFolderId(0);
         _host.Present[_host.GetVideoId(0, Ext(_c))] = Guid.NewGuid();
 
@@ -215,8 +215,8 @@ public sealed class RetentionTests : IDisposable
         service.Track(0, PrivateFixture.Owner, "forged", _b, resumable: true, played: false, favorite: false);
         service.Track(0, PrivateFixture.Owner, Ext(_c), _c, resumable: false, played: false, favorite: false);
         service.Track(0, PrivateFixture.Owner, "ext-x", null, resumable: true, played: false, favorite: false);
-        service.Track(0, PrivateFixture.Other, Ext(_c), _c, resumable: true, played: false, favorite: false); // pas le propriétaire
-        service.Track(1, PrivateFixture.Owner, Ext(_c), _c, resumable: true, played: false, favorite: false); // autre emplacement
+        service.Track(0, PrivateFixture.Other, Ext(_c), _c, resumable: true, played: false, favorite: false); // not the owner
+        service.Track(1, PrivateFixture.Owner, Ext(_c), _c, resumable: true, played: false, favorite: false); // other slot
         await Set.FlushAllAsync(default);
         Assert.Equal(new[] { _a }, Set.For(0).Claims);
         Assert.Empty(Set.For(1).Claims);
@@ -241,7 +241,7 @@ public sealed class RetentionTests : IDisposable
 
         service.OnRemoved(0, Ext(_a), _a);
 
-        Assert.Empty(_host.Refreshes); // l'événement rend la main sans appeler l'hôte
+        Assert.Empty(_host.Refreshes); // the event returns without calling the host
         release.SetResult();
         await service.LastScheduled!;
         Assert.Equal(0, Assert.Single(_host.Refreshes));
@@ -260,7 +260,7 @@ public sealed class RetentionTests : IDisposable
         await service.LastScheduled!;
         Assert.Single(_host.Refreshes);
 
-        service.OnRemoved(0, Ext(_a), _a); // seconde recréation
+        service.OnRemoved(0, Ext(_a), _a); // second recreation
         await service.LastScheduled!;
         Assert.Equal(2, _host.Refreshes.Count);
     }
@@ -282,7 +282,7 @@ public sealed class RetentionTests : IDisposable
     public async Task Refresh_IsSuspended_WhenTheIdentityKeyIsUnavailable_OrTheSlotIsFree()
     {
         var service = NewService();
-        await service.RefreshAsync(5, "test", default); // emplacement libre
+        await service.RefreshAsync(5, "test", default); // free slot
         _identity.IsAvailable = false;
         await service.RefreshAsync(0, "test", default);
         Assert.Empty(_host.Refreshes);
@@ -305,7 +305,7 @@ public sealed class RetentionTests : IDisposable
             registry.Touch(claim, _time.Now - TimeSpan.FromDays(60));
         }
 
-        registry.Touch(new string('e', 40), _time.Now - TimeSpan.FromDays(2)); // absent de la base, récent
+        registry.Touch(new string('e', 40), _time.Now - TimeSpan.FromDays(2)); // absent from the database, recent
         _host.Activity[_host.GetVideoId(0, Ext(_a))] = new ItemActivity(true, false, false);
         _host.Activity[_host.GetVideoId(0, Ext(_b))] = new ItemActivity(false, true, false);
         _host.Activity[_host.GetVideoId(0, Ext(_c))] = new ItemActivity(false, false, true);

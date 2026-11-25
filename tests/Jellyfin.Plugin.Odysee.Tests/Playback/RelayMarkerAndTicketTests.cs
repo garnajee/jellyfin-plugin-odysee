@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
-/// <summary>Marqueur de relais (RS-F4) et ticket à usage unique (RS-M1) du point loopback (V5).</summary>
+/// <summary>Relay marker (RS-F4) and single-use ticket (RS-M1) of the loopback endpoint (V5).</summary>
 public class RelayMarkerAndTicketTests
 {
     private const string OtherClaim = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -32,7 +32,7 @@ public class RelayMarkerAndTicketTests
         var ua = marker.BuildUserAgent(Claims.FreeId);
         Assert.True(marker.IsValid(Claims.FreeId, ua));
         time.Now += TimeSpan.FromHours(1);
-        Assert.True(marker.IsValid(Claims.FreeId, ua)); // source restée en cache 5 min à cheval sur l'heure
+        Assert.True(marker.IsValid(Claims.FreeId, ua)); // source kept in cache for 5 min, straddling the hour
         time.Now += TimeSpan.FromHours(1);
         Assert.False(marker.IsValid(Claims.FreeId, ua));
     }
@@ -65,11 +65,11 @@ public class RelayMarkerAndTicketTests
     public void Ticket_IsConsumedOnce()
     {
         var store = new RelayTicketStore(new FixedTimeProvider(Claims.Now));
-        Assert.False(store.TryConsume(Claims.FreeId)); // sans ticket
+        Assert.False(store.TryConsume(Claims.FreeId)); // without a ticket
         store.Issue(Claims.FreeId, "u");
-        Assert.False(store.TryConsume(OtherClaim)); // ticket d'un autre claim
+        Assert.False(store.TryConsume(OtherClaim)); // ticket of another claim
         Assert.True(store.TryConsume(Claims.FreeId));
-        Assert.False(store.TryConsume(Claims.FreeId)); // déjà consommé
+        Assert.False(store.TryConsume(Claims.FreeId)); // already consumed
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class RelayMarkerAndTicketTests
         store.Issue(Claims.FreeId, "u1");
         time.Now += TimeSpan.FromSeconds(5);
         store.Issue(Claims.FreeId, "u2");
-        time.Now += TimeSpan.FromSeconds(6); // le premier a expiré
+        time.Now += TimeSpan.FromSeconds(6); // the first one has expired
         Assert.True(store.TryConsume(Claims.FreeId));
         Assert.False(store.TryConsume(Claims.FreeId));
         Assert.Equal(1, store.ExpiredCount);

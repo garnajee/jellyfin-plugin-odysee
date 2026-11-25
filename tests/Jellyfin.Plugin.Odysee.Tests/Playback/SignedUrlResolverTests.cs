@@ -13,7 +13,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
-/// <summary>Résolution de l'URL signée (ADR-003 §3c, §8, §9 ; V5 quinquies, V8 ; réserve M1).</summary>
+/// <summary>Signed URL resolution (ADR-003 §3c, §8, §9; V5 quinquies, V8; reservation M1).</summary>
 public class SignedUrlResolverTests
 {
     private static string Location(long exp) =>
@@ -72,7 +72,7 @@ public class SignedUrlResolverTests
         Assert.True(second.FromCache);
         Assert.Equal(Claims.SdHash, first.SdHash);
         Assert.Equal(1, s.RssCalls);
-        Assert.Equal("SignedUrlResult(Ok)", first.ToString()); // jamais l'URL dans une chaîne
+        Assert.Equal("SignedUrlResult(Ok)", first.ToString()); // never the URL in a string
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public class SignedUrlResolverTests
     [Fact]
     public async Task CachedUrl_IsRefused_WhenTheClaimBecamePaid_BeforeTheUrlExpires()
     {
-        // Revue L7, F3 : la garde est réévaluée sur le claim relu (60 s) même quand l'URL vient du cache.
+        // Review L7, F3: the guard is re-evaluated on the re-read claim (60 s) even when the URL comes from the cache.
         var claim = Claims.Free();
         var s = Create(claim);
         s.Limiter.TryReserve("u", Claims.FreeId);
@@ -192,12 +192,12 @@ public class SignedUrlResolverTests
         Assert.True((await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None)).FromCache);
 
         claim.Value!.Tags = new() { "c:members-only" };
-        s.Time.Now += TimeSpan.FromSeconds(61); // < 5 min : l'URL est encore valide
+        s.Time.Now += TimeSpan.FromSeconds(61); // < 5 min: the URL is still valid
         var refused = await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None);
         Assert.Equal(SignedUrlStatus.GuardRefused, refused.Status);
         Assert.Null(refused.Url);
 
-        // L'URL a été oubliée : un retour à l'état gratuit ne la ressert pas sans nouvelle résolution.
+        // The URL was forgotten: a return to the free state does not serve it again without a new resolution.
         claim.Value!.Tags = new();
         s.Time.Now += TimeSpan.FromSeconds(61);
         Assert.False((await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None)).FromCache);
@@ -231,7 +231,7 @@ public class SignedUrlResolverTests
         var options = new RateLimiterOptions { GlobalRssResolutionsPerWindow = 2 };
         var s = Create(Claims.Free(), options: options);
         s.Limiter.TryReserve("u", Claims.FreeId);
-        s.Limiter.Confirm("u", Claims.FreeId); // claim engagé : d'ordinaire re-résolu sans limite
+        s.Limiter.Confirm("u", Claims.FreeId); // committed claim: usually re-resolved without limit
         for (var i = 0; i < 2; i++)
         {
             Assert.Equal(SignedUrlStatus.Ok, (await s.Resolver.ResolveAsync(Claims.FreeId, false, CancellationToken.None)).Status);

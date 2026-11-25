@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>ADR-002 V1 bis : contrôles de la clé d'identité (jamais de régénération silencieuse).</summary>
+/// <summary>ADR-002 V1 bis: identity key checks (never a silent regeneration).</summary>
 public class ItemIdentityProviderTests
 {
     private static readonly byte[] _key = FakeKeyStore.KeyFor("identity");
@@ -102,7 +102,7 @@ public class ItemIdentityProviderTests
         var provider = Create();
         Assert.False(provider.IsAvailable);
         Assert.Equal("0000000000000000", _config.Current.IdentityCheckValue);
-        Assert.Contains("contrôle", provider.DisabledReason, StringComparison.Ordinal);
+        Assert.Contains("check value", provider.DisabledReason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public class ItemIdentityProviderTests
             _census.Items.Add(Item(ClaimN(i + 1)));
         }
 
-        _census.Items.Add(Item(ClaimN(99), other)); // 6e élément : hors échantillon
+        _census.Items.Add(Item(ClaimN(99), other)); // 6th item: outside the sample
         Assert.True(Create().IsAvailable);
     }
 
@@ -169,7 +169,7 @@ public class ItemIdentityProviderTests
         Assert.Equal(1, _census.Calls);
     }
 
-    // --- Réinitialisation explicite (ADR-006 V8, ADR-002 §1 a) ---
+    // --- Explicit reset (ADR-006 V8, ADR-002 §1 a) ---
 
     [Fact]
     public void Reset_IsRefused_WhenTheKeyIsHealthy()
@@ -207,7 +207,7 @@ public class ItemIdentityProviderTests
         Assert.Equal(newCheck, _config.Current.IdentityResetAcceptedValue);
         Assert.NotEqual(ItemIdentity.ComputeItemExternalId(_key, Claims.FreeId), provider.GetItemExternalId(Claims.FreeId));
 
-        // Redémarrage avant le listage qui purge les éléments de l'ancienne clé : le canal reste actif.
+        // Restart before the listing that purges the items of the old key: the channel stays active.
         Assert.True(Create().IsAvailable);
         Assert.Equal(1, _store.ReplaceCalls);
         Assert.Contains(_errors.Snapshot(), e => e.Operation == "admin.reset");

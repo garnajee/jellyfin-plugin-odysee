@@ -11,8 +11,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
 /// <summary>
-/// v0.2.0 étape B : les nouveaux Id (dossier d'une chaîne, « Chaînes trouvées ») d'un canal privé sont couverts par
-/// <see cref="PrivateChannelAccessFilter"/> exactement comme les vidéos et les dossiers fixes.
+/// v0.2.0 step B: the new Ids (a channel's folder, "Found channels") of a private channel are covered by
+/// <see cref="PrivateChannelAccessFilter"/> exactly like the videos and the fixed folders.
 /// </summary>
 public sealed class CreatorFolderIsolationTests : IDisposable
 {
@@ -69,7 +69,7 @@ public sealed class CreatorFolderIsolationTests : IDisposable
         foreach (var user in new Guid?[] { PrivateFixture.Other, null })
         {
             var arguments = new Dictionary<string, object?> { ["itemId"] = CreatorId, ["parentId"] = FoundId, ["ids"] = new[] { CreatorId } };
-            Assert.Equal(3, _filter.Sanitize(arguments, user)); // favori (POST /UserFavoriteItems/{itemId}) compris
+            Assert.Equal(3, _filter.Sanitize(arguments, user)); // favorite (POST /UserFavoriteItems/{itemId}) included
             Assert.NotEqual(CreatorId, arguments["itemId"]);
             Assert.NotEqual(FoundId, arguments["parentId"]);
         }

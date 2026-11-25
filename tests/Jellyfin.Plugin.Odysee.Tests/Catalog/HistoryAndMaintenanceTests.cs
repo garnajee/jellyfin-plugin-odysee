@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>ADR-002 §9 : playlist « Historique Odysee », migration v0.1.0, purge à la suppression d'un utilisateur.</summary>
+/// <summary>ADR-002 §9: "Odysee History" playlist, v0.1.0 migration, purge when a user is deleted.</summary>
 public sealed class HistoryAndMaintenanceTests : IDisposable
 {
     private readonly TestSlots _slots = new();
@@ -85,7 +85,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         Assert.False(await history.SyncAsync(0, CancellationToken.None));
         Assert.Empty(host.Replaced);
 
-        host.Watched = new[] { b, a }; // b vient d'être regardée
+        host.Watched = new[] { b, a }; // b was just watched
         Assert.True(await history.SyncAsync(0, CancellationToken.None));
         Assert.Equal(new[] { b, a }, Assert.Single(host.Replaced));
     }
@@ -102,7 +102,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         Assert.Empty(host.Created);
     }
 
-    // ----- migration et purge -----
+    // ----- migration and purge -----
     private PrivateChannelMaintenance Maintenance(FakeMaintenanceHost host, FakeConfigurationAccessor configuration, out RetentionRegistries registries)
     {
         registries = new RetentionRegistries(_slots.Directory, NullLogger<RetentionRegistry>.Instance);
@@ -128,7 +128,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         Assert.True(deletion.WithChannel);
         Assert.False(File.Exists(legacy));
         Assert.Equal(PluginConfiguration.CurrentUserChannelMigrationVersion, configuration.Current.UserChannelMigrationVersion);
-        Assert.Equal(_slots.ChannelDirectory.ChannelIds, host.Renamed.Take(Jellyfin.Plugin.Odysee.Domain.ItemIdentity.MaxSlots)); // nom affiché « Odysee »
+        Assert.Equal(_slots.ChannelDirectory.ChannelIds, host.Renamed.Take(Jellyfin.Plugin.Odysee.Domain.ItemIdentity.MaxSlots)); // displayed name "Odysee"
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         {
             registries.For(0).Touch(Claims.FreeId, _time.Now);
             await registries.FlushAllAsync(CancellationToken.None);
-            _channels.For(0).Touch(new string('c', 40), "Chaîne d'Alice", _time.Now);
+            _channels.For(0).Touch(new string('c', 40), "Alice's channel", _time.Now);
             _channels.For(0).SetFavorite(new string('c', 40), true);
             await _channels.For(0).FlushAsync(CancellationToken.None);
             var channelFile = System.IO.Path.Combine(_slots.Directory, ChannelRegistries.FileNameOf(0));
@@ -153,9 +153,9 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
 
             var deletion = Assert.Single(host.Deleted);
             Assert.Equal(_slots.ChannelDirectory.ChannelId(0), deletion.ChannelId);
-            Assert.False(deletion.WithChannel); // l'entité du canal reste (son fournisseur existe toujours)
+            Assert.False(deletion.WithChannel); // the channel entity stays (its provider still exists)
             Assert.Empty(registries.For(0).Claims);
-            Assert.Equal(0, _channels.For(0).Count); // chaînes et favoris d'Alice : jamais hérités par le prochain occupant
+            Assert.Equal(0, _channels.For(0).Count); // Alice's channels and favorites: never inherited by the next occupant
             Assert.False(System.IO.File.Exists(channelFile));
             Assert.Equal(Jellyfin.Plugin.Odysee.Catalog.SlotState.Free, _slots.Store.Snapshot()[0].State);
             var ownerGeneration = _slots.Store.Generation(0);
@@ -228,7 +228,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     [Fact]
     public async Task Sweep_ReleasesSlotsWhoseOwnerVanished()
     {
-        var host = new FakeMaintenanceHost { Users = new[] { Guid.NewGuid() } }; // liste non vide : hôte prêt
+        var host = new FakeMaintenanceHost { Users = new[] { Guid.NewGuid() } }; // non-empty list: host ready
         var configuration = new FakeConfigurationAccessor();
         configuration.Current.UserChannelMigrationVersion = PluginConfiguration.CurrentUserChannelMigrationVersion;
         using var maintenance = Maintenance(host, configuration, out var registries);
@@ -251,10 +251,10 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         using (registries)
         {
             var blocked = Path.Combine(_slots.Directory, "retention-s00.json");
-            Directory.CreateDirectory(blocked); // File.Delete échoue sur un dossier
+            Directory.CreateDirectory(blocked); // File.Delete fails on a folder
             await maintenance.OnUserDeletedAsync(PrivateFixture.Owner);
             Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[0].State);
-            Assert.NotEqual(0, _slots.Store.GetOrAssign(PrivateFixture.Other)); // jamais réaffecté avant la purge
+            Assert.NotEqual(0, _slots.Store.GetOrAssign(PrivateFixture.Other)); // never reassigned before the purge
 
             Directory.Delete(blocked);
             await maintenance.RunOnceAsync(CancellationToken.None);
@@ -275,7 +275,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
             {
                 Assert.NotNull(_slots.Store.LeftoverProbe);
                 host.WithContent.Add(_slots.ChannelDirectory.ChannelId(1));
-                Assert.Equal(2, _slots.Store.GetOrAssign(PrivateFixture.Other)); // emplacement 1 : lignes restantes
+                Assert.Equal(2, _slots.Store.GetOrAssign(PrivateFixture.Other)); // slot 1: remaining rows
                 Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[1].State);
             }
             finally

@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>ADR-002 §9 : emplacements, générations, noms opaques, garde du canal, Id isolés par utilisateur.</summary>
+/// <summary>ADR-002 §9: slots, generations, opaque names, channel guard, per-user isolated Ids.</summary>
 public sealed class PrivateChannelTests : IDisposable
 {
     private static readonly Guid Alice = PrivateFixture.Owner;
@@ -30,20 +30,20 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.Equal(ChannelParentalRating.GeneralAudience, Channel(0).ParentalRating);
     }
 
-    // ----- affectation et génération -----
+    // ----- assignment and generation -----
     [Fact]
     public void FirstRequest_AssignsTheFirstFreeSlot_Once_AndPersistsIt()
     {
         Assert.Equal(0, _slots.Store.GetOrAssign(Alice));
         Assert.Equal(0, _slots.Store.GetOrAssign(Alice));
         Assert.Equal(1, _slots.Store.GetOrAssign(Bob));
-        Assert.Null(_slots.Store.GetOrAssign(Guid.NewGuid())); // capacité 2 : pool plein, aucun canal
+        Assert.Null(_slots.Store.GetOrAssign(Guid.NewGuid())); // capacity 2: pool full, no channel
         Assert.Null(_slots.Store.GetOrAssign(Guid.Empty));
 
-        var reopened = _slots.Open(); // redémarrage : jamais de redistribution
+        var reopened = _slots.Open(); // restart: never a redistribution
         Assert.Equal(0, reopened.FindSlot(Alice));
         Assert.Equal(1, reopened.FindSlot(Bob));
-        Assert.Equal(_slots.Store.Generation(0), reopened.Generation(0)); // génération persistée
+        Assert.Equal(_slots.Store.Generation(0), reopened.Generation(0)); // persisted generation
         Assert.True(reopened.Generation(0) > 0);
     }
 
@@ -72,15 +72,15 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.Null(_slots.Store.Scope(0));
         Assert.Null(_slots.Store.FindSlot(Alice));
         var carol = Guid.NewGuid();
-        Assert.Null(_slots.Store.GetOrAssign(carol)); // emplacement 0 en purge, 1 occupé
+        Assert.Null(_slots.Store.GetOrAssign(carol)); // slot 0 being purged, 1 occupied
 
         var aliceGeneration = _slots.Store.Generation(0);
         _slots.Store.CompletePurge(0);
         Assert.Equal(0, _slots.Store.GetOrAssign(carol));
-        Assert.NotEqual(aliceGeneration, _slots.Store.Generation(0)); // tirée au hasard, jamais celle d'Alice
+        Assert.NotEqual(aliceGeneration, _slots.Store.Generation(0)); // drawn at random, never Alice's
         Assert.NotEqual(aliceScope, _slots.Store.Scope(0));
 
-        // Même claim, même emplacement : Id externes différents pour l'ancien et le nouvel occupant.
+        // Same claim, same slot: different external Ids for the former and the new occupant.
         var key = TestKeys.Sequential();
         Assert.NotEqual(
             ItemIdentity.ComputeSlotItemExternalId(key, aliceScope!, Claims.FreeId),
@@ -107,7 +107,7 @@ public sealed class PrivateChannelTests : IDisposable
             slots.Store.GetOrAssign(user);
         }
 
-        var empty = slots.Store.ReleaseMissing(() => Array.Empty<Guid>()); // hôte pas prêt
+        var empty = slots.Store.ReleaseMissing(() => Array.Empty<Guid>()); // host not ready
         Assert.Empty(empty.Released);
         Assert.Equal(0, empty.Withheld);
 
@@ -128,7 +128,7 @@ public sealed class PrivateChannelTests : IDisposable
         File.WriteAllText(Path.Combine(_slots.Directory, "slots.json"), "{not json");
 
         var reopened = _slots.Open();
-        Assert.Null(reopened.GetOrAssign(Bob)); // tout est en purge
+        Assert.Null(reopened.GetOrAssign(Bob)); // everything is being purged
         Assert.True(reopened.Snapshot().All(s => s.State == SlotState.Purging));
         Assert.True(reopened.Generation(0) > 1);
         Assert.True(File.Exists(Path.Combine(_slots.Directory, "slots.json.corrupt")));
@@ -138,7 +138,7 @@ public sealed class PrivateChannelTests : IDisposable
     public void LostSlotKey_WithAnExistingStore_ResetsEverySlot()
     {
         _slots.Store.GetOrAssign(Alice);
-        _slots.Keys.FileExists = false; // clé recréée : les empreintes ne correspondent plus
+        _slots.Keys.FileExists = false; // key recreated: the fingerprints no longer match
 
         var reopened = _slots.Open();
         Assert.Null(reopened.FindSlot(Alice));
@@ -153,7 +153,7 @@ public sealed class PrivateChannelTests : IDisposable
         File.Delete(Path.Combine(_slots.Directory, "slots.json"));
 
         var reopened = _slots.Open();
-        Assert.Null(reopened.GetOrAssign(Bob)); // tout est en purge avant réaffectation
+        Assert.Null(reopened.GetOrAssign(Bob)); // everything is being purged before reassignment
         reopened.CompletePurge(0);
         Assert.Equal(0, reopened.GetOrAssign(Bob));
         Assert.NotEqual(1, reopened.Generation(0));
@@ -163,7 +163,7 @@ public sealed class PrivateChannelTests : IDisposable
     [Fact]
     public void FreshInstall_WritesAnEmptyStore_SoARestartBeforeAnyAssignmentIsNotAMissingStore()
     {
-        // TestSlots simule une première installation (clé créée à l'ouverture).
+        // TestSlots simulates a first installation (key created on open).
         Assert.True(File.Exists(Path.Combine(_slots.Directory, "slots.json")));
         var reopened = _slots.Open();
         Assert.Equal(0, reopened.GetOrAssign(Alice));
@@ -178,7 +178,7 @@ public sealed class PrivateChannelTests : IDisposable
         var reopened = _slots.Open();
         Assert.False(reopened.IsAvailable);
         Assert.Equal(name, reopened.ProviderName(3));
-        Assert.Null(reopened.GetOrAssign(Alice)); // canaux désactivés, aucune affectation
+        Assert.Null(reopened.GetOrAssign(Alice)); // channels disabled, no assignment
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.Equal(ItemIdentity.MaxSlots, _slots.Store.Capacity);
     }
 
-    // ----- noms opaques (piège S1) -----
+    // ----- opaque names (trap S1) -----
     [Fact]
     public void ProviderNames_AreOpaque_Unique_StableAndNeverTheDisplayName()
     {
@@ -203,7 +203,7 @@ public sealed class PrivateChannelTests : IDisposable
         });
         Assert.Equal(names, Enumerable.Range(0, ItemIdentity.MaxSlots).Select(_slots.Open().ProviderName));
 
-        // Dépend de la clé : non calculable sans elle.
+        // Depends on the key: not computable without it.
         var other = new byte[32];
         Assert.NotEqual(names[0], ItemIdentity.ComputeProviderName(other, 0));
     }
@@ -218,10 +218,10 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.Matches("^[0-9a-f]{32}$", ItemIdentity.ComputeSlotItemExternalId(key, "s00g1", Claims.FreeId));
         Assert.NotEqual(
             ItemIdentity.ComputeSlotItemExternalId(key, "s00g1", Claims.FreeId),
-            ItemIdentity.ComputeSlotFolderExternalId(key, "s00g1", Claims.FreeId)); // domaines séparés
+            ItemIdentity.ComputeSlotFolderExternalId(key, "s00g1", Claims.FreeId)); // separate domains
         Assert.NotEqual(
             ItemIdentity.ComputeSlotItemExternalId(key, "s00g1", Claims.FreeId),
-            ItemIdentity.ComputeItemExternalId(key, Claims.FreeId)); // distinct de la formule v0.1.0
+            ItemIdentity.ComputeItemExternalId(key, Claims.FreeId)); // distinct from the v0.1.0 formula
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.Equal(ItemIdentity.MaxSlots, services.Count(d => d.ServiceType == typeof(IChannel)));
     }
 
-    // ----- canal : visibilité, garde, cache, Id -----
+    // ----- channel: visibility, guard, cache, Id -----
     private OdyseeChannel Channel(int slot, FakeIdentity? identity = null, SlotAssignment? assignment = null, FakeSettings? settings = null)
     {
         var time = new FixedTimeProvider(Claims.Now);
@@ -283,11 +283,11 @@ public sealed class PrivateChannelTests : IDisposable
 
         var first = Channel(0, assignment: assignment);
         var second = Channel(1, assignment: assignment);
-        Assert.False(first.IsEnabledFor(Alice.ToString("N")));  // hors requête d'Alice : jamais d'affectation
+        Assert.False(first.IsEnabledFor(Alice.ToString("N")));  // outside Alice's request: never an assignment
         As(Alice);
-        Assert.True(first.IsEnabledFor(Alice.ToString("N")));  // affectation à sa première requête
+        Assert.True(first.IsEnabledFor(Alice.ToString("N")));  // assignment on her first request
         Assert.False(second.IsEnabledFor(Alice.ToString("N")));
-        Assert.False(first.IsEnabledFor(Bob.ToString("N")));    // Bob reçoit l'emplacement 1…
+        Assert.False(first.IsEnabledFor(Bob.ToString("N")));    // Bob gets slot 1...
         As(Bob);
         Assert.True(second.IsEnabledFor(Bob.ToString("N")));
         Assert.False(first.IsEnabledFor("not-a-guid"));
@@ -325,7 +325,7 @@ public sealed class PrivateChannelTests : IDisposable
         _slots.Store.CompletePurge(0);
         _slots.Store.GetOrAssign(Guid.NewGuid());
         var next = (await Channel(0).GetChannelItems(new InternalChannelItemQuery(), CancellationToken.None)).Items.Select(i => i.Id).ToList();
-        Assert.Empty(alice.Intersect(next)); // le nouvel occupant n'hérite d'aucun dossier
+        Assert.Empty(alice.Intersect(next)); // the new occupant inherits no folder
     }
 
     [Fact]
@@ -349,7 +349,7 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.NotEqual(alice, channel.GetCacheKey(Alice.ToString("N")));
     }
 
-    // ----- Id isolés entre utilisateurs, appartenance -----
+    // ----- Ids isolated between users, ownership -----
     [Fact]
     public void Directory_MapsChannels_AndForeignnessFollowsTheOwner()
     {
@@ -361,9 +361,9 @@ public sealed class PrivateChannelTests : IDisposable
         Assert.Null(directory.SlotOfChannel(directory.LegacyChannelId));
         Assert.False(directory.IsForeign(0, Alice));
         Assert.True(directory.IsForeign(0, Bob));
-        Assert.True(directory.IsForeign(0, null)); // clé API, anonyme
-        Assert.True(directory.IsForeign(5, Alice)); // emplacement libre : à personne
-        Assert.False(directory.IsForeign(null, Bob)); // pas un élément privé
+        Assert.True(directory.IsForeign(0, null)); // API key, anonymous
+        Assert.True(directory.IsForeign(5, Alice)); // free slot: nobody's
+        Assert.False(directory.IsForeign(null, Bob)); // not a private item
         Assert.NotEqual(directory.VideoId(0, "x"), directory.VideoId(1, "x"));
     }
 
@@ -381,15 +381,15 @@ public sealed class PrivateChannelTests : IDisposable
     private sealed class NoCatalog : Jellyfin.Plugin.Odysee.Odysee.Abstractions.IOdyseeCatalogApi
     {
         public Task<IReadOnlyList<Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models.OdyseeClaim>> SearchClaimsAsync(Jellyfin.Plugin.Odysee.Odysee.Abstractions.ClaimQuery query, CancellationToken cancellationToken)
-            => throw new InvalidOperationException("aucun appel Odysee attendu");
+            => throw new InvalidOperationException("no Odysee call expected");
 
         public Task<Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models.OdyseeClaim?> ResolveAsync(string lbryUrl, CancellationToken cancellationToken)
-            => throw new InvalidOperationException("aucun appel Odysee attendu");
+            => throw new InvalidOperationException("no Odysee call expected");
     }
 
     private sealed class NoText : Jellyfin.Plugin.Odysee.Odysee.Abstractions.IOdyseeTextSearchApi
     {
         public Task<IReadOnlyList<string>> SearchAsync(string term, int from, int size, CancellationToken cancellationToken)
-            => throw new InvalidOperationException("aucun appel Odysee attendu");
+            => throw new InvalidOperationException("no Odysee call expected");
     }
 }

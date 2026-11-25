@@ -104,7 +104,7 @@ public sealed class DisabledUsersTests : IDisposable
 
             fixture.Slots.Disabled.Add(Alice);
 
-            // Same answer as for a stranger: the access filter replaces the Id (host answers « unknown Id », 404) for every
+            // Same answer as for a stranger: the access filter replaces the Id (host answers "unknown Id", 404) for every
             // action (item, PlaybackInfo, images infos, favorites), and the stream guard refuses.
             Assert.True(gate.IsForeign(video, Alice));
             Assert.True(fixture.Lookup.IsForeignId(VideoId, Alice));

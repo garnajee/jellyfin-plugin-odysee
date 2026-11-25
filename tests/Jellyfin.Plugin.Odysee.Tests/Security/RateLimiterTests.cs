@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Security;
 
-/// <summary>Budget de lecture (ADR-003 §8, V8, V8 bis ; RS-H1), horloge contrôlée.</summary>
+/// <summary>Read budget (ADR-003 §8, V8, V8 bis; RS-H1), controlled clock.</summary>
 public class RateLimiterTests
 {
     private const string A = "userA";
@@ -39,9 +39,9 @@ public class RateLimiterTests
         time.Now += TimeSpan.FromSeconds(60);
 
         Assert.Equal(Admission.RefusedGlobal, limiter.TryReserve(C, Claim(3)));
-        Assert.False(limiter.CanResolve(Claim(3))); // aucune résolution RSS possible pour ce claim
+        Assert.False(limiter.CanResolve(Claim(3))); // no RSS resolution possible for this claim
 
-        time.Now += TimeSpan.FromSeconds(61); // fenêtre glissante écoulée
+        time.Now += TimeSpan.FromSeconds(61); // sliding window elapsed
         Assert.Equal(Admission.Admitted, limiter.TryReserve(C, Claim(3)));
     }
 
@@ -73,7 +73,7 @@ public class RateLimiterTests
     {
         var (limiter, time) = Create();
         limiter.TryReserve(A, Claim(1));
-        limiter.RecordResolution(Claim(1)); // coût engagé chez Odysee
+        limiter.RecordResolution(Claim(1)); // cost incurred at Odysee
         time.Now += TimeSpan.FromSeconds(31);
         Assert.Equal(Admission.RefusedUser, limiter.TryReserve(A, Claim(2)));
         time.Now += TimeSpan.FromSeconds(90);
@@ -83,7 +83,7 @@ public class RateLimiterTests
     [Fact]
     public void TwoUsers_AStartsANewClaimEvery60s_BStillGetsOnePerWindow()
     {
-        // V8 bis : A essaie un nouveau claim toutes les 60 s pendant 10 min ; B en demande un toutes les 120 s.
+        // V8 bis: A tries a new claim every 60 s for 10 min; B asks for one every 120 s.
         var (limiter, time) = Create();
         var aAdmitted = 0;
         var bAdmitted = 0;
@@ -159,7 +159,7 @@ public class RateLimiterTests
 
         Assert.Equal(Admission.AlreadyActive, limiter.TryReserve(A, Claim(1)));
         Assert.True(limiter.CanResolve(Claim(1)));
-        limiter.RecordResolution(Claim(1)); // inscrite (Odysee la compte) sans débiter de seau
+        limiter.RecordResolution(Claim(1)); // recorded (Odysee counts it) without debiting a bucket
         Assert.Equal(Admission.Admitted, limiter.TryReserve(B, Claim(2)));
         Assert.Equal(Admission.RefusedGlobal, limiter.TryReserve(C, Claim(3)));
     }
@@ -172,7 +172,7 @@ public class RateLimiterTests
         var limiter = new RateLimiter(options, time);
         var stuck1 = limiter.TryAcquireRelay(A);
         var stuck2 = limiter.TryAcquireRelay(B);
-        Assert.Null(limiter.TryAcquireRelay(C)); // plafond atteint : F5, des baux jamais rendus épuiseraient les relais
+        Assert.Null(limiter.TryAcquireRelay(C)); // cap reached: F5, leases never returned would exhaust the relays
 
         time.Now += TimeSpan.FromMinutes(59);
         Assert.Null(limiter.TryAcquireRelay(C));
@@ -181,7 +181,7 @@ public class RateLimiterTests
         Assert.NotNull(fresh);
         Assert.Equal(1, limiter.ActiveRelays);
 
-        // La fin tardive de la réponse d'origine ne rend rien une seconde fois.
+        // The late end of the original response releases nothing a second time.
         stuck1!.Dispose();
         stuck2!.Dispose();
         Assert.Equal(1, limiter.ActiveRelays);
@@ -199,12 +199,12 @@ public class RateLimiterTests
         var a2 = limiter.TryAcquireRelay(A);
         Assert.NotNull(a1);
         Assert.NotNull(a2);
-        Assert.Null(limiter.TryAcquireRelay(A)); // 3ᵉ relais simultané de A
+        Assert.Null(limiter.TryAcquireRelay(A)); // 3rd simultaneous relay of A
         var b1 = limiter.TryAcquireRelay(B);
         Assert.NotNull(b1);
-        Assert.Null(limiter.TryAcquireRelay(C)); // plafond global
+        Assert.Null(limiter.TryAcquireRelay(C)); // global cap
         a1!.Dispose();
-        a1.Dispose(); // double libération sans effet
+        a1.Dispose(); // double release has no effect
         Assert.Equal(2, limiter.ActiveRelays);
         using var c1 = limiter.TryAcquireRelay(C);
         Assert.NotNull(c1);
@@ -248,7 +248,7 @@ public class RateLimiterTests
         limiter.Freeze(time.Now + TimeSpan.FromSeconds(120));
         Assert.True(limiter.IsFrozen);
         Assert.Equal(Admission.Frozen, limiter.TryReserve(B, Claim(2)));
-        Assert.False(limiter.CanResolve(Claim(1))); // même un claim réservé n'est plus résolu
+        Assert.False(limiter.CanResolve(Claim(1))); // even a reserved claim is no longer resolved
         time.Now += TimeSpan.FromSeconds(121);
         Assert.False(limiter.IsFrozen);
         Assert.Equal(Admission.Admitted, limiter.TryReserve(B, Claim(2)));
@@ -292,7 +292,7 @@ public class RateLimiterTests
 
         Assert.False(limiter.CanResolve(Claim(1)));
         Assert.True(limiter.IsRssCapped);
-        time.Now += TimeSpan.FromSeconds(91); // la 1re résolution (t0) sort de la fenêtre de 120 s
+        time.Now += TimeSpan.FromSeconds(91); // the 1st resolution (t0) leaves the 120 s window
         Assert.True(limiter.CanResolve(Claim(1)));
         Assert.False(limiter.IsRssCapped);
     }
@@ -307,13 +307,13 @@ public class RateLimiterTests
             limiter.Confirm(A, Claim(i));
         }
 
-        time.Now += TimeSpan.FromSeconds(130); // fenêtre passée : seuls les claims engagés restent actifs
+        time.Now += TimeSpan.FromSeconds(130); // window elapsed: only committed claims remain active
         Assert.True(limiter.CanResolve(Claim(1)));
         Assert.True(limiter.CanResolve(Claim(3)));
-        Assert.False(limiter.CanResolve(Claim(4))); // 4e claim : non engagé
+        Assert.False(limiter.CanResolve(Claim(4))); // 4th claim: not committed
         Assert.True(new RateLimiterOptions().MaxEngagedClaimsPerUser == 3);
 
-        // Un autre utilisateur a son propre plafond.
+        // Another user has their own cap.
         Assert.Equal(Admission.Admitted, limiter.TryReserve(B, Claim(9)));
         limiter.Confirm(B, Claim(9));
         time.Now += TimeSpan.FromSeconds(130);
@@ -328,7 +328,7 @@ public class RateLimiterTests
         Assert.True(limiter.TryCountAnonymousPlaybackInfo());
         Assert.True(limiter.TryCountAnonymousPlaybackInfo());
         Assert.False(limiter.TryCountAnonymousPlaybackInfo());
-        Assert.True(limiter.TryCountPlaybackInfo(A)); // sans effet sur les utilisateurs identifiés
+        Assert.True(limiter.TryCountPlaybackInfo(A)); // no effect on identified users
         time.Now += TimeSpan.FromSeconds(61);
         Assert.True(limiter.TryCountAnonymousPlaybackInfo());
     }
