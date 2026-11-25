@@ -10,50 +10,50 @@ using MediaBrowser.Model.Dto;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Conversion d'un claim Odysee en <see cref="ChannelItemInfo"/> (ADR-002 §1, §5, §6, §6 bis ; ADR-005 §1).
+/// Conversion of an Odysee claim into a <see cref="ChannelItemInfo"/> (ADR-002 §1, §5, §6, §6 bis; ADR-005 §1).
 /// </summary>
 /// <remarks>
-/// Aucune URL fournie par un éditeur n'est copiée dans un champ : <c>ImageUrl</c> reste vide (E1 : la miniature passe
-/// par <c>OdyseeImageProvider</c>), <c>People</c> reste vide (<c>PersonInfo.ImageUrl</c> serait téléchargée par
-/// l'hôte), titres, tags et noms sont nettoyés, la description est convertie en texte brut. Les seuls liens produits
-/// sont construits par le plugin (<c>odysee.com</c>). Aucune source n'est enregistrée : la source est dynamique
-/// (<c>IRequiresMediaInfoCallback</c>, ADR-003 §2), si bien que l'hôte ne garde en base ni <c>Path</c> ni
-/// <c>channelmediasourceinfos.json</c>.
+/// No publisher-supplied URL is copied into a field: <c>ImageUrl</c> stays empty (E1: the thumbnail goes through
+/// <c>OdyseeImageProvider</c>), <c>People</c> stays empty (<c>PersonInfo.ImageUrl</c> would be downloaded by the
+/// host), titles, tags and names are cleaned, the description is converted to plain text. The only links produced
+/// are built by the plugin (<c>odysee.com</c>). No source is stored: the source is dynamic
+/// (<c>IRequiresMediaInfoCallback</c>, ADR-003 §2), so the host keeps neither <c>Path</c> nor
+/// <c>channelmediasourceinfos.json</c> in its database.
 /// </remarks>
 public static class ClaimMapper
 {
-    /// <summary>Clé ProviderIds du claim.</summary>
+    /// <summary>ProviderIds key of the claim.</summary>
     public const string ProviderKey = ItemIdentity.ProviderKey;
 
     /// <summary>
-    /// Décalage ajouté à <c>DateModified</c> au passage au modèle dynamique : <c>ChannelManager</c> force alors la mise à
-    /// jour des éléments listés (<c>info.DateModified &gt; item.DateModified</c>, <c>ChannelManager.cs</c> L1075, v12.4),
-    /// ce qui remet <c>Path</c> à null et supprime <c>channelmediasourceinfos.json</c> (L1171-1183).
+    /// Offset added to <c>DateModified</c> when switching to the dynamic model: <c>ChannelManager</c> then forces the
+    /// update of listed items (<c>info.DateModified &gt; item.DateModified</c>, <c>ChannelManager.cs</c> L1075, v12.4),
+    /// which resets <c>Path</c> to null and removes <c>channelmediasourceinfos.json</c> (L1171-1183).
     /// </summary>
     public static readonly TimeSpan SourceModelOffset = TimeSpan.FromSeconds(1);
 
-    /// <summary>Longueur maximale de la description produite, en caractères (RS-F7, réglable plus tard).</summary>
+    /// <summary>Maximum length of the produced description, in characters (RS-F7, adjustable later).</summary>
     public const int MaxOverviewLength = 4000;
 
-    /// <summary>Longueur maximale d'un titre produit.</summary>
+    /// <summary>Maximum length of a produced title.</summary>
     public const int MaxTitleLength = 200;
 
-    /// <summary>Longueur maximale d'un tag produit.</summary>
+    /// <summary>Maximum length of a produced tag.</summary>
     public const int MaxTagLength = 64;
 
-    /// <summary>Nombre maximal de tags produits.</summary>
+    /// <summary>Maximum number of produced tags.</summary>
     public const int MaxTags = 20;
 
     /// <summary>
-    /// Convertit un claim DÉJÀ évalué par <see cref="ClaimAccessGuard"/>.
+    /// Converts a claim ALREADY evaluated by <see cref="ClaimAccessGuard"/>.
     /// </summary>
-    /// <param name="claim">Claim évalué.</param>
-    /// <param name="externalId">Id externe à clé secrète (<see cref="IItemIdentityProvider"/>), jamais le claim_id.</param>
-    /// <param name="unavailableReason">Raison de la garde pour un claim payant, membres ou en location : l'élément est alors
-    /// affiché comme indisponible (titre préfixé, message, tag, aucune source ; arbitrage A5). Null : claim lisible.</param>
-    /// <param name="includeStudios">Remplir <c>Studios</c> avec le titre de la chaîne (L0.12 non exécuté : faux par défaut).</param>
+    /// <param name="claim">Evaluated claim.</param>
+    /// <param name="externalId">External Id with a secret key (<see cref="IItemIdentityProvider"/>), never the claim_id.</param>
+    /// <param name="unavailableReason">Guard reason for a paid, members-only or rental claim: the item is then
+    /// shown as unavailable (prefixed title, message, tag, no source; trade-off A5). Null: playable claim.</param>
+    /// <param name="includeStudios">Fill <c>Studios</c> with the channel title (L0.12 not run: false by default).</param>
     /// <param name="language">Language of the labels, notice and channel line (null: English).</param>
-    /// <returns>L'élément de canal.</returns>
+    /// <returns>The channel item.</returns>
     public static ChannelItemInfo ToChannelItem(
         OdyseeClaim claim,
         string externalId,
@@ -63,14 +63,14 @@ public static class ClaimMapper
     {
         ArgumentNullException.ThrowIfNull(claim);
         ArgumentException.ThrowIfNullOrWhiteSpace(externalId);
-        var value = claim.Value ?? throw new ArgumentException("Claim sans valeur.", nameof(claim));
-        var claimId = claim.ClaimId ?? throw new ArgumentException("Claim sans identifiant.", nameof(claim));
+        var value = claim.Value ?? throw new ArgumentException("Claim has no value.", nameof(claim));
+        var claimId = claim.ClaimId ?? throw new ArgumentException("Claim has no identifier.", nameof(claim));
         var name = claim.Name ?? claimId;
 
         var unavailable = unavailableReason is { } reason;
         if (unavailable && ContentPolicy.GetAvailability(unavailableReason!.Value) != ClaimAvailability.Unavailable)
         {
-            throw new ArgumentException("Seuls les claims payants, membres ou en location sont affichables comme indisponibles.", nameof(unavailableReason));
+            throw new ArgumentException("Only paid, members-only or rental claims can be shown as unavailable.", nameof(unavailableReason));
         }
 
         var webUrl = ItemIdentity.BuildWebUrl(name, claimId);
@@ -96,7 +96,7 @@ public static class ClaimMapper
 
         return new ChannelItemInfo
         {
-            // Id stable mais non calculable sans la clé d'identité (constat M3) ; le claim_id, public, est dans ProviderIds.
+            // Stable Id but not computable without the identity key (finding M3); the public claim_id is in ProviderIds.
             Id = externalId,
             Name = prefix is null ? title : prefix + " " + title,
             Type = ChannelItemType.Media,
@@ -104,7 +104,7 @@ public static class ClaimMapper
             ContentType = ChannelMediaContentType.Clip,
             Overview = BuildOverview(notice, webUrl, PluginText.Get(language, TextKey.ChannelLinePrefix), channelTitle, value.Description),
 
-            // ImageUrl volontairement jamais renseignée (ADR-005 §1, E1) ; People jamais remplie (ADR-002 §6 bis, RS-F1).
+            // ImageUrl deliberately never set (ADR-005 §1, E1); People never filled (ADR-002 §6 bis, RS-F1).
             RunTimeTicks = runTimeTicks,
             PremiereDate = released,
             ProductionYear = released?.Year,
@@ -116,7 +116,7 @@ public static class ClaimMapper
             Tags = tags,
             Studios = includeStudios && channelTitle.Length > 0 ? new List<string> { channelTitle } : new List<string>(),
             ProviderIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [ProviderKey] = claimId },
-            // Toujours vide : modèle dynamique (ADR-003 §2) ; ChannelManager efface alors Path et le JSON enregistré.
+            // Always empty: dynamic model (ADR-003 §2); ChannelManager then clears Path and the stored JSON.
             MediaSources = new List<MediaSourceInfo>(),
         };
     }
@@ -126,9 +126,9 @@ public static class ClaimMapper
 
     private static string BuildOverview(string? notice, string webUrl, string channelLinePrefix, string channelTitle, string? description)
     {
-        // Lien odysee.com construit par le plugin (§6), jamais recopié d'un champ de l'éditeur ; nom de la chaîne nettoyé
-        // (aucune URL, v0.2.0 étape B). La limite de 4 000 caractères s'applique au texte final : seule la description
-        // est tronquée.
+        // odysee.com link built by the plugin (§6), never copied from a publisher field; channel name cleaned
+        // (no URL, v0.2.0 step B). The 4,000-character limit applies to the final text: only the description
+        // is truncated.
         var head = notice is null ? webUrl : notice + "\n\n" + webUrl;
         if (channelTitle.Length > 0)
         {

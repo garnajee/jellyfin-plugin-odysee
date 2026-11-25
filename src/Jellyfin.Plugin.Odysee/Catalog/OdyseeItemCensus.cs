@@ -9,30 +9,30 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
-/// <summary>Élément Odysee présent en base (lecture seule).</summary>
-/// <param name="ExternalId">Id externe de l'élément.</param>
-/// <param name="ClaimId">Valeur de <c>ProviderIds["Odysee"]</c> (null si absente).</param>
-/// <param name="Scopes">Portées candidates (canal privé) ; null pour un élément du canal partagé de v0.1.0.</param>
+/// <summary>Odysee item present in the database (read-only).</summary>
+/// <param name="ExternalId">External Id of the item.</param>
+/// <param name="ClaimId">Value of <c>ProviderIds["Odysee"]</c> (null if absent).</param>
+/// <param name="Scopes">Candidate scopes (private channel); null for an item of the shared v0.1.0 channel.</param>
 public sealed record StoredOdyseeItem(string ExternalId, string? ClaimId, IReadOnlyList<string>? Scopes = null);
 
 /// <summary>
-/// Recensement des éléments Odysee en base, pour les contrôles de la clé d'identité (ADR-002 §1 a). Ne modifie jamais
-/// la base.
+/// Census of the Odysee items in the database, for the identity key checks (ADR-002 §1 a). Never modifies
+/// the database.
 /// </summary>
 public interface IOdyseeItemCensus
 {
     /// <summary>
-    /// Liste des vidéos des canaux Odysee en base (canaux privés et canal partagé de v0.1.0 pas encore migré).
+    /// Lists the videos of the Odysee channels in the database (private channels and the shared v0.1.0 channel not yet migrated).
     /// </summary>
-    /// <param name="limit">Nombre maximal d'éléments lus.</param>
-    /// <returns>Les éléments.</returns>
+    /// <param name="limit">Maximum number of items read.</param>
+    /// <returns>The items.</returns>
     IReadOnlyList<StoredOdyseeItem> GetStoredItems(int limit);
 }
 
-/// <summary>Recensement par <see cref="ILibraryManager"/>.</summary>
+/// <summary>Census through <see cref="ILibraryManager"/>.</summary>
 public sealed class LibraryItemCensus : IOdyseeItemCensus
 {
-    /// <summary>Nombre de générations antérieures acceptées pour un élément d'un canal privé.</summary>
+    /// <summary>Number of earlier generations accepted for an item of a private channel.</summary>
     public const int GenerationWindow = 16;
 
     private readonly ILibraryManager _libraryManager;
@@ -42,9 +42,9 @@ public sealed class LibraryItemCensus : IOdyseeItemCensus
     /// <summary>
     /// Initializes a new instance of the <see cref="LibraryItemCensus"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="logger">Logger.</param>
     public LibraryItemCensus(ILibraryManager libraryManager, PrivateChannelDirectory directory, ILogger<LibraryItemCensus> logger)
     {
         _libraryManager = libraryManager;
@@ -64,7 +64,7 @@ public sealed class LibraryItemCensus : IOdyseeItemCensus
             Recursive = true,
             Limit = limit,
         });
-        _logger.LogDebug("Recensement des éléments Odysee : {Count}", items.Count);
+        _logger.LogDebug("Odysee item census: {Count}", items.Count);
         var result = new List<StoredOdyseeItem>(items.Count);
         foreach (var item in items.Where(i => !i.IsFolder && !string.IsNullOrEmpty(i.ExternalId)))
         {
@@ -75,8 +75,8 @@ public sealed class LibraryItemCensus : IOdyseeItemCensus
             }
             else if (_directory.SlotOfChannel(item.ChannelId) is { } slot && _directory.Slots.Generation(slot) is var generation and > 0)
             {
-                // Générations connues (tirées au hasard depuis la revue v0.2) et, pour les magasins plus anciens, la fenêtre
-                // des générations consécutives précédentes.
+                // Known generations (drawn at random since the v0.2 review) and, for older stores, the window
+                // of the consecutive previous generations.
                 var scopes = _directory.Slots.KnownGenerations(slot)
                     .Concat(Enumerable.Range(Math.Max(1, generation - GenerationWindow + 1), Math.Min(generation, GenerationWindow)))
                     .Distinct()

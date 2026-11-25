@@ -16,18 +16,18 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Canal Odysee PRIVÉ d'un emplacement (ADR-002 §9) : le plugin en enregistre <see cref="ItemIdentity.MaxSlots"/>
-/// instances, chacune visible du seul utilisateur affecté à son emplacement (<see cref="IsEnabledFor"/>, filtre de
-/// <c>ChannelManager.GetChannelsInternalAsync</c> L219-237, v12.4). Racine : Abonnements, Chaînes, Tendances, Récents,
-/// Recherche, Conservées. Tous les Id externes (dossiers fixes compris) sont des HMAC de la portée de l'emplacement
-/// (emplacement + génération d'affectation) : non calculables, jamais hérités par un nouvel occupant.
+/// PRIVATE Odysee channel of a slot (ADR-002 §9): the plugin registers <see cref="ItemIdentity.MaxSlots"/>
+/// instances, each visible only to the user assigned to its slot (<see cref="IsEnabledFor"/>, filter of
+/// <c>ChannelManager.GetChannelsInternalAsync</c> L219-237, v12.4). Root: Subscriptions, Channels, Trending, Recent,
+/// Search, Kept. All external Ids (fixed folders included) are HMACs of the slot scope
+/// (slot + assignment generation): not computable, never inherited by a new occupant.
 /// <para>
-/// Garde : un listage demandé au nom d'un autre utilisateur lève une exception (jamais une liste vide, qui ferait
-/// purger les éléments du propriétaire, <c>ChannelManager.cs</c> L755-776) ; <see cref="IHasCacheKey"/> sépare le cache
-/// de listage de 3 h par utilisateur et par époque de l'emplacement (spike v0.2 S2).
+/// Guard: a listing requested on behalf of another user throws an exception (never an empty list, which would cause
+/// the owner's items to be purged, <c>ChannelManager.cs</c> L755-776); <see cref="IHasCacheKey"/> separates the 3 h
+/// listing cache per user and per slot epoch (spike v0.2 S2).
 /// </para>
-/// Il implémente <see cref="IDisableMediaSourceDisplay"/> (fournisseur d'images dynamique, ADR-005 §1) et
-/// <see cref="IRequiresMediaInfoCallback"/> (source dynamique, ADR-003 §2), jamais <c>ISupportsMediaProbe</c>.
+/// It implements <see cref="IDisableMediaSourceDisplay"/> (dynamic image provider, ADR-005 §1) and
+/// <see cref="IRequiresMediaInfoCallback"/> (dynamic source, ADR-003 §2), never <c>ISupportsMediaProbe</c>.
 /// </summary>
 public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceDisplay, IRequiresMediaInfoCallback
 {
@@ -47,19 +47,19 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeChannel"/> class.
     /// </summary>
-    /// <param name="slot">Emplacement (0 à 31).</param>
-    /// <param name="catalog">Contenu des dossiers (tendances, récents).</param>
-    /// <param name="retention">Contenu du dossier Conservées.</param>
-    /// <param name="searches">Résultats des recherches en mémoire.</param>
-    /// <param name="sources">Fabrique de la source dynamique.</param>
-    /// <param name="settings">Réglages.</param>
-    /// <param name="identity">Identité des éléments.</param>
-    /// <param name="slots">Emplacements.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
-    /// <param name="creators">Dossiers de chaînes, « Abonnements » (null : dossiers vides, tests de l'étape A).</param>
-    /// <param name="assignment">Affectation des emplacements (null : aucune affectation, seul un emplacement existant
-    /// ouvre le canal).</param>
+    /// <param name="slot">Slot (0 to 31).</param>
+    /// <param name="catalog">Content of the folders (trending, recent).</param>
+    /// <param name="retention">Content of the Kept folder.</param>
+    /// <param name="searches">In-memory search results.</param>
+    /// <param name="sources">Factory of the dynamic source.</param>
+    /// <param name="settings">Settings.</param>
+    /// <param name="identity">Item identity.</param>
+    /// <param name="slots">Slots.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
+    /// <param name="creators">Channel folders, "Subscriptions" (null: empty folders, step A tests).</param>
+    /// <param name="assignment">Slot assignment (null: no assignment, only an existing slot
+    /// opens the channel).</param>
     public OdyseeChannel(
         int slot,
         FolderCatalog catalog,
@@ -90,11 +90,11 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         _assignment = assignment;
     }
 
-    /// <summary>Gets l'emplacement du canal.</summary>
+    /// <summary>Gets the slot of the channel.</summary>
     public int Slot => _slot;
 
     /// <inheritdoc />
-    /// <remarks>Nom de fournisseur opaque (<c>odysee-&lt;hex&gt;</c>), jamais le nom affiché « Odysee » (spike S1).</remarks>
+    /// <remarks>Opaque provider name (<c>odysee-&lt;hex&gt;</c>), never the display name "Odysee" (spike S1).</remarks>
     public string Name => _slots.ProviderName(_slot);
 
     /// <inheritdoc />
@@ -103,10 +103,10 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 8-&lt;langue&gt; » : one sub-folder per hearted channel in « Subscriptions »; the language is part of the version (v0.3.0), so a language change reads every
+    /// Changes the path of ChannelManager's 3 h file cache at every format change. "8-&lt;language&gt;": one sub-folder per hearted channel in "Subscriptions"; the language is part of the version (v0.3.0), so a language change reads every
     /// folder again and the host renames the container folders (<c>ChannelManager.cs</c> L1044-1051, v12.4), Ids
-    /// unchanged. « 7 » : plus de classification (v0.3.0, A4 abrogée). « 6 » : chaînes,
-    /// abonnements, nom de la chaîne dans la description (v0.2.0 étape B). « 5 » : canaux privés (v0.2.0). « 4 » : source dynamique (lot L7). « 3- » : champs nettoyés (lot L4). « 2- » : Id externes à clé.
+    /// unchanged. "7": no more rating (v0.3.0, A4 revoked). "6": channels,
+    /// subscriptions, channel name in the description (v0.2.0 step B). "5": private channels (v0.2.0). "4": dynamic source (batch L7). "3-": cleaned fields (batch L4). "2-": keyed external Ids.
     /// </remarks>
     public string DataVersion => "8-" + _settings.Language;
 
@@ -132,10 +132,10 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     };
 
     /// <summary>
-    /// Clé logique d'un dossier fixe (entre dans son Id externe : ne jamais la changer).
+    /// Logical key of a fixed folder (part of its external Id: never change it).
     /// </summary>
-    /// <param name="folder">Dossier.</param>
-    /// <returns>La clé.</returns>
+    /// <param name="folder">Folder.</param>
+    /// <returns>The key.</returns>
     public static string FolderKey(PrivateFolder folder) => folder switch
     {
         PrivateFolder.Subscriptions => "subscriptions",
@@ -166,10 +166,10 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
     /// <inheritdoc />
     /// <remarks>
-    /// Appelé à chaque requête et pour chaque canal (spike S3) : dictionnaire en mémoire, jamais d'exception (elle vaut
-    /// « faux » chez l'hôte). Un utilisateur sans emplacement n'en reçoit un que par sa propre requête interactive, s'il
-    /// existe, n'est pas désactivé et a accès au canal (<see cref="SlotAssignment"/>, revue v0.2 M3) ; jamais pour un
-    /// Guid quelconque passé par une tâche de fond.
+    /// Called on every request and for every channel (spike S3): in-memory dictionary, never an exception (it counts as
+    /// "false" on the host side). A user without a slot only gets one through their own interactive request, if they
+    /// exist, are not disabled and have access to the channel (<see cref="SlotAssignment"/>, review v0.2 M3); never for an
+    /// arbitrary Guid passed by a background task.
     /// </remarks>
     public bool IsEnabledFor(string userId)
     {
@@ -183,13 +183,13 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogWarning("Canal Odysee privé : contrôle d'accès en échec ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Private Odysee channel: access check failed ({ErrorType})", ex.GetType().Name);
             return false;
         }
     }
 
     /// <inheritdoc />
-    /// <remarks>Cache de listage séparé par utilisateur et par époque de l'emplacement (aucun cache servi à un autre).</remarks>
+    /// <remarks>Listing cache separated per user and per slot epoch (no cache served to another one).</remarks>
     public string GetCacheKey(string? userId)
         => (userId ?? string.Empty) + "-" + _slots.CacheEpoch(_slot).ToString(CultureInfo.InvariantCulture);
 
@@ -199,21 +199,21 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         ArgumentNullException.ThrowIfNull(query);
         if (!_settings.Enabled)
         {
-            // Interrupteur général coupé (ADR-006 §1) : exception plutôt que liste vide (qui ferait purger les éléments).
-            throw new InvalidOperationException("Plugin Odysee désactivé par l'administrateur.");
+            // General switch off (ADR-006 §1): exception rather than an empty list (which would cause items to be purged).
+            throw new InvalidOperationException("Odysee plugin disabled by the administrator.");
         }
 
         if (!_identity.IsAvailable)
         {
-            throw new InvalidOperationException("Clé d'identité Odysee indisponible : canal désactivé.");
+            throw new InvalidOperationException("Odysee identity key unavailable: channel disabled.");
         }
 
-        var scope = _slots.Scope(_slot) ?? throw new InvalidOperationException("Canal Odysee privé non affecté.");
+        var scope = _slots.Scope(_slot) ?? throw new InvalidOperationException("Private Odysee channel not assigned.");
         if (query.UserId != Guid.Empty && !_slots.IsOwner(_slot, query.UserId))
         {
-            // Garde (spike S2) : jamais de liste vide, qui purgerait les éléments du propriétaire.
-            _logger.LogDebug("Canal Odysee privé {Slot} : listage refusé (utilisateur non propriétaire)", _slot);
-            throw new InvalidOperationException("Canal Odysee privé : accès refusé.");
+            // Guard (spike S2): never an empty list, which would purge the owner's items.
+            _logger.LogDebug("Private Odysee channel {Slot}: listing refused (user is not the owner)", _slot);
+            throw new InvalidOperationException("Private Odysee channel: access denied.");
         }
 
         if (string.IsNullOrEmpty(query.FolderId))
@@ -236,9 +236,9 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
                 claims = await _retention.GetEntriesAsync(_slot, scope, cancellationToken).ConfigureAwait(false);
                 break;
             case PrivateFolder.Search:
-                // Aucun appel Odysee : la matérialisation a déjà retenu les claims. Après un redémarrage, liste vide :
-                // les résultats sont purgés (les vidéos regardées passent dans Conservées). Le sous-dossier « Chaînes
-                // trouvées » est toujours présent (jamais purgé), même vide.
+                // No Odysee call: materialization already retained the claims. After a restart, empty list:
+                // the results are purged (watched videos move to Kept). The "Found channels"
+                // sub-folder is always present (never purged), even when empty.
                 claims = _searches.ClaimsForSlot(_slot);
                 if (_creators is not null)
                 {
@@ -247,7 +247,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
                 break;
             case PrivateFolder.Creators:
-                // Registre seul : aucun appel Odysee.
+                // Registry only: no Odysee call.
                 return Folders(_creators?.ListCreators(_slot, scope));
             case PrivateFolder.Subscriptions when _creators is not null:
                 // One sub-folder per hearted channel (v0.3.0), no Odysee call. Host task without a user: the slot owner
@@ -265,22 +265,22 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
                 claims = await _creators.GetCreatorVideosAsync(subscribedClaimId, cancellationToken).ConfigureAwait(false);
                 break;
             default:
-                // Dossier inconnu ou d'une génération antérieure : vide.
+                // Unknown folder or one from an earlier generation: empty.
                 return new ChannelItemResult { Items = Array.Empty<ChannelItemInfo>(), TotalRecordCount = 0 };
         }
 
         if (_creators is not null && claims.Count > 0)
         {
-            // Chaînes rencontrées : enregistrées dans le registre de CET emplacement seulement.
+            // Channels encountered: recorded in the registry of THIS slot only.
             _creators.Observe(_slot, claims);
             await _creators.FlushAsync(_slot, cancellationToken).ConfigureAwait(false);
         }
 
-        // En cas d'échec Odysee, OdyseeApiException remonte volontairement : un résultat vide ferait purger
-        // les éléments existants du dossier par ChannelManager (deadIds).
+        // On an Odysee failure, OdyseeApiException deliberately bubbles up: an empty result would cause ChannelManager
+        // to purge the existing items of the folder (deadIds).
         var items = _mapper.Map(claims, scope);
         items.InsertRange(0, prefix);
-        _logger.LogDebug("Canal Odysee privé {Slot}, dossier {Folder} : {Count} éléments", _slot, folder, items.Count);
+        _logger.LogDebug("Private Odysee channel {Slot}, folder {Folder}: {Count} items", _slot, folder, items.Count);
         return new ChannelItemResult { Items = items, TotalRecordCount = items.Count };
     }
 
@@ -293,8 +293,8 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
     /// <inheritdoc />
     /// <remarks>
-    /// Appelé sans utilisateur par l'hôte, résultat mis en cache 5 min par Id externe (<c>ChannelManager.cs</c>
-    /// L404-416, v12.4). Aucun appel réseau sans réservation (ADR-003 §2).
+    /// Called without a user by the host, result cached 5 min per external Id (<c>ChannelManager.cs</c>
+    /// L404-416, v12.4). No network call without a reservation (ADR-003 §2).
     /// </remarks>
     public Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
         => _sources.GetMediaSourcesAsync(id, cancellationToken);

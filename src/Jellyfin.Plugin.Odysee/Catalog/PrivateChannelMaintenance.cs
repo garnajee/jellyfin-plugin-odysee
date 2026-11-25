@@ -19,39 +19,39 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Opérations de l'hôte de la maintenance des canaux privés, toutes par les API officielles (jamais d'écriture SQL).
+/// Host operations of the private channel maintenance, all through the official APIs (never SQL writes).
 /// </summary>
 public interface IPrivateChannelMaintenanceHost
 {
-    /// <summary>Crée les entités des canaux (comme le premier <c>/Channels</c>).</summary>
-    /// <returns>Une tâche.</returns>
+    /// <summary>Creates the channel entities (like the first <c>/Channels</c>).</summary>
+    /// <returns>A task.</returns>
     Task EnsureChannelEntitiesAsync();
 
-    /// <summary>Donne le nom affiché « Odysee » à l'entité du canal d'un emplacement (nom verrouillé).</summary>
-    /// <param name="channelId">Id du canal.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si l'entité a été renommée.</returns>
+    /// <summary>Gives the display name "Odysee" to the channel entity of a slot (locked name).</summary>
+    /// <param name="channelId">Id of the channel.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the entity was renamed.</returns>
     Task<bool> EnsureDisplayNameAsync(Guid channelId, CancellationToken cancellationToken);
 
-    /// <summary>Utilisateurs existants.</summary>
-    /// <returns>Leurs Id.</returns>
+    /// <summary>Existing users.</summary>
+    /// <returns>Their Ids.</returns>
     Guid[] GetUserIds();
 
     /// <summary>
-    /// Indique si un canal contient encore des éléments en base (hors l'entité du canal elle-même).
+    /// Indicates whether a channel still contains items in the database (other than the channel entity itself).
     /// </summary>
-    /// <param name="channelId">Id du canal.</param>
-    /// <returns>Vrai s'il reste au moins un élément.</returns>
+    /// <param name="channelId">Id of the channel.</param>
+    /// <returns>True if at least one item remains.</returns>
     bool HasChannelContent(Guid channelId);
 
     /// <summary>
-    /// Supprime tous les éléments d'un canal (et, si demandé, l'entité du canal), comme la tâche de l'hôte qui nettoie
-    /// les canaux désinstallés (<c>ChannelPostScanTask.CleanChannel</c>, L65-95, v12.4).
+    /// Deletes all the items of a channel (and, if requested, the channel entity), like the host task that cleans up
+    /// uninstalled channels (<c>ChannelPostScanTask.CleanChannel</c>, L65-95, v12.4).
     /// </summary>
-    /// <param name="channelId">Id du canal.</param>
-    /// <param name="deleteChannel">Supprimer aussi l'entité du canal.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Le nombre d'éléments supprimés.</returns>
+    /// <param name="channelId">Id of the channel.</param>
+    /// <param name="deleteChannel">Also delete the channel entity.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The number of items deleted.</returns>
     int DeleteChannelContent(Guid channelId, bool deleteChannel, CancellationToken cancellationToken);
 
     /// <summary>
@@ -63,7 +63,7 @@ public interface IPrivateChannelMaintenanceHost
     bool DeletePlaylist(Guid playlistId);
 }
 
-/// <summary>Implémentation sur <see cref="ILibraryManager"/>, <see cref="IUserManager"/> et le gestionnaire de canaux.</summary>
+/// <summary>Implementation on <see cref="ILibraryManager"/>, <see cref="IUserManager"/> and the channel manager.</summary>
 public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHost
 {
     private readonly ILibraryManager _libraryManager;
@@ -73,9 +73,9 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
     /// <summary>
     /// Initializes a new instance of the <see cref="PrivateChannelMaintenanceHost"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="userManager">Utilisateurs.</param>
-    /// <param name="lister">Gestionnaire de canaux (résolu à la demande).</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="userManager">Users.</param>
+    /// <param name="lister">Channel manager (resolved on demand).</param>
     public PrivateChannelMaintenanceHost(ILibraryManager libraryManager, IUserManager userManager, PrivateChannelLister lister)
     {
         _libraryManager = libraryManager;
@@ -95,8 +95,8 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
             return false;
         }
 
-        // Renommage de l'entité (spike S1, VÉRIFIÉ : survit à « Actualiser les chaînes » et au redémarrage ; GetChannel
-        // ne réécrit Name que s'il est vide, ChannelManager.cs L502-505). Nom verrouillé contre les fournisseurs.
+        // Renaming the entity (spike S1, VERIFIED: survives "Refresh channels" and a restart; GetChannel
+        // only rewrites Name if it is empty, ChannelManager.cs L502-505). Name locked against the providers.
         channel.Name = ItemIdentity.ChannelName;
         if (!channel.LockedFields.Contains(MetadataField.Name))
         {
@@ -133,7 +133,7 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
         var items = _libraryManager.GetItemList(new InternalItemsQuery { ChannelIds = new[] { channelId } });
         var deleted = 0;
 
-        // Dossiers d'abord (suppression récursive de leurs enfants), puis les éléments restants.
+        // Folders first (recursive deletion of their children), then the remaining items.
         foreach (var item in items.OrderByDescending(i => i.IsFolder))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -156,18 +156,18 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
 }
 
 /// <summary>
-/// Maintenance des canaux privés (ADR-002 §9) :
+/// Private channel maintenance (ADR-002 §9):
 /// <list type="bullet">
-/// <item>migration unique v0.1.0 → v0.2.0 : suppression du canal partagé « Odysee », de ses éléments et de ses dossiers
-/// sans parent (<c>retention:</c>, <c>search:</c>) par l'API de l'hôte, et du registre partagé ;</item>
-/// <item>nom affiché « Odysee » des entités de canal (le nom de fournisseur reste opaque) ;</item>
-/// <item>libération des emplacements des utilisateurs supprimés (événement, plus balayage de rattrapage) et PURGE de
-/// leurs lignes avant toute réaffectation.</item>
+/// <item>one-time v0.1.0 -> v0.2.0 migration: deletion of the shared "Odysee" channel, its items and its folders
+/// without a parent (<c>retention:</c>, <c>search:</c>) through the host API, and of the shared registry;</item>
+/// <item>"Odysee" display name of the channel entities (the provider name stays opaque);</item>
+/// <item>release of the slots of deleted users (event, plus a catch-up sweep) and PURGE of
+/// their rows before any reassignment.</item>
 /// </list>
 /// </summary>
 public sealed class PrivateChannelMaintenance : BackgroundService
 {
-    /// <summary>Période du balayage.</summary>
+    /// <summary>Period of the sweep.</summary>
     public static readonly TimeSpan Period = TimeSpan.FromMinutes(5);
 
     private readonly IPrivateChannelMaintenanceHost _host;
@@ -185,15 +185,15 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     /// <summary>
     /// Initializes a new instance of the <see cref="PrivateChannelMaintenance"/> class.
     /// </summary>
-    /// <param name="host">Opérations de l'hôte.</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="registries">Registres de conservation.</param>
-    /// <param name="searches">Recherches en mémoire.</param>
-    /// <param name="configuration">Configuration (version de migration).</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="time">Horloge.</param>
-    /// <param name="channels">Registres des chaînes (supprimés avec l'emplacement).</param>
-    /// <param name="errors">Erreurs récentes (page d'administration).</param>
+    /// <param name="host">Host operations.</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="registries">Retention registries.</param>
+    /// <param name="searches">In-memory searches.</param>
+    /// <param name="configuration">Configuration (migration version).</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="time">Clock.</param>
+    /// <param name="channels">Channel registries (deleted with the slot).</param>
+    /// <param name="errors">Recent errors (administration page).</param>
     public PrivateChannelMaintenance(
         IPrivateChannelMaintenanceHost host,
         PrivateChannelDirectory directory,
@@ -244,33 +244,33 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     }
 
     /// <summary>
-    /// Branche la sonde des lignes restantes : un emplacement libre dont le canal contient encore des éléments repasse
-    /// en purge au lieu d'être affecté (revue v0.2, M1). Canal non calculable : sonde en échec (aucune affectation).
+    /// Plugs in the remaining-rows probe: a free slot whose channel still contains items goes back to
+    /// purging instead of being assigned (review v0.2, M1). Channel not computable: probe fails (no assignment).
     /// </summary>
     internal void ConnectLeftoverProbe()
         => _directory.Slots.LeftoverProbe = slot => _directory.ChannelId(slot) is var channelId && channelId != Guid.Empty
             ? _host.HasChannelContent(channelId)
-            : throw new InvalidOperationException("Canal privé non calculable.");
+            : throw new InvalidOperationException("Private channel not computable.");
 
     /// <summary>
-    /// Libère l'emplacement d'un utilisateur supprimé et purge son canal (événement de l'hôte).
+    /// Releases the slot of a deleted user and purges their channel (host event).
     /// </summary>
-    /// <param name="userId">Utilisateur supprimé.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="userId">Deleted user.</param>
+    /// <returns>A task.</returns>
     public async Task OnUserDeletedAsync(Guid userId)
     {
         if (_directory.Slots.Release(userId) is { } slot)
         {
-            _logger.LogInformation("Utilisateur supprimé : emplacement {Slot} libéré", slot);
+            _logger.LogInformation("User deleted: slot {Slot} released", slot);
             await RunOnceAsync(_stopping.Token).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Une passe de maintenance ; ne lève jamais (sauf annulation).
+    /// One maintenance pass; never throws (except on cancellation).
     /// </summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public async Task RunOnceAsync(CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -287,13 +287,13 @@ public sealed class PrivateChannelMaintenance : BackgroundService
                 var sweep = _directory.Slots.ReleaseMissing(_host.GetUserIds);
                 foreach (var slot in sweep.Released)
                 {
-                    _logger.LogInformation("Propriétaire disparu : emplacement {Slot} libéré", slot);
+                    _logger.LogInformation("Owner gone: slot {Slot} released", slot);
                 }
 
                 if (sweep.Withheld > 0)
                 {
-                    // Aucune donnée personnelle : seulement un nombre.
-                    _logger.LogWarning("Canaux Odysee privés : {Count} propriétaires introuvables d'un coup, aucune libération (à vérifier ; libération manuelle possible)", sweep.Withheld);
+                    // No personal data: only a number.
+                    _logger.LogWarning("Private Odysee channels: {Count} owners not found at once, no release (to be checked; manual release possible)", sweep.Withheld);
                     _errors?.Record(OdyseeCapability.Catalog, "slot-sweep", "release", sweep.Withheld.ToString(CultureInfo.InvariantCulture) + " private channel owners missing at once: no slot released");
                 }
 
@@ -314,10 +314,10 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     }
 
     /// <summary>
-    /// Migration v0.1.0 → v0.2.0 (une fois) : suppression du canal partagé et du registre partagé.
+    /// v0.1.0 -> v0.2.0 migration (once): deletion of the shared channel and the shared registry.
     /// </summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     internal Task MigrateLegacyAsync(CancellationToken cancellationToken)
     {
         if (_configuration.Current.UserChannelMigrationVersion >= PluginConfiguration.CurrentUserChannelMigrationVersion)
@@ -325,8 +325,8 @@ public sealed class PrivateChannelMaintenance : BackgroundService
             return Task.CompletedTask;
         }
 
-        // Aucun fournisseur ne s'appelle plus « Odysee » : l'hôte ne liste plus ce canal (spike S1). Ses éléments, y
-        // compris ceux des dossiers sans parent (même ChannelId), sont supprimés par l'API officielle.
+        // No provider is named "Odysee" any more: the host no longer lists this channel (spike S1). Its items, including
+        // those of the folders without a parent (same ChannelId), are deleted through the official API.
         var deleted = _host.DeleteChannelContent(_directory.LegacyChannelId, deleteChannel: true, cancellationToken);
         var legacyRegistry = Path.Combine(_registries.Directory, RetentionRegistries.LegacyFileName);
         if (File.Exists(legacyRegistry))
@@ -335,7 +335,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         }
 
         _configuration.SetUserChannelMigrationVersion(PluginConfiguration.CurrentUserChannelMigrationVersion);
-        _logger.LogInformation("Migration vers les canaux Odysee privés : canal partagé v0.1.0 supprimé ({Count} éléments)", deleted);
+        _logger.LogInformation("Migration to private Odysee channels: shared v0.1.0 channel deleted ({Count} items)", deleted);
         return Task.CompletedTask;
     }
 
@@ -354,7 +354,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // Arrêt du serveur.
+            // Server shutdown.
         }
     }
 
@@ -387,9 +387,9 @@ public sealed class PrivateChannelMaintenance : BackgroundService
     {
         foreach (var info in _directory.Slots.Snapshot().Where(s => s.State == SlotState.Purging))
         {
-            // Le nouvel occupant ne doit jamais hériter des lignes de l'ancien : purge complète AVANT de rendre
-            // l'emplacement affectable (sa génération, déjà incrémentée à la prochaine affectation, change aussi tous
-            // les Id). Les playlists de l'utilisateur supprimé sont supprimées par l'hôte (UserController.cs L164).
+            // The new occupant must never inherit the rows of the former one: full purge BEFORE making
+            // the slot assignable (its generation, already incremented at the next assignment, also changes all
+            // the Ids). The playlists of the deleted user are deleted by the host (UserController.cs L164).
             var deleted = _host.DeleteChannelContent(_directory.ChannelId(info.Slot), deleteChannel: false, cancellationToken);
             if (info.PlaylistId is { } playlist && _host.DeletePlaylist(playlist))
             {
@@ -401,14 +401,14 @@ public sealed class PrivateChannelMaintenance : BackgroundService
             _searches.ForgetSlot(info.Slot);
             if (!retentionDeleted || !channelsDeleted)
             {
-                // Jamais libéré tant qu'un registre de l'ancien occupant subsiste (revue v0.2, F2) : nouvel essai au
-                // prochain passage.
-                _logger.LogWarning("Emplacement {Slot} : registre non supprimé, purge à reprendre", info.Slot);
+                // Never released while a registry of the former occupant remains (review v0.2, F2): retry at the
+                // next pass.
+                _logger.LogWarning("Slot {Slot}: registry not deleted, purge to be resumed", info.Slot);
                 continue;
             }
 
             _directory.Slots.CompletePurge(info.Slot);
-            _logger.LogInformation("Emplacement {Slot} purgé ({Count} éléments) : de nouveau libre", info.Slot, deleted);
+            _logger.LogInformation("Slot {Slot} purged ({Count} items): free again", info.Slot, deleted);
         }
     }
 
@@ -426,7 +426,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
 
         if (renamed > 0)
         {
-            _logger.LogInformation("Canaux Odysee privés renommés « Odysee » : {Count}", renamed);
+            _logger.LogInformation("Private Odysee channels renamed \"Odysee\": {Count}", renamed);
         }
     }
 
@@ -438,7 +438,7 @@ public sealed class PrivateChannelMaintenance : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Maintenance des canaux Odysee privés ({Step}) en échec ({ErrorType})", name, ex.GetType().Name);
+            _logger.LogWarning("Private Odysee channels maintenance ({Step}) failed ({ErrorType})", name, ex.GetType().Name);
         }
     }
 
@@ -458,17 +458,17 @@ public sealed class PrivateChannelMaintenance : BackgroundService
             }
             catch (OperationCanceledException)
             {
-                // Arrêt du serveur.
+                // Server shutdown.
             }
         });
     }
 }
 
 /// <summary>
-/// Consommateur de l'événement de suppression d'un utilisateur (<c>UserManager.cs</c> L415, publié par
-/// <c>EventManager</c> qui résout <c>IEventConsumer&lt;T&gt;</c> dans le conteneur de l'hôte, <c>EventManager.cs</c>
-/// L46-52, v12.4 ; l'abonnement par un plugin est à vérifier en conteneur). Un balayage périodique rattrape un
-/// événement manqué.
+/// Consumer of the user deletion event (<c>UserManager.cs</c> L415, published by
+/// <c>EventManager</c>, which resolves <c>IEventConsumer&lt;T&gt;</c> in the host container, <c>EventManager.cs</c>
+/// L46-52, v12.4; subscription by a plugin is to be verified in a container). A periodic sweep catches up a
+/// missed event.
 /// </summary>
 public sealed class UserDeletedConsumer : IEventConsumer<UserDeletedEventArgs>
 {
@@ -477,7 +477,7 @@ public sealed class UserDeletedConsumer : IEventConsumer<UserDeletedEventArgs>
     /// <summary>
     /// Initializes a new instance of the <see cref="UserDeletedConsumer"/> class.
     /// </summary>
-    /// <param name="maintenance">Maintenance des canaux privés.</param>
+    /// <param name="maintenance">Private channel maintenance.</param>
     public UserDeletedConsumer(PrivateChannelMaintenance maintenance) => _maintenance = maintenance;
 
     /// <inheritdoc />

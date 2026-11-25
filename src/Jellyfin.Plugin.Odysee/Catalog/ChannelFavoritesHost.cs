@@ -10,9 +10,9 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// <see cref="IChannelFavoritesHost"/> sur les gestionnaires de l'hôte : le cœur est lu par
-/// <c>IUserDataManager.GetUserData(User, BaseItem)</c> (Jellyfin.Controller 12.4.0) sur le dossier de la chaîne, dont
-/// l'Id Jellyfin est celui calculé par <see cref="PrivateChannelDirectory.FolderId"/>.
+/// <see cref="IChannelFavoritesHost"/> on top of the host managers: the heart is read through
+/// <c>IUserDataManager.GetUserData(User, BaseItem)</c> (Jellyfin.Controller 12.4.0) on the channel folder, whose
+/// Jellyfin Id is the one computed by <see cref="PrivateChannelDirectory.FolderId"/>.
 /// </summary>
 public sealed class ChannelFavoritesHost : IChannelFavoritesHost
 {
@@ -24,10 +24,10 @@ public sealed class ChannelFavoritesHost : IChannelFavoritesHost
     /// <summary>
     /// Initializes a new instance of the <see cref="ChannelFavoritesHost"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="userManager">Utilisateurs.</param>
-    /// <param name="userDataManager">Données utilisateur (cœur).</param>
-    /// <param name="directory">Canaux privés.</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="userManager">Users.</param>
+    /// <param name="userDataManager">User data (heart).</param>
+    /// <param name="directory">Private channels.</param>
     public ChannelFavoritesHost(ILibraryManager libraryManager, IUserManager userManager, IUserDataManager userDataManager, PrivateChannelDirectory directory)
     {
         _libraryManager = libraryManager;
@@ -60,9 +60,9 @@ public sealed class ChannelFavoritesHost : IChannelFavoritesHost
 }
 
 /// <summary>
-/// Suit les cœurs posés sur les dossiers de chaînes (<c>IUserDataManager.UserDataSaved</c>) : reflet dans le registre
-/// et nouvelle époque de cache de l'emplacement, pour que « Abonnements » soit relu au prochain affichage (sinon le
-/// cache de listage de 3 h de l'hôte le figerait).
+/// Tracks the hearts set on channel folders (<c>IUserDataManager.UserDataSaved</c>): mirrored in the registry
+/// and a new cache epoch for the slot, so that "Subscriptions" is re-read on the next display (otherwise the host's
+/// 3 h listing cache would freeze it).
 /// </summary>
 public sealed class CreatorFavoritesWatcher : IHostedService
 {
@@ -74,10 +74,10 @@ public sealed class CreatorFavoritesWatcher : IHostedService
     /// <summary>
     /// Initializes a new instance of the <see cref="CreatorFavoritesWatcher"/> class.
     /// </summary>
-    /// <param name="userDataManager">Données utilisateur.</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="creators">Dossiers de chaînes.</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="userDataManager">User data.</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="creators">Channel folders.</param>
+    /// <param name="logger">Logger.</param>
     public CreatorFavoritesWatcher(IUserDataManager userDataManager, PrivateChannelDirectory directory, CreatorFolders creators, ILogger<CreatorFavoritesWatcher> logger)
     {
         _userDataManager = userDataManager;
@@ -101,12 +101,12 @@ public sealed class CreatorFavoritesWatcher : IHostedService
     }
 
     /// <summary>
-    /// Traite un enregistrement de données utilisateur.
+    /// Handles a user data save.
     /// </summary>
-    /// <param name="userId">Utilisateur.</param>
-    /// <param name="item">Élément.</param>
-    /// <param name="favorite">Cœur enregistré.</param>
-    /// <returns>Vrai si le reflet a changé.</returns>
+    /// <param name="userId">User.</param>
+    /// <param name="item">Item.</param>
+    /// <param name="favorite">Saved heart.</param>
+    /// <returns>True if the mirror changed.</returns>
     internal bool Handle(Guid userId, BaseItem? item, bool favorite)
     {
         if (item is not { IsFolder: true } folder
@@ -121,7 +121,7 @@ public sealed class CreatorFavoritesWatcher : IHostedService
 
         _directory.Slots.BumpCacheEpoch(slot);
         _ = Task.Run(() => _creators.FlushAsync(slot, CancellationToken.None));
-        _logger.LogDebug("Canal Odysee privé {Slot} : favori d'une chaîne modifié, « Abonnements » à relire", slot);
+        _logger.LogDebug("Private Odysee channel {Slot}: channel favorite changed, \"Subscriptions\" to be re-read", slot);
         return true;
     }
 
@@ -133,7 +133,7 @@ public sealed class CreatorFavoritesWatcher : IHostedService
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogWarning("Suivi des favoris de chaînes en échec ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Channel favorites tracking failed ({ErrorType})", ex.GetType().Name);
         }
     }
 }

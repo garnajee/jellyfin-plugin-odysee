@@ -13,14 +13,14 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Registre de conservation d'un emplacement (ADR-002 §3, §9) : <c>claim_id</c> regardés par le propriétaire et date de
-/// dernière activité. Fichier <c>DataPath/odysee/retention-sNN.json</c> en 0600, écriture atomique. <b>Aucun Id
-/// utilisateur.</b> Plafond de 2 000 claims, les plus anciens retirés en premier. (v0.1.0 : un seul registre partagé,
-/// <c>retention.json</c>, supprimé par la migration.)
+/// Retention registry of a slot (ADR-002 §3, §9): <c>claim_id</c>s watched by the owner and date of last
+/// activity. File <c>DataPath/odysee/retention-sNN.json</c> with mode 0600, atomic write. <b>No user
+/// Id.</b> Cap of 2,000 claims, the oldest removed first. (v0.1.0: a single shared registry,
+/// <c>retention.json</c>, deleted by the migration.)
 /// </summary>
 public sealed class RetentionRegistry : IDisposable
 {
-    /// <summary>Plafond de claims conservés (ADR-002 §3 point 5).</summary>
+    /// <summary>Cap of retained claims (ADR-002 §3 point 5).</summary>
     public const int MaxClaims = 2_000;
 
     private const string FileName = "retention.json";
@@ -39,8 +39,8 @@ public sealed class RetentionRegistry : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionRegistry"/> class.
     /// </summary>
-    /// <param name="applicationPaths">Chemins du serveur (<c>DataPath</c>, résolu à l'exécution).</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="applicationPaths">Server paths (<c>DataPath</c>, resolved at runtime).</param>
+    /// <param name="logger">Logger.</param>
     public RetentionRegistry(IApplicationPaths applicationPaths, ILogger<RetentionRegistry> logger)
         : this(Path.Combine((applicationPaths ?? throw new ArgumentNullException(nameof(applicationPaths))).DataPath, "odysee"), logger)
     {
@@ -49,8 +49,8 @@ public sealed class RetentionRegistry : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionRegistry"/> class (tests).
     /// </summary>
-    /// <param name="pluginDirectory">Dossier de données du plugin.</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="pluginDirectory">Plugin data folder.</param>
+    /// <param name="logger">Logger.</param>
     internal RetentionRegistry(string pluginDirectory, ILogger<RetentionRegistry> logger)
         : this(pluginDirectory, FileName, logger)
     {
@@ -59,10 +59,10 @@ public sealed class RetentionRegistry : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionRegistry"/> class (registre d'un emplacement).
     /// </summary>
-    /// <param name="pluginDirectory">Dossier de données du plugin.</param>
-    /// <param name="fileName">Nom du fichier.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="currentScope">Portée courante de l'emplacement (null : registre non lié, tests).</param>
+    /// <param name="pluginDirectory">Plugin data folder.</param>
+    /// <param name="fileName">File name.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="currentScope">Current scope of the slot (null: unbound registry, tests).</param>
     internal RetentionRegistry(string pluginDirectory, string fileName, ILogger<RetentionRegistry> logger, Func<string?>? currentScope = null)
     {
         _currentScope = currentScope;
@@ -72,7 +72,7 @@ public sealed class RetentionRegistry : IDisposable
         Load();
     }
 
-    /// <summary>Gets la génération courante du dossier de conservation.</summary>
+    /// <summary>Gets the current generation of the retention folder.</summary>
     public int Generation
     {
         get
@@ -84,7 +84,7 @@ public sealed class RetentionRegistry : IDisposable
         }
     }
 
-    /// <summary>Gets les claims conservés, du plus récemment actif au plus ancien.</summary>
+    /// <summary>Gets the retained claims, from the most recently active to the oldest.</summary>
     public IReadOnlyList<string> Claims
     {
         get
@@ -97,10 +97,10 @@ public sealed class RetentionRegistry : IDisposable
     }
 
     /// <summary>
-    /// Indique si un claim est conservé.
+    /// Indicates whether a claim is retained.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>Vrai s'il est dans le registre.</returns>
+    /// <returns>True if it is in the registry.</returns>
     public bool Contains(string claimId)
     {
         lock (_lock)
@@ -110,11 +110,11 @@ public sealed class RetentionRegistry : IDisposable
     }
 
     /// <summary>
-    /// Ajoute un claim ou rafraîchit sa date d'activité (mémoire seulement ; <see cref="FlushAsync"/> persiste).
+    /// Adds a claim or refreshes its activity date (memory only; <see cref="FlushAsync"/> persists).
     /// </summary>
-    /// <param name="claimId">Claim (40 hexadécimaux).</param>
+    /// <param name="claimId">Claim (40 hexadecimal characters).</param>
     /// <param name="nowUtc">Instant.</param>
-    /// <returns>Vrai si le claim est nouveau dans le registre.</returns>
+    /// <returns>True if the claim is new in the registry.</returns>
     public bool Touch(string claimId, DateTimeOffset nowUtc)
     {
         if (!ClaimAccessGuard.IsClaimId(claimId))
@@ -140,10 +140,10 @@ public sealed class RetentionRegistry : IDisposable
     }
 
     /// <summary>
-    /// Retire un claim.
+    /// Removes a claim.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>Vrai s'il était présent.</returns>
+    /// <returns>True if it was present.</returns>
     public bool Remove(string claimId)
     {
         lock (_lock)
@@ -155,10 +155,10 @@ public sealed class RetentionRegistry : IDisposable
     }
 
     /// <summary>
-    /// Date de dernière activité d'un claim.
+    /// Date of last activity of a claim.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>La date, ou null.</returns>
+    /// <returns>The date, or null.</returns>
     public DateTimeOffset? LastActivity(string claimId)
     {
         lock (_lock)
@@ -168,9 +168,9 @@ public sealed class RetentionRegistry : IDisposable
     }
 
     /// <summary>
-    /// Incrémente la génération (avant chaque rafraîchissement du dossier, §3 bis).
+    /// Increments the generation (before each refresh of the folder, §3 bis).
     /// </summary>
-    /// <returns>La nouvelle génération.</returns>
+    /// <returns>The new generation.</returns>
     public int NextGeneration()
     {
         lock (_lock)
@@ -181,17 +181,17 @@ public sealed class RetentionRegistry : IDisposable
     }
 
     /// <summary>
-    /// Persiste le registre s'il a changé (asynchrone, atomique, 0600).
+    /// Persists the registry if it changed (asynchronous, atomic, 0600).
     /// </summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public async Task FlushAsync(CancellationToken cancellationToken)
     {
         await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Portée relue sous la porte (revue v0.2, M1/F2) : emplacement libéré ou réaffecté depuis, écriture d'une
-            // époque antérieure ignorée (jamais de fichier recréé après la purge).
+            // Scope re-read under the gate (review v0.2, M1/F2): slot released or reassigned since, write from an
+            // earlier epoch ignored (never a file recreated after the purge).
             var current = _currentScope?.Invoke();
             byte[] content;
             lock (_lock)
@@ -203,7 +203,7 @@ public sealed class RetentionRegistry : IDisposable
 
                 if (_currentScope is not null && (current is null || !string.Equals(current, _scope, StringComparison.Ordinal)))
                 {
-                    _logger.LogDebug("Registre d'un emplacement libéré ou réaffecté : écriture ignorée");
+                    _logger.LogDebug("Registry of a released or reassigned slot: write ignored");
                     return;
                 }
 
@@ -223,7 +223,7 @@ public sealed class RetentionRegistry : IDisposable
                     _dirty = true;
                 }
 
-                _logger.LogWarning("Registre de conservation non enregistré ({ErrorType})", ex.GetType().Name);
+                _logger.LogWarning("Retention registry not saved ({ErrorType})", ex.GetType().Name);
             }
         }
         finally
@@ -236,11 +236,11 @@ public sealed class RetentionRegistry : IDisposable
     public void Dispose() => _flushGate.Dispose();
 
     /// <summary>
-    /// Vide le registre et supprime son fichier (purge d'un emplacement libéré). Prend la porte des écritures : aucun
-    /// vidage en cours ne peut recréer le fichier après la suppression.
+    /// Empties the registry and deletes its file (purge of a released slot). Takes the write gate: no
+    /// flush in progress can recreate the file after the deletion.
     /// </summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si le fichier n'existe plus.</returns>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the file no longer exists.</returns>
     internal async Task<bool> DeleteFileAsync(CancellationToken cancellationToken)
     {
         await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -261,7 +261,7 @@ public sealed class RetentionRegistry : IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _logger.LogWarning("Registre de conservation non supprimé ({ErrorType})", ex.GetType().Name);
+                _logger.LogWarning("Retention registry not deleted ({ErrorType})", ex.GetType().Name);
                 return false;
             }
         }
@@ -272,10 +272,10 @@ public sealed class RetentionRegistry : IDisposable
     }
 
     /// <summary>
-    /// Lie le registre à la portée courante de son emplacement (revue v0.2, M1) : un contenu d'une autre portée (ancien
-    /// occupant, fichier restauré, fichier sans portée) est vidé, jamais hérité.
+    /// Binds the registry to the current scope of its slot (review v0.2, M1): content from another scope (former
+    /// occupant, restored file, file without a scope) is emptied, never inherited.
     /// </summary>
-    /// <param name="scope">Portée courante (null : emplacement non affecté, rien à lier).</param>
+    /// <param name="scope">Current scope (null: slot not assigned, nothing to bind).</param>
     internal void Bind(string? scope)
     {
         if (scope is null)
@@ -292,7 +292,7 @@ public sealed class RetentionRegistry : IDisposable
 
             if (_claims.Count > 0)
             {
-                _logger.LogInformation("Registre de conservation d'une autre portée : vidé");
+                _logger.LogInformation("Retention registry from another scope: emptied");
             }
 
             _claims.Clear();
@@ -325,15 +325,15 @@ public sealed class RetentionRegistry : IDisposable
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // Jamais d'écrasement silencieux : le fichier illisible est mis de côté.
-            _logger.LogError("Registre de conservation illisible ({ErrorType}) : mis de côté, registre vide.", ex.GetType().Name);
+            // Never a silent overwrite: the unreadable file is set aside.
+            _logger.LogError("Retention registry unreadable ({ErrorType}): set aside, empty registry.", ex.GetType().Name);
             try
             {
                 File.Move(_path, _path + ".corrupt", overwrite: true);
             }
             catch (Exception moveEx) when (moveEx is IOException or UnauthorizedAccessException)
             {
-                _logger.LogWarning("Registre illisible non déplacé ({ErrorType}).", moveEx.GetType().Name);
+                _logger.LogWarning("Unreadable registry not moved ({ErrorType}).", moveEx.GetType().Name);
             }
         }
     }
@@ -348,7 +348,7 @@ public sealed class RetentionRegistry : IDisposable
     }
 }
 
-/// <summary>Registres de conservation, un par emplacement de canal privé (chargés à la demande).</summary>
+/// <summary>Retention registries, one per private channel slot (loaded on demand).</summary>
 public sealed class RetentionRegistries : IDisposable
 {
     private readonly string _directory;
@@ -360,9 +360,9 @@ public sealed class RetentionRegistries : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionRegistries"/> class.
     /// </summary>
-    /// <param name="applicationPaths">Chemins du serveur.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="slots">Emplacements (portée courante de chaque registre).</param>
+    /// <param name="applicationPaths">Server paths.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="slots">Slots (current scope of each registry).</param>
     public RetentionRegistries(IApplicationPaths applicationPaths, ILogger<RetentionRegistry> logger, UserSlotStore slots)
         : this(
             Path.Combine((applicationPaths ?? throw new ArgumentNullException(nameof(applicationPaths))).DataPath, "odysee"),
@@ -378,20 +378,20 @@ public sealed class RetentionRegistries : IDisposable
         _scopeOf = scopeOf;
     }
 
-    /// <summary>Gets a value indicating whether les registres sont liés à la portée de leur emplacement.</summary>
+    /// <summary>Gets a value indicating whether the registries are bound to the scope of their slot.</summary>
     internal bool IsScopeBound => _scopeOf is not null;
 
-    /// <summary>Gets le nom du fichier de registre de v0.1.0 (partagé, supprimé par la migration).</summary>
+    /// <summary>Gets the file name of the v0.1.0 registry (shared, deleted by the migration).</summary>
     public static string LegacyFileName => "retention.json";
 
-    /// <summary>Gets le dossier de données du plugin.</summary>
+    /// <summary>Gets the plugin data folder.</summary>
     public string Directory => _directory;
 
     /// <summary>
-    /// Registre d'un emplacement.
+    /// Registry of a slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>Le registre.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The registry.</returns>
     public RetentionRegistry For(int slot)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
@@ -407,16 +407,16 @@ public sealed class RetentionRegistries : IDisposable
     }
 
     /// <summary>
-    /// Vide et supprime le registre d'un emplacement (purge).
+    /// Empties and deletes the registry of a slot (purge).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si le fichier n'existe plus.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the file no longer exists.</returns>
     public Task<bool> DeleteAsync(int slot, CancellationToken cancellationToken) => For(slot).DeleteFileAsync(cancellationToken);
 
-    /// <summary>Persiste les registres chargés.</summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <summary>Persists the loaded registries.</summary>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public async Task FlushAllAsync(CancellationToken cancellationToken)
     {
         RetentionRegistry[] loaded;

@@ -16,29 +16,29 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
-/// <summary>État d'un emplacement de canal privé.</summary>
+/// <summary>State of a private channel slot.</summary>
 public enum SlotState
 {
-    /// <summary>Libre : peut être affecté.</summary>
+    /// <summary>Free: can be assigned.</summary>
     Free = 0,
 
-    /// <summary>Affecté à un utilisateur.</summary>
+    /// <summary>Assigned to a user.</summary>
     Assigned,
 
-    /// <summary>Libéré, en attente de purge de ses lignes en base : jamais réaffecté avant la purge.</summary>
+    /// <summary>Released, awaiting the purge of its database rows: never reassigned before the purge.</summary>
     Purging,
 }
 
-/// <summary>Instantané d'un emplacement (aucun Id utilisateur en clair).</summary>
-/// <param name="Slot">Emplacement.</param>
-/// <param name="State">État.</param>
-/// <param name="Generation">Génération d'affectation (0 : jamais affecté).</param>
-/// <param name="PlaylistId">Playlist « Historique Odysee » du propriétaire, si créée.</param>
+/// <summary>Snapshot of a slot (no plain user Id).</summary>
+/// <param name="Slot">Slot.</param>
+/// <param name="State">State.</param>
+/// <param name="Generation">Assignment generation (0: never assigned).</param>
+/// <param name="PlaylistId">"Odysee history" playlist of the owner, if created.</param>
 public sealed record SlotInfo(int Slot, SlotState State, int Generation, Guid? PlaylistId);
 
-/// <summary>Résultat d'un balayage des propriétaires disparus.</summary>
-/// <param name="Released">Emplacements libérés.</param>
-/// <param name="Withheld">Libérations retenues (départ massif suspect), 0 sinon.</param>
+/// <summary>Result of a sweep for departed owners.</summary>
+/// <param name="Released">Released slots.</param>
+/// <param name="Withheld">Releases held back (suspected mass departure), 0 otherwise.</param>
 public sealed record SlotSweep(IReadOnlyList<int> Released, int Withheld);
 
 /// <summary>Release of a slot (it now awaits its purge).</summary>
@@ -49,24 +49,24 @@ public sealed class SlotReleasedEventArgs(int slot) : EventArgs
     public int Slot { get; } = slot;
 }
 
-/// <summary>Affectation d'un emplacement.</summary>
-/// <param name="slot">Emplacement affecté.</param>
+/// <summary>Assignment of a slot.</summary>
+/// <param name="slot">Assigned slot.</param>
 public sealed class SlotAssignedEventArgs(int slot) : EventArgs
 {
-    /// <summary>Gets l'emplacement affecté.</summary>
+    /// <summary>Gets the assigned slot.</summary>
     public int Slot { get; } = slot;
 }
 
 /// <summary>
-/// Magasin persistant des emplacements de canaux privés (ADR-002 §9) : <c>DataPath/odysee/slots.json</c> en 0600,
-/// écriture atomique. Les propriétaires y sont des empreintes HMAC (clé <c>slots</c> du magasin de clés), jamais
-/// des Id en clair. Chaque affectation tire au hasard une nouvelle génération de l'emplacement, qui entre dans tous les Id externes
-/// (<see cref="ItemIdentity.SlotScope"/>) : un nouvel occupant n'hérite d'aucune ligne de l'ancien, même si la purge a
-/// échoué. Un emplacement libéré passe par l'état <see cref="SlotState.Purging"/> et n'est réaffecté qu'après la purge.
+/// Persistent store of the private channel slots (ADR-002 §9): <c>DataPath/odysee/slots.json</c> with mode 0600,
+/// atomic write. Owners are HMAC fingerprints there (<c>slots</c> key of the key store), never
+/// plain Ids. Each assignment randomly draws a new generation for the slot, which enters all external Ids
+/// (<see cref="ItemIdentity.SlotScope"/>): a new occupant inherits no row from the former one, even if the purge
+/// failed. A released slot goes through the <see cref="SlotState.Purging"/> state and is only reassigned after the purge.
 /// </summary>
 public sealed class UserSlotStore : IPrivateChannelStatus
 {
-    /// <summary>Nom de la clé des emplacements (noms de fournisseur et empreintes).</summary>
+    /// <summary>Name of the slots key (provider names and fingerprints).</summary>
     public const string KeyName = "slots";
 
     private const string FileName = "slots.json";
@@ -91,10 +91,10 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     /// <summary>
     /// Initializes a new instance of the <see cref="UserSlotStore"/> class.
     /// </summary>
-    /// <param name="keys">Magasin de clés.</param>
-    /// <param name="paths">Chemins du serveur.</param>
-    /// <param name="configuration">Configuration (capacité).</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="keys">Key store.</param>
+    /// <param name="paths">Server paths.</param>
+    /// <param name="configuration">Configuration (capacity).</param>
+    /// <param name="logger">Logger.</param>
     /// <param name="disabled">Users for whom the plugin is disabled (v0.3.0).</param>
     public UserSlotStore(IPluginKeyStore keys, IApplicationPaths paths, IPluginConfigurationAccessor configuration, ILogger<UserSlotStore> logger, DisabledUsers disabled)
         : this(
@@ -115,25 +115,25 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         _capacity = capacity;
         _logger = logger;
 
-        // Époque de cache initiale tirée de l'horloge : une époque déjà vue avant un redémarrage (fichier de cache de
-        // 3 h encore frais) n'est jamais réutilisée.
+        // Initial cache epoch drawn from the clock: an epoch already seen before a restart (3 h cache file still
+        // fresh) is never reused.
         var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Array.Fill(_epochs, start);
     }
 
-    /// <summary>Raised when un emplacement vient d'être affecté (hors verrou).</summary>
+    /// <summary>Raised when a slot has just been assigned (outside the lock).</summary>
     public event EventHandler<SlotAssignedEventArgs>? SlotAssigned;
 
     /// <summary>Raised when a slot has just been released by an explicit action (user disabled, deleted, or admin release),
     /// outside the lock: the maintenance purges it without waiting for its period.</summary>
     public event EventHandler<SlotReleasedEventArgs>? SlotReleased;
 
-    /// <summary>Gets a value indicating whether la clé des emplacements est chargée.</summary>
+    /// <summary>Gets a value indicating whether the slots key is loaded.</summary>
     public bool IsAvailable => EnsureKey() is not null;
 
     /// <summary>
-    /// Gets a value indicating whether les noms de fournisseur enregistrés dans le magasin sont complets (repli quand la
-    /// clé est illisible : les canaux et leurs éléments restent reconnus, interdits à tous).
+    /// Gets a value indicating whether the provider names recorded in the store are complete (fallback when the
+    /// key is unreadable: the channels and their items stay recognized, forbidden to everyone).
     /// </summary>
     public bool HasStoredProviderNames
     {
@@ -147,15 +147,15 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         }
     }
 
-    /// <summary>Gets la capacité courante (emplacements affectables), bornée à [2, 32].</summary>
+    /// <summary>Gets the current capacity (assignable slots), bounded to [2, 32].</summary>
     public int Capacity => Math.Clamp(_capacity(), ConfigurationValidator.MinUserChannelSlots, ItemIdentity.MaxSlots);
 
     /// <summary>
-    /// Nom de fournisseur d'un emplacement. Clé indisponible : nom de repli fixe, jamais « Odysee » (le canal est alors
-    /// désactivé pour tous).
+    /// Provider name of a slot. Key unavailable: fixed fallback name, never "Odysee" (the channel is then
+    /// disabled for everyone).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>Le nom.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The name.</returns>
     public string ProviderName(int slot)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
@@ -179,8 +179,8 @@ public sealed class UserSlotStore : IPrivateChannelStatus
 
             if (_names is null)
             {
-                // Clé illisible : noms enregistrés (jamais de nom de repli tant qu'ils existent : un canal sans
-                // fournisseur est effacé par la tâche de l'hôte après l'analyse de la médiathèque).
+                // Unreadable key: recorded names (never a fallback name as long as they exist: a channel without a
+                // provider is deleted by the host task after the library scan).
                 Slots();
                 if (_storedNames is { Count: ItemIdentity.MaxSlots } stored)
                 {
@@ -193,10 +193,10 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Emplacement d'un utilisateur, sans affectation.
+    /// Slot of a user, without assignment.
     /// </summary>
-    /// <param name="userId">Utilisateur.</param>
-    /// <returns>L'emplacement, ou null.</returns>
+    /// <param name="userId">User.</param>
+    /// <returns>The slot, or null.</returns>
     /// <remarks>
     /// A user for whom the plugin is disabled (v0.3.0) has no usable slot: null here, so <see cref="IsOwner"/>, every
     /// access filter, the search and the channel visibility refuse them like a stranger (404 identical to an unknown Id).
@@ -238,22 +238,22 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Emplacement d'un utilisateur ; affecte le premier emplacement libre (sous la capacité) s'il n'en a pas.
+    /// Slot of a user; assigns the first free slot (under the capacity) if they have none.
     /// </summary>
-    /// <param name="userId">Utilisateur existant.</param>
-    /// <returns>L'emplacement, ou null (pool plein, clé indisponible, magasin non enregistré).</returns>
+    /// <param name="userId">Existing user.</param>
+    /// <returns>The slot, or null (pool full, key unavailable, store not saved).</returns>
     public int? GetOrAssign(Guid userId) => GetOrAssign(userId, null);
 
     /// <summary>
-    /// Emplacement d'un utilisateur ; s'il n'en a pas, affecte le premier emplacement libre (sous la capacité) accepté
-    /// par <paramref name="allowed"/>. Échec fermé (revue sécurité v0.2, M1) : génération tirée au hasard à chaque
-    /// affectation ; emplacement dont le canal contient encore des lignes (<see cref="LeftoverProbe"/>) repassé en purge
-    /// au lieu d'être affecté ; magasin non enregistré : affectation annulée (sinon, après un redémarrage, l'utilisateur
-    /// suivant recevrait la même portée et hériterait des lignes).
+    /// Slot of a user; if they have none, assigns the first free slot (under the capacity) accepted
+    /// by <paramref name="allowed"/>. Fail closed (security review v0.2, M1): generation drawn at random at each
+    /// assignment; a slot whose channel still contains rows (<see cref="LeftoverProbe"/>) goes back to purge
+    /// instead of being assigned; store not saved: assignment cancelled (otherwise, after a restart, the next
+    /// user would receive the same scope and inherit the rows).
     /// </summary>
-    /// <param name="userId">Utilisateur existant.</param>
-    /// <param name="allowed">Emplacements acceptables (politique de canaux de l'utilisateur), null : tous.</param>
-    /// <returns>L'emplacement, ou null.</returns>
+    /// <param name="userId">Existing user.</param>
+    /// <param name="allowed">Acceptable slots (channel policy of the user), null: all.</param>
+    /// <returns>The slot, or null.</returns>
     public int? GetOrAssign(Guid userId, Func<int, bool>? allowed)
     {
         if (_isDisabled(userId))
@@ -289,9 +289,9 @@ public sealed class UserSlotStore : IPrivateChannelStatus
                 }
             }
 
-            // Sonde hors verrou (requête en base) : des lignes d'un occupant précédent (purge manquée, magasin restauré)
-            // font repasser l'emplacement en purge. Sonde en échec (base pas prête) : aucune affectation, nouvel essai à
-            // la requête suivante.
+            // Probe outside the lock (database query): rows of a previous occupant (missed purge, restored store)
+            // send the slot back to purge. Probe failed (database not ready): no assignment, retry on the
+            // next request.
             bool leftovers;
             try
             {
@@ -299,7 +299,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                _logger.LogWarning("Canal Odysee privé : contrôle des lignes de l'emplacement {Slot} en échec ({ErrorType}) ; aucune affectation", candidate, ex.GetType().Name);
+                _logger.LogWarning("Private Odysee channel: check of the rows of slot {Slot} failed ({ErrorType}); no assignment", candidate, ex.GetType().Name);
                 return null;
             }
 
@@ -318,7 +318,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
 
                 if (leftovers)
                 {
-                    _logger.LogWarning("Canal Odysee privé : l'emplacement libre {Slot} contient encore des lignes ; purge avant toute affectation", candidate);
+                    _logger.LogWarning("Private Odysee channel: free slot {Slot} still contains rows; purge before any assignment", candidate);
                     MarkPurgingLocked(candidate);
                     continue;
                 }
@@ -341,12 +341,12 @@ public sealed class UserSlotStore : IPrivateChannelStatus
                     entry.Generation = previous.Generation;
                     entry.Playlist = previous.Playlist;
                     entry.History = previous.History;
-                    _logger.LogError("Canal Odysee privé : affectation de l'emplacement {Slot} annulée (magasin non enregistré)", candidate);
+                    _logger.LogError("Private Odysee channel: assignment of slot {Slot} cancelled (store not saved)", candidate);
                     return null;
                 }
             }
 
-            _logger.LogInformation("Canal Odysee privé : emplacement {Slot} affecté", candidate);
+            _logger.LogInformation("Private Odysee channel: slot {Slot} assigned", candidate);
             SlotAssigned?.Invoke(this, new SlotAssignedEventArgs(candidate));
             return candidate;
         }
@@ -355,17 +355,17 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Gets or sets la sonde des lignes restantes d'un emplacement (vrai : son canal contient encore des éléments en
-    /// base). Branchée par la maintenance des canaux privés ; null : aucune sonde (tests).
+    /// Gets or sets the probe for the remaining rows of a slot (true: its channel still contains items in the
+    /// database). Wired by the private channel maintenance; null: no probe (tests).
     /// </summary>
     internal Func<int, bool>? LeftoverProbe { get; set; }
 
     /// <summary>
-    /// Générations connues d'un emplacement : la courante, puis les précédentes (au plus 16), pour le recensement de la
-    /// clé d'identité (une purge manquée laisse des lignes d'une génération antérieure).
+    /// Known generations of a slot: the current one, then the previous ones (at most 16), for the census of the
+    /// identity key (a missed purge leaves rows of an earlier generation).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>Les générations, la courante d'abord (vide si jamais affecté).</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The generations, the current one first (empty if never assigned).</returns>
     public IReadOnlyList<int> KnownGenerations(int slot)
     {
         lock (_lock)
@@ -378,18 +378,18 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Indique si l'utilisateur est le propriétaire de l'emplacement.
+    /// Indicates whether the user is the owner of the slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="userId">Utilisateur.</param>
-    /// <returns>Vrai si propriétaire.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="userId">User.</param>
+    /// <returns>True if owner.</returns>
     public bool IsOwner(int slot, Guid userId) => userId != Guid.Empty && FindSlot(userId) == slot;
 
     /// <summary>
-    /// Génération d'affectation d'un emplacement (0 s'il n'a jamais été affecté).
+    /// Assignment generation of a slot (0 if it was never assigned).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>La génération.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The generation.</returns>
     public int Generation(int slot)
     {
         lock (_lock)
@@ -399,15 +399,15 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Portée d'identité d'un emplacement affecté (null s'il ne l'est pas ou si la clé des emplacements est illisible).
+    /// Identity scope of an assigned slot (null if it is not, or if the slots key is unreadable).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>La portée.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The scope.</returns>
     public string? Scope(int slot)
     {
         if (!IsAvailable)
         {
-            // Clé illisible : aucune portée, donc aucun élément authentique (lecture refusée, échec fermé).
+            // Unreadable key: no scope, hence no authentic item (read refused, fail closed).
             return null;
         }
 
@@ -419,21 +419,21 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Époque de cache d'un emplacement (clé <c>IHasCacheKey</c>) : l'incrémenter force un listage frais de tous ses
-    /// dossiers au prochain accès.
+    /// Cache epoch of a slot (<c>IHasCacheKey</c> key): incrementing it forces a fresh listing of all its
+    /// folders at the next access.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'époque.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The epoch.</returns>
     public long CacheEpoch(int slot) => Interlocked.Read(ref _epochs[slot]);
 
     /// <summary>
-    /// Incrémente l'époque de cache d'un emplacement.
+    /// Increments the cache epoch of a slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
+    /// <param name="slot">Slot.</param>
     public void BumpCacheEpoch(int slot) => Interlocked.Increment(ref _epochs[slot]);
 
-    /// <summary>Instantané de tous les emplacements.</summary>
-    /// <returns>Les emplacements.</returns>
+    /// <summary>Snapshot of all the slots.</summary>
+    /// <returns>The slots.</returns>
     public IReadOnlyList<SlotInfo> Snapshot()
     {
         lock (_lock)
@@ -443,10 +443,10 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Emplacement dont la playlist d'historique a cet Id.
+    /// Slot whose history playlist has this Id.
     /// </summary>
-    /// <param name="playlistId">Id d'un élément.</param>
-    /// <returns>L'emplacement, ou null.</returns>
+    /// <param name="playlistId">Id of an item.</param>
+    /// <returns>The slot, or null.</returns>
     public int? SlotOfPlaylist(Guid playlistId)
     {
         if (playlistId == Guid.Empty)
@@ -462,10 +462,10 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Mémorise la playlist d'historique d'un emplacement affecté.
+    /// Remembers the history playlist of an assigned slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="playlistId">Playlist (null : oubliée).</param>
+    /// <param name="slot">Slot.</param>
+    /// <param name="playlistId">Playlist (null: forgotten).</param>
     public void SetPlaylist(int slot, Guid? playlistId)
     {
         lock (_lock)
@@ -480,10 +480,10 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Libère l'emplacement d'un utilisateur (suppression de l'utilisateur) : il passe en attente de purge.
+    /// Releases the slot of a user (user deletion): it goes to awaiting purge.
     /// </summary>
-    /// <param name="userId">Utilisateur.</param>
-    /// <returns>L'emplacement libéré, ou null.</returns>
+    /// <param name="userId">User.</param>
+    /// <returns>The released slot, or null.</returns>
     public int? Release(Guid userId)
     {
         if (FindAssignedSlot(userId) is not { } slot)
@@ -507,13 +507,13 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Libère les emplacements dont le propriétaire n'est plus un utilisateur existant (balayage périodique, au cas où
-    /// l'événement de suppression aurait été manqué). Échec fermé (revue v0.2, F3) : la liste des utilisateurs est lue
-    /// SOUS le verrou (aucune affectation concurrente ne peut la précéder) ; liste vide (hôte pas prêt), clé
-    /// indisponible ou départ massif (plus de max(2, 25 %) des emplacements affectés) : rien n'est libéré.
+    /// Releases the slots whose owner is no longer an existing user (periodic sweep, in case
+    /// the deletion event was missed). Fail closed (review v0.2, F3): the user list is read
+    /// UNDER the lock (no concurrent assignment can precede it); empty list (host not ready), key
+    /// unavailable or mass departure (more than max(2, 25%) of the assigned slots): nothing is released.
     /// </summary>
-    /// <param name="existingUsers">Lecture des utilisateurs existants (appelée sous le verrou).</param>
-    /// <returns>Les emplacements libérés et le nombre de libérations retenues.</returns>
+    /// <param name="existingUsers">Read of the existing users (called under the lock).</param>
+    /// <returns>The released slots and the number of releases held back.</returns>
     public SlotSweep ReleaseMissing(Func<IReadOnlyCollection<Guid>> existingUsers)
     {
         ArgumentNullException.ThrowIfNull(existingUsers);
@@ -551,9 +551,9 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Termine la purge d'un emplacement : il redevient libre.
+    /// Completes the purge of a slot: it becomes free again.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
+    /// <param name="slot">Slot.</param>
     public void CompletePurge(int slot)
     {
         lock (_lock)
@@ -599,7 +599,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
             MarkPurgingLocked(slot);
         }
 
-        _logger.LogInformation("Canal Odysee privé : emplacement {Slot} libéré par un administrateur", slot);
+        _logger.LogInformation("Private Odysee channel: slot {Slot} released by an administrator", slot);
         SlotReleased?.Invoke(this, new SlotReleasedEventArgs(slot));
         return true;
     }
@@ -625,8 +625,8 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         }
     }
 
-    // Génération tirée au hasard (jamais +1) : un magasin perdu ou restauré ne redonne pas la portée d'un occupant
-    // précédent. Distincte de la courante et des précédentes connues.
+    // Generation drawn at random (never +1): a lost or restored store does not hand back the scope of a previous
+    // occupant. Distinct from the current one and the known previous ones.
     private static int NewGeneration(Entry entry)
     {
         int generation;
@@ -677,7 +677,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         // not delete it); meanwhile it maps to a purging slot, hence foreign to everyone.
         Interlocked.Increment(ref _epochs[slot]);
         Save();
-        _logger.LogInformation("Canal Odysee privé : emplacement {Slot} libéré, purge en attente", slot);
+        _logger.LogInformation("Private Odysee channel: slot {Slot} released, purge pending", slot);
     }
 
     private string? Fingerprint(Guid userId)
@@ -718,27 +718,27 @@ public sealed class UserSlotStore : IPrivateChannelStatus
                 _key = result.Key?.ToArray();
                 if (_key is null)
                 {
-                    _logger.LogError("Clé des canaux Odysee privés illisible ({Status}) : canaux désactivés", result.Status);
+                    _logger.LogError("Private Odysee channels key unreadable ({Status}): channels disabled", result.Status);
                 }
                 else if (!existed && File.Exists(_path))
                 {
-                    // Clé perdue alors que des emplacements existent : les empreintes ne correspondent plus. Tous les
-                    // emplacements passent en purge, avec une génération neuve (jamais d'héritage de lignes).
-                    _logger.LogWarning("Clé des canaux Odysee privés recréée : tous les emplacements sont réinitialisés");
+                    // Key lost while slots exist: the fingerprints no longer match. All
+                    // slots go to purge, with a new generation (never inheriting rows).
+                    _logger.LogWarning("Private Odysee channels key recreated: all slots are reset");
                     ResetAllLocked();
                 }
                 else if (existed && !File.Exists(_path))
                 {
-                    // Magasin disparu (suppression, restauration partielle) alors que la clé existe : les générations
-                    // repartiraient de 1, donc les mêmes Id que le premier occupant, dont les lignes peuvent être en base.
-                    _logger.LogWarning("Magasin des canaux Odysee privés absent : tous les emplacements sont réinitialisés");
+                    // Store gone (deletion, partial restore) while the key exists: generations
+                    // would restart from 1, hence the same Ids as the first occupant, whose rows may be in the database.
+                    _logger.LogWarning("Private Odysee channels store missing: all slots are reset");
                     Slots();
                     ResetAllLocked();
                 }
                 else if (!existed)
                 {
-                    // Première clé : magasin vide écrit tout de suite, pour qu'un redémarrage avant toute affectation
-                    // ne soit pas pris pour un magasin disparu.
+                    // First key: empty store written right away, so that a restart before any assignment
+                    // is not mistaken for a missing store.
                     Slots();
                     Save();
                 }
@@ -771,13 +771,13 @@ public sealed class UserSlotStore : IPrivateChannelStatus
                 return slots;
             }
 
-            var state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(_path)) ?? throw new JsonException("vide");
+            var state = JsonSerializer.Deserialize<State>(File.ReadAllBytes(_path)) ?? throw new JsonException("empty");
             _storedNames = state.Names;
             foreach (var stored in state.Slots ?? new List<StoredSlot>())
             {
                 if (stored.Slot is < 0 or >= ItemIdentity.MaxSlots || stored.Generation < 0)
                 {
-                    throw new JsonException("emplacement invalide");
+                    throw new JsonException("invalid slot");
                 }
 
                 var entry = slots[stored.Slot];
@@ -788,7 +788,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
                 entry.History = (stored.History ?? new List<int>()).Where(g => g > 0).Distinct().Take(MaxHistory).ToList();
                 if (entry.State == SlotState.Assigned && (entry.Owner is not { Length: ItemIdentity.ExternalIdLength } || entry.Generation < 1))
                 {
-                    throw new JsonException("propriétaire invalide");
+                    throw new JsonException("invalid owner");
                 }
             }
 
@@ -796,16 +796,16 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            // Jamais de redistribution silencieuse (fuite : un utilisateur recevrait le canal d'un autre) : le fichier
-            // est mis de côté, tous les emplacements passent en purge avec une génération neuve.
-            _logger.LogError("Magasin des canaux Odysee privés illisible ({ErrorType}) : emplacements réinitialisés", ex.GetType().Name);
+            // Never a silent redistribution (leak: a user would receive another's channel): the file
+            // is set aside, all slots go to purge with a new generation.
+            _logger.LogError("Private Odysee channels store unreadable ({ErrorType}): slots reset", ex.GetType().Name);
             try
             {
                 File.Move(_path, _path + ".corrupt", overwrite: true);
             }
             catch (Exception moveEx) when (moveEx is IOException or UnauthorizedAccessException)
             {
-                _logger.LogWarning("Magasin illisible non déplacé ({ErrorType})", moveEx.GetType().Name);
+                _logger.LogWarning("Unreadable store not moved ({ErrorType})", moveEx.GetType().Name);
             }
 
             _slots = slots;
@@ -853,7 +853,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _logger.LogError("Magasin des canaux Odysee privés non enregistré ({ErrorType})", ex.GetType().Name);
+            _logger.LogError("Private Odysee channels store not saved ({ErrorType})", ex.GetType().Name);
             return false;
         }
     }

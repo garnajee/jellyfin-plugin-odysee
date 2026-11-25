@@ -11,20 +11,20 @@ using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
-/// <summary>Chaîne Odysee retenue par la garde (titre BRUT : nettoyé par le registre et le constructeur d'éléments).</summary>
-/// <param name="ClaimId">claim_id de la chaîne.</param>
-/// <param name="RawTitle">Titre ou nom <c>@…</c> brut.</param>
+/// <summary>Odysee channel retained by the guard (RAW title: cleaned by the registry and the item builder).</summary>
+/// <param name="ClaimId">claim_id of the channel.</param>
+/// <param name="RawTitle">Raw title or <c>@...</c> name.</param>
 public sealed record ChannelCandidate(string ClaimId, string? RawTitle);
 
 /// <summary>
-/// Recherche de CHAÎNES (v0.2.0 étape B) : lighthouse <c>claimType=channel</c>, hydratation par <c>claim_search
-/// claim_ids</c> (api-inventory §2.2, testé le 2026-11-24 : <c>value_type "channel"</c>, <c>value.title</c>,
-/// <c>value.thumbnail.url</c>, <c>value.tags</c>), puis <see cref="ClaimAccessGuard.IsListableChannel"/> sur CHAQUE
-/// claim reçu. Cache mémoire borné par empreinte du terme (jamais le terme).
+/// CHANNEL search (v0.2.0 step B): lighthouse <c>claimType=channel</c>, hydration by <c>claim_search
+/// claim_ids</c> (api-inventory §2.2, tested on 2026-11-24: <c>value_type "channel"</c>, <c>value.title</c>,
+/// <c>value.thumbnail.url</c>, <c>value.tags</c>), then <see cref="ClaimAccessGuard.IsListableChannel"/> on EVERY
+/// claim received. Bounded memory cache keyed by the term fingerprint (never the term).
 /// </summary>
 public sealed class ChannelCatalog
 {
-    /// <summary>Chaînes au plus par recherche.</summary>
+    /// <summary>Maximum number of channels per search.</summary>
     public const int MaxChannelsPerSearch = 10;
 
     private readonly IOdyseeCatalogApi _catalog;
@@ -35,10 +35,10 @@ public sealed class ChannelCatalog
     /// <summary>
     /// Initializes a new instance of the <see cref="ChannelCatalog"/> class.
     /// </summary>
-    /// <param name="catalog">Catalogue Odysee (hydratation).</param>
-    /// <param name="search">Recherche de chaînes.</param>
-    /// <param name="cache">Cache mémoire borné.</param>
-    /// <param name="thumbnails">URL de miniatures connues.</param>
+    /// <param name="catalog">Odysee catalog (hydration).</param>
+    /// <param name="search">Channel search.</param>
+    /// <param name="cache">Bounded memory cache.</param>
+    /// <param name="thumbnails">Known thumbnail URLs.</param>
     public ChannelCatalog(IOdyseeCatalogApi catalog, IOdyseeChannelSearchApi search, BoundedMemoryCache cache, ThumbnailUrlCache thumbnails)
     {
         _catalog = catalog;
@@ -48,10 +48,10 @@ public sealed class ChannelCatalog
     }
 
     /// <summary>
-    /// Mémorise les miniatures des chaînes signataires de vidéos listées (évite un <c>claim_search</c> par dossier de
-    /// chaîne au rafraîchissement des images).
+    /// Remembers the thumbnails of the signing channels of listed videos (avoids one <c>claim_search</c> per channel
+    /// folder when refreshing images).
     /// </summary>
-    /// <param name="entries">Entrées listées.</param>
+    /// <param name="entries">Listed entries.</param>
     public void RememberSigningThumbnails(IEnumerable<CatalogEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -65,12 +65,12 @@ public sealed class ChannelCatalog
     }
 
     /// <summary>
-    /// Recherche des chaînes par terme.
+    /// Searches channels by term.
     /// </summary>
-    /// <param name="term">Terme (jamais journalisé, jamais dans une clé de cache).</param>
-    /// <param name="cacheKey">Empreinte du terme.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Les chaînes retenues, dans l'ordre de pertinence.</returns>
+    /// <param name="term">Term (never logged, never in a cache key).</param>
+    /// <param name="cacheKey">Fingerprint of the term.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The retained channels, in relevance order.</returns>
     public async Task<IReadOnlyList<ChannelCandidate>> SearchAsync(string term, string cacheKey, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(term);

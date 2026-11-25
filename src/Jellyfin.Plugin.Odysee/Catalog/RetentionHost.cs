@@ -6,63 +6,63 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
-/// <summary>Présence d'un élément en base.</summary>
-/// <param name="Exists">L'élément existe.</param>
-/// <param name="ParentId">Parent de l'élément (vide s'il n'en a pas).</param>
+/// <summary>Presence of an item in the database.</summary>
+/// <param name="Exists">The item exists.</param>
+/// <param name="ParentId">Parent of the item (empty if it has none).</param>
 public readonly record struct ItemPresence(bool Exists, Guid ParentId);
 
-/// <summary>Activité du propriétaire sur un élément (lue, jamais écrite).</summary>
-/// <param name="Resumable">Reprise en cours.</param>
-/// <param name="PlayedRecently">Vu récemment.</param>
-/// <param name="Favorite">Favori Jellyfin.</param>
+/// <summary>Owner's activity on an item (read, never written).</summary>
+/// <param name="Resumable">Playback in progress.</param>
+/// <param name="PlayedRecently">Watched recently.</param>
+/// <param name="Favorite">Jellyfin favorite.</param>
 public readonly record struct ItemActivity(bool Resumable, bool PlayedRecently, bool Favorite)
 {
-    /// <summary>Gets a value indicating whether l'élément doit être conservé.</summary>
+    /// <summary>Gets a value indicating whether the item must be kept.</summary>
     public bool Keep => Resumable || PlayedRecently || Favorite;
 }
 
 /// <summary>
-/// Opérations de l'hôte nécessaires à la conservation par emplacement, toutes par les API officielles (jamais
-/// d'écriture directe en base) : présence, activité du propriétaire, listage du dossier « Conservées » du canal privé.
+/// Host operations required for per-slot retention, all through the official APIs (never direct
+/// database writes): presence, owner's activity, listing of the "Kept" folder of the private channel.
 /// </summary>
 public interface IRetentionHost
 {
-    /// <summary>Id Jellyfin d'une vidéo d'un emplacement pour un Id externe.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="externalId">Id externe.</param>
-    /// <returns>L'Id.</returns>
+    /// <summary>Jellyfin Id of a video of a slot for an external Id.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="externalId">External Id.</param>
+    /// <returns>The Id.</returns>
     Guid GetVideoId(int slot, string externalId);
 
-    /// <summary>Id Jellyfin du dossier « Conservées » d'un emplacement affecté (vide sinon).</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'Id.</returns>
+    /// <summary>Jellyfin Id of the "Kept" folder of an assigned slot (empty otherwise).</summary>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The Id.</returns>
     Guid GetKeptFolderId(int slot);
 
-    /// <summary>Présence d'un élément en base.</summary>
-    /// <param name="itemId">Id Jellyfin.</param>
-    /// <returns>La présence.</returns>
+    /// <summary>Presence of an item in the database.</summary>
+    /// <param name="itemId">Jellyfin Id.</param>
+    /// <returns>The presence.</returns>
     ItemPresence GetPresence(Guid itemId);
 
-    /// <summary>Activité du propriétaire de l'emplacement sur un élément (lue, jamais écrite).</summary>
-    /// <param name="itemId">Id Jellyfin.</param>
-    /// <param name="ownerId">Propriétaire.</param>
-    /// <param name="playedSince">Les « vu » plus anciens sont ignorés.</param>
-    /// <returns>L'activité, ou null si l'élément ou l'utilisateur est absent.</returns>
+    /// <summary>Activity of the slot owner on an item (read, never written).</summary>
+    /// <param name="itemId">Jellyfin Id.</param>
+    /// <param name="ownerId">Owner.</param>
+    /// <param name="playedSince">"Watched" entries older than this are ignored.</param>
+    /// <returns>The activity, or null if the item or the user is absent.</returns>
     ItemActivity? GetActivity(Guid itemId, Guid ownerId, DateTimeOffset playedSince);
 
-    /// <summary>Propriétaire d'un emplacement parmi les utilisateurs existants.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'Id, ou null.</returns>
+    /// <summary>Owner of a slot among the existing users.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The Id, or null.</returns>
     Guid? FindOwner(int slot);
 
-    /// <summary>Liste le dossier « Conservées » d'un emplacement (crée les éléments manquants, purge les autres).</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Le nombre de vidéos listées.</returns>
+    /// <summary>Lists the "Kept" folder of a slot (creates the missing items, purges the others).</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The number of videos listed.</returns>
     Task<int> RefreshKeptAsync(int slot, CancellationToken cancellationToken);
 }
 
-/// <summary>Implémentation sur <see cref="ILibraryManager"/>, <see cref="PrivateChannelLister"/> et les données utilisateur.</summary>
+/// <summary>Implementation on <see cref="ILibraryManager"/>, <see cref="PrivateChannelLister"/> and user data.</summary>
 public sealed class RetentionHost : IRetentionHost
 {
     private readonly ILibraryManager _libraryManager;
@@ -75,12 +75,12 @@ public sealed class RetentionHost : IRetentionHost
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionHost"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="userManager">Utilisateurs.</param>
-    /// <param name="userDataManager">Données utilisateur.</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="lister">Listage des dossiers des canaux privés.</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="userManager">Users.</param>
+    /// <param name="userDataManager">User data.</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="lister">Listing of the private channel folders.</param>
+    /// <param name="logger">Logger.</param>
     public RetentionHost(
         ILibraryManager libraryManager,
         IUserManager userManager,
@@ -133,7 +133,7 @@ public sealed class RetentionHost : IRetentionHost
     public async Task<int> RefreshKeptAsync(int slot, CancellationToken cancellationToken)
     {
         var ids = await _lister.ListFolderAsync(slot, PrivateFolder.Kept, cancellationToken).ConfigureAwait(false);
-        _logger.LogDebug("Dossier Conservées de l'emplacement {Slot} rafraîchi : {Count} éléments", slot, ids.Count);
+        _logger.LogDebug("Kept folder of slot {Slot} refreshed: {Count} items", slot, ids.Count);
         return ids.Count;
     }
 }

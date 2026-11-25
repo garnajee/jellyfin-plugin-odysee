@@ -13,25 +13,25 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
-/// <summary>Chaîne Odysee connue d'un emplacement (titre déjà nettoyé, jamais d'URL).</summary>
-/// <param name="ClaimId">claim_id de la chaîne (40 hexadécimaux).</param>
-/// <param name="Title">Titre nettoyé (<see cref="TextSanitizer.SanitizeLine"/>), éventuellement vide.</param>
-/// <param name="IsFavorite">Reflet du cœur Jellyfin du propriétaire (<c>IUserDataManager</c>), jamais une source propre.</param>
+/// <summary>Odysee channel known to a slot (title already cleaned, never a URL).</summary>
+/// <param name="ClaimId">claim_id of the channel (40 hexadecimal characters).</param>
+/// <param name="Title">Cleaned title (<see cref="TextSanitizer.SanitizeLine"/>), possibly empty.</param>
+/// <param name="IsFavorite">Mirror of the owner's Jellyfin heart (<c>IUserDataManager</c>), never a source of its own.</param>
 public sealed record KnownChannel(string ClaimId, string Title, bool IsFavorite);
 
 /// <summary>
-/// Registre des chaînes rencontrées par le propriétaire d'un emplacement (dossier « Chaînes », v0.2.0 étape B) :
-/// déduites des vidéos listées (<c>signing_channel</c>) et des recherches <c>ody:</c>. Fichier
-/// <c>DataPath/odysee/channels-sNN.json</c> (0600, écriture atomique), au plus <see cref="MaxChannels"/> entrées.
-/// L'indicateur « favori » ne fait que refléter le cœur Jellyfin (aucun système de favoris parallèle) : il protège
-/// la chaîne de l'éviction et sert de mémoire quand son dossier n'existe pas (encore) en base.
+/// Registry of the channels encountered by the owner of a slot ("Channels" folder, v0.2.0 step B):
+/// deduced from the listed videos (<c>signing_channel</c>) and from <c>ody:</c> searches. File
+/// <c>DataPath/odysee/channels-sNN.json</c> (0600, atomic write), at most <see cref="MaxChannels"/> entries.
+/// The "favorite" flag only mirrors the Jellyfin heart (no parallel favorites system): it protects
+/// the channel from eviction and serves as memory when its folder does not (yet) exist in the database.
 /// </summary>
 public sealed class ChannelRegistry : IDisposable
 {
-    /// <summary>Nombre maximal de chaînes par emplacement.</summary>
+    /// <summary>Maximum number of channels per slot.</summary>
     public const int MaxChannels = 500;
 
-    /// <summary>Longueur maximale d'un titre de chaîne.</summary>
+    /// <summary>Maximum length of a channel title.</summary>
     public const int MaxTitleLength = 200;
 
     private readonly object _lock = new();
@@ -53,7 +53,7 @@ public sealed class ChannelRegistry : IDisposable
         Load();
     }
 
-    /// <summary>Gets the number of chaînes.</summary>
+    /// <summary>Gets the number of channels.</summary>
     public int Count
     {
         get
@@ -65,7 +65,7 @@ public sealed class ChannelRegistry : IDisposable
         }
     }
 
-    /// <summary>Gets les chaînes, la plus récemment rencontrée d'abord.</summary>
+    /// <summary>Gets the channels, the most recently encountered first.</summary>
     public IReadOnlyList<KnownChannel> Channels
     {
         get
@@ -81,7 +81,7 @@ public sealed class ChannelRegistry : IDisposable
         }
     }
 
-    /// <summary>Gets les claim_id des chaînes marquées favorites, triés.</summary>
+    /// <summary>Gets the claim_ids of the channels marked as favorites, sorted.</summary>
     public IReadOnlyList<string> Favorites
     {
         get
@@ -94,10 +94,10 @@ public sealed class ChannelRegistry : IDisposable
     }
 
     /// <summary>
-    /// Chaîne connue.
+    /// Known channel.
     /// </summary>
     /// <param name="claimId">claim_id.</param>
-    /// <returns>La chaîne, ou null.</returns>
+    /// <returns>The channel, or null.</returns>
     public KnownChannel? Find(string claimId)
     {
         lock (_lock)
@@ -107,14 +107,14 @@ public sealed class ChannelRegistry : IDisposable
     }
 
     /// <summary>
-    /// Ajoute une chaîne ou rafraîchit sa date de rencontre (mémoire ; <see cref="FlushAsync"/> persiste). Le titre est
-    /// nettoyé ici ; un titre vide ne remplace jamais un titre connu. Éviction : la plus anciennement rencontrée parmi
-    /// les NON favorites ; registre plein de favorites : la nouvelle chaîne n'est pas ajoutée.
+    /// Adds a channel or refreshes its encounter date (memory; <see cref="FlushAsync"/> persists). The title is
+    /// cleaned here; an empty title never replaces a known title. Eviction: the least recently encountered among
+    /// the NON-favorites; registry full of favorites: the new channel is not added.
     /// </summary>
-    /// <param name="claimId">claim_id (40 hexadécimaux).</param>
-    /// <param name="rawTitle">Titre brut (Odysee).</param>
-    /// <param name="nowUtc">Instant courant.</param>
-    /// <returns>Vrai si la chaîne est nouvelle.</returns>
+    /// <param name="claimId">claim_id (40 hexadecimal characters).</param>
+    /// <param name="rawTitle">Raw title (Odysee).</param>
+    /// <param name="nowUtc">Current instant.</param>
+    /// <returns>True if the channel is new.</returns>
     public bool Touch(string claimId, string? rawTitle, DateTimeOffset nowUtc)
     {
         if (!ClaimAccessGuard.IsClaimId(claimId))
@@ -155,11 +155,11 @@ public sealed class ChannelRegistry : IDisposable
     }
 
     /// <summary>
-    /// Reflète le cœur Jellyfin d'une chaîne connue.
+    /// Mirrors the Jellyfin heart of a known channel.
     /// </summary>
     /// <param name="claimId">claim_id.</param>
-    /// <param name="favorite">Valeur du cœur.</param>
-    /// <returns>Vrai si la valeur a changé.</returns>
+    /// <param name="favorite">Heart value.</param>
+    /// <returns>True if the value changed.</returns>
     public bool SetFavorite(string claimId, bool favorite)
     {
         lock (_lock)
@@ -175,16 +175,16 @@ public sealed class ChannelRegistry : IDisposable
         }
     }
 
-    /// <summary>Persiste le registre s'il a changé (écriture atomique, 0600).</summary>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <summary>Persists the registry if it changed (atomic write, 0600).</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task.</returns>
     public async Task FlushAsync(CancellationToken cancellationToken)
     {
         await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Portée relue sous la porte (revue v0.2, M1/F2) : emplacement libéré ou réaffecté depuis, écriture d'une
-            // époque antérieure ignorée (jamais de fichier recréé après la purge).
+            // Scope re-read under the gate (review v0.2, M1/F2): slot released or reassigned since, write from an
+            // earlier epoch ignored (never a file recreated after the purge).
             var current = _currentScope?.Invoke();
             byte[] content;
             lock (_lock)
@@ -196,7 +196,7 @@ public sealed class ChannelRegistry : IDisposable
 
                 if (_currentScope is not null && (current is null || !string.Equals(current, _scope, StringComparison.Ordinal)))
                 {
-                    _logger.LogDebug("Registre d'un emplacement libéré ou réaffecté : écriture ignorée");
+                    _logger.LogDebug("Registry of a released or reassigned slot: write ignored");
                     return;
                 }
 
@@ -216,7 +216,7 @@ public sealed class ChannelRegistry : IDisposable
                     _dirty = true;
                 }
 
-                _logger.LogWarning("Registre des chaînes non enregistré ({ErrorType})", ex.GetType().Name);
+                _logger.LogWarning("Channel registry not saved ({ErrorType})", ex.GetType().Name);
             }
         }
         finally
@@ -229,11 +229,11 @@ public sealed class ChannelRegistry : IDisposable
     public void Dispose() => _flushGate.Dispose();
 
     /// <summary>
-    /// Vide le registre et supprime son fichier (purge d'un emplacement libéré). Prend la porte des écritures : aucun
-    /// vidage en cours ne peut recréer le fichier après la suppression.
+    /// Empties the registry and deletes its file (purge of a released slot). Takes the write gate: no
+    /// flush in progress can recreate the file after the deletion.
     /// </summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si le fichier n'existe plus.</returns>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the file no longer exists.</returns>
     internal async Task<bool> DeleteFileAsync(CancellationToken cancellationToken)
     {
         await _flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -253,7 +253,7 @@ public sealed class ChannelRegistry : IDisposable
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                _logger.LogWarning("Registre des chaînes non supprimé ({ErrorType})", ex.GetType().Name);
+                _logger.LogWarning("Channel registry not deleted ({ErrorType})", ex.GetType().Name);
                 return false;
             }
         }
@@ -264,10 +264,10 @@ public sealed class ChannelRegistry : IDisposable
     }
 
     /// <summary>
-    /// Lie le registre à la portée courante de son emplacement (revue v0.2, M1) : un contenu d'une autre portée (ancien
-    /// occupant, fichier restauré, fichier sans portée) est vidé, jamais hérité.
+    /// Binds the registry to the current scope of its slot (review v0.2, M1): content from another scope (former
+    /// occupant, restored file, file without a scope) is emptied, never inherited.
     /// </summary>
-    /// <param name="scope">Portée courante (null : emplacement non affecté, rien à lier).</param>
+    /// <param name="scope">Current scope (null: slot not assigned, nothing to bind).</param>
     internal void Bind(string? scope)
     {
         if (scope is null)
@@ -284,7 +284,7 @@ public sealed class ChannelRegistry : IDisposable
 
             if (_channels.Count > 0)
             {
-                _logger.LogInformation("Registre des chaînes d'une autre portée : vidé");
+                _logger.LogInformation("Channel registry from another scope: emptied");
             }
 
             _channels.Clear();
@@ -322,15 +322,15 @@ public sealed class ChannelRegistry : IDisposable
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // Jamais d'écrasement silencieux : le fichier illisible est mis de côté.
-            _logger.LogError("Registre des chaînes illisible ({ErrorType}) : mis de côté, registre vide.", ex.GetType().Name);
+            // Never a silent overwrite: the unreadable file is set aside.
+            _logger.LogError("Channel registry unreadable ({ErrorType}): set aside, empty registry.", ex.GetType().Name);
             try
             {
                 File.Move(_path, _path + ".corrupt", overwrite: true);
             }
             catch (Exception moveEx) when (moveEx is IOException or UnauthorizedAccessException)
             {
-                _logger.LogWarning("Registre illisible non déplacé ({ErrorType}).", moveEx.GetType().Name);
+                _logger.LogWarning("Unreadable registry not moved ({ErrorType}).", moveEx.GetType().Name);
             }
         }
     }
@@ -354,7 +354,7 @@ public sealed class ChannelRegistry : IDisposable
     }
 }
 
-/// <summary>Registres des chaînes, un par emplacement (<c>channels-sNN.json</c>).</summary>
+/// <summary>Channel registries, one per slot (<c>channels-sNN.json</c>).</summary>
 public sealed class ChannelRegistries : IDisposable
 {
     private readonly string _directory;
@@ -366,9 +366,9 @@ public sealed class ChannelRegistries : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="ChannelRegistries"/> class.
     /// </summary>
-    /// <param name="applicationPaths">Chemins de l'application.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="slots">Emplacements (portée courante de chaque registre).</param>
+    /// <param name="applicationPaths">Application paths.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="slots">Slots (current scope of each registry).</param>
     public ChannelRegistries(IApplicationPaths applicationPaths, ILogger<ChannelRegistry> logger, UserSlotStore slots)
         : this(
             Path.Combine((applicationPaths ?? throw new ArgumentNullException(nameof(applicationPaths))).DataPath, "odysee"),
@@ -384,14 +384,14 @@ public sealed class ChannelRegistries : IDisposable
         _scopeOf = scopeOf;
     }
 
-    /// <summary>Gets a value indicating whether les registres sont liés à la portée de leur emplacement.</summary>
+    /// <summary>Gets a value indicating whether the registries are bound to the scope of their slot.</summary>
     internal bool IsScopeBound => _scopeOf is not null;
 
     /// <summary>
-    /// Registre d'un emplacement (chargé à la demande).
+    /// Registry of a slot (loaded on demand).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>Le registre.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The registry.</returns>
     public ChannelRegistry For(int slot)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
@@ -406,10 +406,10 @@ public sealed class ChannelRegistries : IDisposable
         return registry;
     }
 
-    /// <summary>Supprime le registre d'un emplacement libéré (le prochain occupant n'hérite de rien).</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si le fichier n'existe plus.</returns>
+    /// <summary>Deletes the registry of a released slot (the next occupant inherits nothing).</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the file no longer exists.</returns>
     public Task<bool> DeleteAsync(int slot, CancellationToken cancellationToken) => For(slot).DeleteFileAsync(cancellationToken);
 
     /// <inheritdoc />

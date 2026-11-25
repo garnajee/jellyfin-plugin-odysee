@@ -12,73 +12,73 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Fournit les Id externes non calculables sans la clé d'identité (constat M3).
+/// Provides the external Ids that cannot be computed without the identity key (finding M3).
 /// </summary>
 public interface IItemIdentityProvider
 {
     /// <summary>
-    /// Gets a value indicating whether la clé d'identité est chargée et cohérente. Faux : le canal et la recherche sont
-    /// désactivés jusqu'à l'intervention de l'administrateur (jamais de régénération silencieuse, qui changerait tous
-    /// les Id).
+    /// Gets a value indicating whether the identity key is loaded and consistent. False: the channel and the search are
+    /// disabled until the administrator intervenes (never a silent regeneration, which would change all
+    /// the Ids).
     /// </summary>
     bool IsAvailable { get; }
 
     /// <summary>
-    /// Calcule l'Id externe d'une vidéo.
+    /// Computes the external Id of a video.
     /// </summary>
-    /// <param name="claimId">Identifiant du claim.</param>
-    /// <returns>L'Id externe.</returns>
-    /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
+    /// <param name="claimId">Claim identifier.</param>
+    /// <returns>The external Id.</returns>
+    /// <exception cref="InvalidOperationException">Identity key unavailable.</exception>
     string GetItemExternalId(string claimId);
 
     /// <summary>
-    /// Calcule l'Id Jellyfin d'un dossier créé par le plugin (<c>retention</c>), non calculable sans la clé.
+    /// Computes the Jellyfin Id of a folder created by the plugin (<c>retention</c>), not computable without the key.
     /// </summary>
-    /// <param name="folderName">Nom logique du dossier.</param>
-    /// <returns>L'Id du dossier.</returns>
-    /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
+    /// <param name="folderName">Logical name of the folder.</param>
+    /// <returns>The Id of the folder.</returns>
+    /// <exception cref="InvalidOperationException">Identity key unavailable.</exception>
     Guid GetFolderId(string folderName);
 
     /// <summary>
-    /// Calcule l'Id externe d'une vidéo dans un canal privé.
+    /// Computes the external Id of a video in a private channel.
     /// </summary>
-    /// <param name="scope">Portée de l'emplacement (<see cref="ItemIdentity.SlotScope"/>).</param>
-    /// <param name="claimId">Identifiant du claim.</param>
-    /// <returns>L'Id externe.</returns>
-    /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
+    /// <param name="scope">Slot scope (<see cref="ItemIdentity.SlotScope"/>).</param>
+    /// <param name="claimId">Claim identifier.</param>
+    /// <returns>The external Id.</returns>
+    /// <exception cref="InvalidOperationException">Identity key unavailable.</exception>
     string GetSlotItemExternalId(string scope, string claimId);
 
     /// <summary>
-    /// Calcule l'Id externe d'un dossier d'un canal privé.
+    /// Computes the external Id of a folder of a private channel.
     /// </summary>
-    /// <param name="scope">Portée de l'emplacement.</param>
-    /// <param name="folderKey">Clé logique du dossier.</param>
-    /// <returns>L'Id externe.</returns>
-    /// <exception cref="InvalidOperationException">Clé d'identité indisponible.</exception>
+    /// <param name="scope">Slot scope.</param>
+    /// <param name="folderKey">Logical key of the folder.</param>
+    /// <returns>The external Id.</returns>
+    /// <exception cref="InvalidOperationException">Identity key unavailable.</exception>
     string GetSlotFolderExternalId(string scope, string folderKey);
 }
 
 /// <summary>
-/// Implémentation adossée à <see cref="IPluginKeyStore"/> (clé <c>identity</c>) avec les contrôles de l'ADR-002 §1 a :
+/// Implementation backed by <see cref="IPluginKeyStore"/> (<c>identity</c> key) with the checks of ADR-002 §1 a:
 /// <list type="bullet">
-/// <item>clé absente, aucun élément au format actuel, aucune valeur de contrôle : première installation, clé créée et
-/// valeur de contrôle écrite ;</item>
-/// <item>clé absente alors que des éléments au format actuel existent ou qu'une valeur de contrôle est configurée
-/// (restauration) : canal désactivé, aucune création ;</item>
-/// <item>clé illisible, valeur de contrôle différente, ou Id d'un échantillon de 5 éléments incohérent : canal désactivé ;</item>
-/// <item>clé présente et cohérente sans valeur de contrôle (mise à jour depuis un lot antérieur) : valeur écrite.</item>
+/// <item>key absent, no item in the current format, no check value: first installation, key created and
+/// check value written;</item>
+/// <item>key absent while items in the current format exist or a check value is configured
+/// (restore): channel disabled, nothing created;</item>
+/// <item>key unreadable, different check value, or Id of a 5-item sample inconsistent: channel disabled;</item>
+/// <item>key present and consistent without a check value (update from an earlier batch): value written.</item>
 /// </list>
-/// Seuls les éléments au format actuel comptent (32 hexadécimaux) : les éléments du prototype (<c>claim_id</c> de 40
-/// hexadécimaux) ne déclenchent aucune alerte et sont purgés au listage suivant. Les contrôles s'exécutent
-/// paresseusement, au premier usage (la base peut ne pas être prête à la construction du canal) ; une base illisible
-/// n'est jamais prise pour une base vide.
+/// Only items in the current format count (32 hexadecimal characters): prototype items (<c>claim_id</c> of 40
+/// hexadecimal characters) trigger no alert and are purged at the next listing. The checks run
+/// lazily, on first use (the database may not be ready when the channel is constructed); an unreadable database
+/// is never mistaken for an empty one.
 /// </summary>
 public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityVerifier, IIdentityKeyAdministration
 {
-    /// <summary>Nom de la clé dans le magasin.</summary>
+    /// <summary>Name of the key in the store.</summary>
     public const string KeyName = "identity";
 
-    /// <summary>Taille de l'échantillon de cohérence (ADR-002 §1 a).</summary>
+    /// <summary>Size of the consistency sample (ADR-002 §1 a).</summary>
     public const int SampleSize = 5;
 
     private const int CensusLimit = 2_500;
@@ -94,11 +94,11 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
     /// <summary>
     /// Initializes a new instance of the <see cref="ItemIdentityProvider"/> class.
     /// </summary>
-    /// <param name="keyStore">Magasin de clés.</param>
-    /// <param name="census">Recensement des éléments en base.</param>
-    /// <param name="configuration">Configuration (valeur de contrôle).</param>
-    /// <param name="errors">Erreurs récentes (page d'administration).</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="keyStore">Key store.</param>
+    /// <param name="census">Census of the items in the database.</param>
+    /// <param name="configuration">Configuration (check value).</param>
+    /// <param name="errors">Recent errors (administration page).</param>
+    /// <param name="logger">Logger.</param>
     public ItemIdentityProvider(
         IPluginKeyStore keyStore,
         IOdyseeItemCensus census,
@@ -116,7 +116,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
     /// <inheritdoc />
     public bool IsAvailable => Ensure().Key is not null;
 
-    /// <summary>Gets la raison de la désactivation (null si disponible ou pas encore contrôlée). Aucune donnée secrète.</summary>
+    /// <summary>Gets the reason for the deactivation (null if available or not yet checked). No secret data.</summary>
     public string? DisabledReason => Ensure().Reason;
 
     /// <inheritdoc />
@@ -124,7 +124,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
     {
         if (Ensure().Key is not { } key)
         {
-            throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
+            throw new InvalidOperationException("Odysee identity key unavailable.");
         }
 
         return ItemIdentity.ComputeItemExternalId(key, claimId);
@@ -135,7 +135,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
     {
         if (Ensure().Key is not { } key)
         {
-            throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
+            throw new InvalidOperationException("Odysee identity key unavailable.");
         }
 
         return ItemIdentity.ComputeFolderGuid(key, folderName);
@@ -146,7 +146,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
     {
         if (Ensure().Key is not { } key)
         {
-            throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
+            throw new InvalidOperationException("Odysee identity key unavailable.");
         }
 
         return ItemIdentity.ComputeSlotItemExternalId(key, scope, claimId);
@@ -157,7 +157,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
     {
         if (Ensure().Key is not { } key)
         {
-            throw new InvalidOperationException("Clé d'identité Odysee indisponible.");
+            throw new InvalidOperationException("Odysee identity key unavailable.");
         }
 
         return ItemIdentity.ComputeSlotFolderExternalId(key, scope, folderKey);
@@ -193,7 +193,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
             return false;
         }
 
-        // Folder of the channel in « Channels » or its sub-folder in « Subscriptions » (v0.3.0): both carry the claim_id.
+        // Folder of the channel in "Channels" or its sub-folder in "Subscriptions" (v0.3.0): both carry the claim_id.
         return FixedTimeEquals(externalId, ItemIdentity.ComputeSlotFolderExternalId(key, scope, ItemIdentity.CreatorFolderKey(channelClaimId!)))
             | FixedTimeEquals(externalId, ItemIdentity.ComputeSlotFolderExternalId(key, scope, ItemIdentity.SubscriptionFolderKey(channelClaimId!)));
     }
@@ -241,8 +241,8 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
             var key = memory.ToArray();
             _configuration.AcceptIdentityReset(ItemIdentity.ComputeCheckValue(key));
             _state = new State(key, null);
-            _logger.LogWarning("Nouvelle clé d'identité Odysee acceptée par l'administrateur : canal réactivé, anciens éléments orphelins.");
-            _errors.Record(OdyseeCapability.Catalog, "identity-key", "admin.reset", "nouvelle clé d'identité acceptée par l'administrateur");
+            _logger.LogWarning("New Odysee identity key accepted by the administrator: channel re-enabled, former items orphaned.");
+            _errors.Record(OdyseeCapability.Catalog, "identity-key", "admin.reset", "new identity key accepted by the administrator");
             return IdentityResetOutcome.Accepted;
         }
     }
@@ -263,8 +263,8 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Base pas prête ou illisible : jamais prise pour une base vide (ce qui autoriserait une nouvelle clé).
-                _logger.LogWarning("Recensement des éléments Odysee impossible ({ErrorType}) : contrôles de la clé d'identité reportés.", ex.GetType().Name);
+                // Database not ready or unreadable: never mistaken for an empty one (which would allow a new key).
+                _logger.LogWarning("Odysee item census impossible ({ErrorType}): identity key checks postponed.", ex.GetType().Name);
                 return State.Pending;
             }
 
@@ -280,37 +280,37 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
 
         if (!exists && (stored.Count > 0 || configured.Length > 0))
         {
-            return Disable("clé d'identité absente alors que des éléments Odysee ou une valeur de contrôle existent (restauration ?) ; aucune nouvelle clé n'est créée");
+            return Disable("identity key absent while Odysee items or a check value exist (restore?); no new key is created");
         }
 
         var result = _keyStore.GetOrCreateKey(KeyName, CorruptKeyPolicy.Fail);
         if (result.Key is not { } memory)
         {
-            return Disable("clé d'identité illisible (" + result.Status + ") ; fichier laissé en place, aucune régénération");
+            return Disable("identity key unreadable (" + result.Status + "); file left in place, no regeneration");
         }
 
         var key = memory.ToArray();
         var expected = ItemIdentity.ComputeCheckValue(key);
         if (configured.Length > 0 && !FixedTimeEquals(configured, expected))
         {
-            return Disable("la valeur de contrôle de la clé d'identité ne correspond pas : clé restaurée ou remplacée");
+            return Disable("the check value of the identity key does not match: key restored or replaced");
         }
 
-        // Clé acceptée par une réinitialisation explicite : les éléments de l'ancienne clé encore en base (en attente de
-        // purge) sont attendus ; l'échantillon ne désactive plus le canal tant que cette même clé est en place.
+        // Key accepted by an explicit reset: the items of the old key still in the database (awaiting
+        // purge) are expected; the sample no longer disables the channel as long as that same key is in place.
         var acceptedReset = configured.Length > 0
             && FixedTimeEquals(_configuration.Current.IdentityResetAcceptedValue ?? string.Empty, expected);
 
         foreach (var item in acceptedReset ? Enumerable.Empty<StoredOdyseeItem>() : stored.Where(i => i.ClaimId is not null && ClaimAccessGuard.IsClaimId(i.ClaimId)).Take(SampleSize))
         {
-            // Élément v0.1.0 (canal partagé) : formule sans portée ; élément d'un canal privé : une des générations
-            // récentes de son emplacement (une purge manquée laisse des lignes d'une génération antérieure).
+            // v0.1.0 item (shared channel): formula without scope; private channel item: one of the recent
+            // generations of its slot (a missed purge leaves rows of an earlier generation).
             var matches = item.Scopes is null
                 ? FixedTimeEquals(item.ExternalId, ItemIdentity.ComputeItemExternalId(key, item.ClaimId!))
                 : item.Scopes.Any(scope => FixedTimeEquals(item.ExternalId, ItemIdentity.ComputeSlotItemExternalId(key, scope, item.ClaimId!)));
             if (!matches)
             {
-                return Disable("la clé d'identité ne correspond pas aux éléments Odysee en base");
+                return Disable("the identity key does not match the Odysee items in the database");
             }
         }
 
@@ -324,7 +324,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
 
     private State Disable(string reason)
     {
-        _logger.LogError("Canal et recherche Odysee désactivés : {Reason}.", reason);
+        _logger.LogError("Odysee channel and search disabled: {Reason}.", reason);
         _errors.Record(OdyseeCapability.Catalog, "identity-key", "startup", reason);
         return new State(null, reason);
     }
