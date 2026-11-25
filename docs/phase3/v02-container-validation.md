@@ -44,9 +44,13 @@ sert. **Aucun utilisateur ne voit Odysee dans l'interface.**
   `QueryResult<BaseItemDto>` et rend 404 sur un `BaseItemDto` seul.
 - L'étape des arguments n'est pas touchée : `IsForeignId` reconnaît directement un Id de canal par `SlotOfChannel`.
   C'est pourquoi `/Channels/{id}/Items` fonctionne.
-- Introduit par `ee5a74c` (défense M1 e, « portée courante »). La vérification « canal visible » de l'ADR-002 §9
-  (2026-11-24) est antérieure à ce commit. Aucun test unitaire ne construit une entité `Channel` avec
-  `ChannelId == Id`.
+- Introduit par `ee5a74c` (2026-11-24 22:07, défense M1 e, « portée courante »). Les vérifications en conteneur
+  consignées dans l'ADR-002 §9 et §10 (commits `8fca170`, 19:42, et `5d2ff40`, 21:31) sont antérieures à ce commit.
+  Elles portent sur l'isolation et ne citent pas explicitement `/Channels` pour le propriétaire.
+- `grep -rn 'new Channel' tests` (hors `bin/` et `obj/`) ne trouve aucune entité `Channel` construite dans les
+  tests : seulement `ChannelRegistries`, `ChannelCatalog`, etc. Les tests de `IsForeignDto`
+  (`SlotReuseTests.cs` L158-159, `CreatorFolderIsolationTests.cs` L68-70) portent sur des vidéos et des dossiers,
+  jamais sur le DTO du canal.
 
 **Correction suggérée (non appliquée).** Dans `IsOfCurrentScope` et `IsForeignDto`, ne pas vérifier la portée quand
 l'élément est le canal lui-même (`item.Id == item.ChannelId`, ou `id == channelId`). Ajouter un test de non-régression
