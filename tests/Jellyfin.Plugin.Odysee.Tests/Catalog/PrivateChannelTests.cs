@@ -23,6 +23,13 @@ public sealed class PrivateChannelTests : IDisposable
 
     public void Dispose() => _slots.Dispose();
 
+    [Fact]
+    public void Channel_IsUnrated()
+    {
+        // A4 revoked (v0.3.0): GeneralAudience maps to a null OfficialRating (ChannelManager.cs L523-532, v12.4).
+        Assert.Equal(ChannelParentalRating.GeneralAudience, Channel(0).ParentalRating);
+    }
+
     // ----- affectation et génération -----
     [Fact]
     public void FirstRequest_AssignsTheFirstFreeSlot_Once_AndPersistsIt()

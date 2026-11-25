@@ -102,16 +102,20 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 6 » : chaînes,
+    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 7 » : plus de classification (v0.3.0, A4 abrogée). « 6 » : chaînes,
     /// abonnements, nom de la chaîne dans la description (v0.2.0 étape B). « 5 » : canaux privés (v0.2.0). « 4 » : source dynamique (lot L7). « 3- » : champs nettoyés (lot L4). « 2- » : Id externes à clé.
     /// </remarks>
-    public string DataVersion => "6";
+    public string DataVersion => "7";
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
 
     /// <inheritdoc />
-    public ChannelParentalRating ParentalRating => MapParentalRating(_settings.OfficialRating);
+    /// <remarks>
+    /// <see cref="ChannelParentalRating.GeneralAudience"/> maps to a null <c>OfficialRating</c> on the channel entity
+    /// (<c>ChannelManager.GetOfficialRating</c>, L523-532, v12.4): the channel is unrated since v0.3.0 (A4 revoked).
+    /// </remarks>
+    public ChannelParentalRating ParentalRating => ChannelParentalRating.GeneralAudience;
 
     /// <inheritdoc />
     public InternalChannelFeatures GetChannelFeatures() => new()
@@ -287,21 +291,6 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     /// </remarks>
     public Task<IEnumerable<MediaSourceInfo>> GetChannelItemMediaInfo(string id, CancellationToken cancellationToken)
         => _sources.GetMediaSourcesAsync(id, cancellationToken);
-
-    /// <summary>
-    /// Classification du canal correspondant à la classification des éléments (ADR-002 §5).
-    /// </summary>
-    /// <param name="officialRating">Classification configurée.</param>
-    /// <returns>La classification du canal ; PG-13 si la valeur n'est pas reconnue.</returns>
-    internal static ChannelParentalRating MapParentalRating(string? officialRating)
-        => officialRating?.Trim().ToUpperInvariant() switch
-        {
-            "G" or "TV-G" or "TV-Y" => ChannelParentalRating.GeneralAudience,
-            "PG" or "TV-PG" or "TV-Y7" => ChannelParentalRating.UsPG,
-            "R" or "TV-MA" => ChannelParentalRating.UsR,
-            "NC-17" or "X" or "XXX" => ChannelParentalRating.Adult,
-            _ => ChannelParentalRating.UsPG13,
-        };
 
     private PrivateFolder? Resolve(string scope, string folderId)
     {

@@ -10,11 +10,6 @@ namespace Jellyfin.Plugin.Odysee.Domain;
 /// </summary>
 public static class ContentPolicy
 {
-    /// <summary>
-    /// Classification appliquée par défaut aux éléments Odysee (arbitrage A4, 2026-11-20).
-    /// </summary>
-    public const string DefaultOfficialRating = "PG-13";
-
     /// <summary>Tag ajouté aux éléments affichés comme indisponibles (ADR-002 §6).</summary>
     public const string UnavailableTag = "odysee:indisponible";
 

@@ -212,7 +212,7 @@ public class ClaimMapperPublisherTextTests
         Assert.Contains(item.HomePageUrl, item.Overview, StringComparison.Ordinal);
         Assert.Contains(ContentPolicy.UnavailableTag, item.Tags);
         Assert.Empty(item.MediaSources);
-        Assert.Equal("PG-13", item.OfficialRating);
+        Assert.Null(item.OfficialRating);
         Assert.Equal(Claims.FreeId, item.ProviderIds[ClaimMapper.ProviderKey]);
     }
 

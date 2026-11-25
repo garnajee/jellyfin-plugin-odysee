@@ -108,10 +108,6 @@ public class ContentPolicyTests
 
         Assert.All(ContentPolicy.MatureTags, t => Assert.Contains(t, ContentPolicy.CatalogExcludedTags));
     }
-
-    [Fact]
-    public void DefaultOfficialRating_IsPg13()
-        => Assert.Equal("PG-13", ContentPolicy.DefaultOfficialRating); // arbitrage A4, docs/decisions.md
 }
 
 public class VerifiedFreeClaimShapeTests

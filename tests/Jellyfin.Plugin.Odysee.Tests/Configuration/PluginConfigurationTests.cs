@@ -1,10 +1,8 @@
 using System;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
-using MediaBrowser.Controller.Channels;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Configuration;
@@ -42,31 +40,25 @@ public class PluginConfigurationTests
     public void Defaults_FollowArbitrations()
     {
         var configuration = new PluginConfiguration();
-        Assert.Equal("PG-13", configuration.OfficialRating); // A4
         Assert.True(configuration.ShowRestrictedAsUnavailable); // A5
-        Assert.Equal(ContentPolicy.DefaultOfficialRating, PluginConfiguration.DefaultOfficialRating);
+        Assert.Equal(0, configuration.ItemRatingVersion);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("PG\n13")]
-    [InlineData("0123456789012345678901234567890123456789")]
-    public void Validator_ResetsInvalidRating(string? rating)
+    [Fact]
+    public void RatingSetting_IsGone()
     {
-        var configuration = new PluginConfiguration { OfficialRating = rating! };
-        var corrected = ConfigurationValidator.Normalize(configuration);
-        Assert.Equal("PG-13", configuration.OfficialRating);
-        Assert.Contains(nameof(PluginConfiguration.OfficialRating), corrected);
+        // A4 revoked by the user (2026-11-25): no rating setting, no default rating anywhere.
+        Assert.Null(typeof(PluginConfiguration).GetProperty("OfficialRating"));
+        Assert.Null(typeof(PluginConfiguration).GetField("DefaultOfficialRating"));
+        Assert.Null(typeof(ContentPolicy).GetField("DefaultOfficialRating"));
+        Assert.Null(typeof(IOdyseeSettings).GetProperty("OfficialRating"));
     }
 
     [Fact]
     public void Validator_TrimsValues_AndSetsVersion()
     {
-        var configuration = new PluginConfiguration { OfficialRating = "  R  ", PlaybackPathMode = " pathapikey ", SourceModelVersion = -3 };
+        var configuration = new PluginConfiguration { PlaybackPathMode = " pathapikey ", SourceModelVersion = -3 };
         ConfigurationValidator.Normalize(configuration);
-        Assert.Equal("R", configuration.OfficialRating);
         Assert.Equal("PathApiKey", configuration.PlaybackPathMode);
         Assert.Equal(0, configuration.SourceModelVersion);
         Assert.Equal(PluginConfiguration.CurrentConfigVersion, configuration.ConfigVersion);
@@ -157,30 +149,17 @@ public class PluginConfigurationTests
         Assert.Contains("<ConfigVersion>1</ConfigVersion>", writer.ToString(), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("PG-13", ChannelParentalRating.UsPG13)]
-    [InlineData("pg-13", ChannelParentalRating.UsPG13)]
-    [InlineData("G", ChannelParentalRating.GeneralAudience)]
-    [InlineData("PG", ChannelParentalRating.UsPG)]
-    [InlineData("R", ChannelParentalRating.UsR)]
-    [InlineData("NC-17", ChannelParentalRating.Adult)]
-    [InlineData("FSK-12", ChannelParentalRating.UsPG13)]
-    [InlineData(null, ChannelParentalRating.UsPG13)]
-    public void ChannelRating_FollowsItemRating(string? rating, ChannelParentalRating expected)
-        => Assert.Equal(expected, OdyseeChannel.MapParentalRating(rating));
-
     [Fact]
     public void Settings_ReadFromAccessor()
     {
-        var accessor = new StubAccessor(new PluginConfiguration { OfficialRating = "R", ShowRestrictedAsUnavailable = false });
+        var accessor = new StubAccessor(new PluginConfiguration { ShowRestrictedAsUnavailable = false });
         var settings = new PluginOdyseeSettings(accessor);
-        Assert.Equal("R", settings.OfficialRating);
         Assert.False(settings.ShowRestrictedAsUnavailable);
     }
 
     [Fact]
     public void Accessor_OutsideServer_ReturnsDefaults()
-        => Assert.Equal("PG-13", new PluginConfigurationAccessor().Current.OfficialRating);
+        => Assert.True(new PluginConfigurationAccessor().Current.ShowRestrictedAsUnavailable);
 
     private sealed class StubAccessor : IPluginConfigurationAccessor
     {
@@ -193,6 +172,8 @@ public class PluginConfigurationTests
         public void AcceptIdentityReset(string value) => Current.IdentityResetAcceptedValue = value;
 
         public void SetUserChannelMigrationVersion(int version) => Current.UserChannelMigrationVersion = version;
+
+        public void SetItemRatingVersion(int version) => Current.ItemRatingVersion = version;
     }
 
     [Theory]

@@ -28,7 +28,7 @@ public class ClaimMapperTests
     {
         var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId);
         Assert.Equal("Channel Roundup: May 2026", item.Name);
-        Assert.Equal("PG-13", item.OfficialRating);
+        Assert.Null(item.OfficialRating);
         Assert.Equal(ChannelItemType.Media, item.Type);
         Assert.Equal(ChannelMediaType.Video, item.MediaType);
         Assert.Equal(ChannelMediaContentType.Clip, item.ContentType);

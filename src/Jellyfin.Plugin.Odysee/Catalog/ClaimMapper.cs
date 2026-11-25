@@ -52,7 +52,6 @@ public static class ClaimMapper
     /// </summary>
     /// <param name="claim">Claim évalué.</param>
     /// <param name="externalId">Id externe à clé secrète (<see cref="IItemIdentityProvider"/>), jamais le claim_id.</param>
-    /// <param name="officialRating">Classification appliquée (ADR-002 §5, arbitrage A4) ; vide = valeur par défaut.</param>
     /// <param name="unavailableReason">Raison de la garde pour un claim payant, membres ou en location : l'élément est alors
     /// affiché comme indisponible (titre préfixé, message, tag, aucune source ; arbitrage A5). Null : claim lisible.</param>
     /// <param name="includeStudios">Remplir <c>Studios</c> avec le titre de la chaîne (L0.12 non exécuté : faux par défaut).</param>
@@ -60,7 +59,6 @@ public static class ClaimMapper
     public static ChannelItemInfo ToChannelItem(
         OdyseeClaim claim,
         string externalId,
-        string? officialRating = null,
         ClaimAccessReason? unavailableReason = null,
         bool includeStudios = false)
     {
@@ -114,7 +112,8 @@ public static class ClaimMapper
             DateCreated = released,
             DateModified = modified,
             HomePageUrl = webUrl,
-            OfficialRating = string.IsNullOrWhiteSpace(officialRating) ? ContentPolicy.DefaultOfficialRating : officialRating.Trim(),
+
+            // No OfficialRating since v0.3.0 (A4 revoked): items stay unrated; mature content is excluded by the guard.
             Tags = tags,
             Studios = includeStudios && channelTitle.Length > 0 ? new List<string> { channelTitle } : new List<string>(),
             ProviderIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [ProviderKey] = claimId },

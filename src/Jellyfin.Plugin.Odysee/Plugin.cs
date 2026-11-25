@@ -75,6 +75,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             // L'état de migration du modèle de source n'est jamais modifiable par une requête.
             incoming.SourceModelVersion = current.SourceModelVersion;
             incoming.UserChannelMigrationVersion = current.UserChannelMigrationVersion;
+            incoming.ItemRatingVersion = current.ItemRatingVersion;
 
             ConfigurationValidator.Normalize(incoming);
         }
@@ -111,6 +112,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public void SetSourceModelVersion(int version)
     {
         Configuration.SourceModelVersion = version;
+        SaveConfiguration();
+    }
+
+    /// <summary>
+    /// Records the stored item rating cleanup version (plugin only, never a request).
+    /// </summary>
+    /// <param name="version">Applied version.</param>
+    public void SetItemRatingVersion(int version)
+    {
+        Configuration.ItemRatingVersion = version;
         SaveConfiguration();
     }
 

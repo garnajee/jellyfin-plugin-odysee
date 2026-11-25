@@ -7,9 +7,6 @@ namespace Jellyfin.Plugin.Odysee.Configuration;
 /// </summary>
 public interface IOdyseeSettings
 {
-    /// <summary>Gets la classification appliquée (A4).</summary>
-    string OfficialRating { get; }
-
     /// <summary>Gets a value indicating whether les contenus payants et membres sont affichés comme indisponibles (A5).</summary>
     bool ShowRestrictedAsUnavailable { get; }
 
@@ -44,11 +41,6 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     }
-
-    /// <inheritdoc />
-    public string OfficialRating => string.IsNullOrWhiteSpace(_configuration.Current.OfficialRating)
-        ? PluginConfiguration.DefaultOfficialRating
-        : _configuration.Current.OfficialRating.Trim();
 
     /// <inheritdoc />
     public bool ShowRestrictedAsUnavailable => _configuration.Current.ShowRestrictedAsUnavailable;

@@ -64,8 +64,6 @@ internal sealed class FixedTimeProvider : TimeProvider
 
 internal sealed class FakeSettings : IOdyseeSettings
 {
-    public string OfficialRating { get; set; } = "PG-13";
-
     public bool ShowRestrictedAsUnavailable { get; set; } = true;
 
     public bool Enabled { get; set; } = true;
@@ -281,6 +279,12 @@ internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
     {
         Writes++;
         Current.UserChannelMigrationVersion = version;
+    }
+
+    public void SetItemRatingVersion(int version)
+    {
+        Writes++;
+        Current.ItemRatingVersion = version;
     }
 
     public void AcceptIdentityReset(string value)

@@ -27,4 +27,8 @@ public interface IPluginConfigurationAccessor
     /// </summary>
     /// <param name="version">Version appliquée.</param>
     void SetUserChannelMigrationVersion(int version);
+
+    /// <summary>Records the stored item rating cleanup version.</summary>
+    /// <param name="version">Applied version.</param>
+    void SetItemRatingVersion(int version);
 }

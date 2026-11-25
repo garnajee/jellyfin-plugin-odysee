@@ -101,6 +101,9 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SignedUrlResolver>();
         serviceCollection.AddSingleton<DynamicSourceFactory>();
         serviceCollection.AddHostedService<SourceModelMigrationService>();
+        serviceCollection.AddSingleton<IStoredItemHost, LibraryStoredItemHost>();
+        serviceCollection.AddSingleton<StoredItemMaintenance>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<StoredItemMaintenance>());
 
         // Listage des dossiers des canaux privés (IChannelManager résolu à la demande).
         serviceCollection.AddSingleton<PrivateChannelLister>();

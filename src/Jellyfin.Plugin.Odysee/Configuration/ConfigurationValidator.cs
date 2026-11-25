@@ -9,9 +9,6 @@ namespace Jellyfin.Plugin.Odysee.Configuration;
 /// </summary>
 public static class ConfigurationValidator
 {
-    /// <summary>Longueur maximale acceptée d'une classification.</summary>
-    public const int MaxOfficialRatingLength = 32;
-
     /// <summary>Taille de cache disque par défaut (Mo).</summary>
     public const int DefaultDiskCacheMegabytes = 500;
 
@@ -62,17 +59,6 @@ public static class ConfigurationValidator
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var corrected = new List<string>();
-
-        var rating = configuration.OfficialRating?.Trim();
-        if (string.IsNullOrEmpty(rating) || rating.Length > MaxOfficialRatingLength || ContainsControl(rating))
-        {
-            configuration.OfficialRating = PluginConfiguration.DefaultOfficialRating;
-            corrected.Add(nameof(PluginConfiguration.OfficialRating));
-        }
-        else
-        {
-            configuration.OfficialRating = rating;
-        }
 
         var mode = configuration.PlaybackPathMode?.Trim();
         if (string.Equals(mode, "Flags", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "PathApiKey", StringComparison.OrdinalIgnoreCase))
@@ -130,18 +116,5 @@ public static class ConfigurationValidator
             set(bounded);
             corrected.Add(name);
         }
-    }
-
-    private static bool ContainsControl(string value)
-    {
-        foreach (var c in value)
-        {
-            if (char.IsControl(c))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

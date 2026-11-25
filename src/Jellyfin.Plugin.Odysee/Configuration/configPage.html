@@ -26,11 +26,6 @@
                     <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyEnabled" /><span data-t="enabled"></span></label>
                     <div class="fieldDescription checkboxFieldDescription" data-t="enabledD"></div>
                 </div>
-                <div class="inputContainer">
-                    <label class="inputLabel inputLabelUnfocused" for="odyRating" data-t="rating"></label>
-                    <input is="emby-input" type="text" id="odyRating" maxlength="32" />
-                    <div class="fieldDescription" data-t="ratingD"></div>
-                </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odySearchOn" /><span data-t="searchOn"></span></label>
                     <div class="fieldDescription checkboxFieldDescription" data-t="searchOnD"></div>
@@ -141,7 +136,6 @@
                     idReset: 'Accept a new identity key',
                     idConfirm: 'Accept a new identity key?\n\nThis re-enables the channel but PERMANENTLY loses the Odysee resume positions of existing items. The old key file is kept next to the new one.',
                     secGeneral: 'General', enabled: 'Enable the plugin', enabledD: 'Master switch. When off, the channel is hidden, search and playback stop and images are no longer provided. No restart needed.',
-                    rating: 'Default parental rating', ratingD: 'Rating applied to every Odysee video and to the channel (default PG-13).',
                     restricted: 'Show paid and members-only videos as unavailable', restrictedD: 'They are never playable. Off: they are left out of the lists instead.',
                     pathMode: 'Playback mode', pathModeD: 'Flags (default, verified on Jellyfin Web). PathApiKey is a fallback to try only if Android or Android TV refuse Flags.',
                     pathWarning: 'Warning: with PathApiKey the user access token appears in the media URL path, so it can end up in server, proxy and browser logs and history. Keep this server behind HTTPS, do not share logs, and prefer Flags.',
@@ -178,7 +172,6 @@
                     idReset: 'Accepter une nouvelle clé d\'identité',
                     idConfirm: 'Accepter une nouvelle clé d\'identité ?\n\nLe canal est réactivé mais les reprises de lecture Odysee des éléments existants sont PERDUES définitivement. L\'ancien fichier de clé est conservé à côté du nouveau.',
                     secGeneral: 'Général', enabled: 'Activer le plugin', enabledD: 'Interrupteur général. Désactivé : le canal est masqué, la recherche et la lecture s\'arrêtent, les images ne sont plus fournies. Aucun redémarrage nécessaire.',
-                    rating: 'Classification par défaut', ratingD: 'Appliquée à chaque vidéo Odysee et au canal (défaut PG-13).',
                     restricted: 'Afficher les vidéos payantes et réservées aux membres comme indisponibles', restrictedD: 'Elles ne sont jamais lisibles. Désactivé : elles sont écartées des listes.',
                     pathMode: 'Mode de lecture', pathModeD: 'Flags (défaut, vérifié sur Jellyfin Web). PathApiKey est un repli à n\'essayer que si Android ou Android TV refusent Flags.',
                     pathWarning: 'Attention : avec PathApiKey, le jeton d\'accès de l\'utilisateur figure dans le chemin de l\'URL du média ; il peut donc se retrouver dans les journaux du serveur, d\'un proxy et du navigateur, et dans l\'historique. Gardez ce serveur derrière HTTPS, ne partagez pas les journaux et préférez Flags.',
@@ -257,7 +250,6 @@
             function loadConfig() {
                 return ApiClient.getPluginConfiguration(pluginId).then(function (c) {
                     el('odyEnabled').checked = get(c, 'Enabled') !== false;
-                    el('odyRating').value = get(c, 'OfficialRating') || 'PG-13';
                     el('odyRestricted').checked = get(c, 'ShowRestrictedAsUnavailable') !== false;
                     el('odyPathMode').value = get(c, 'PlaybackPathMode') === 'PathApiKey' ? 'PathApiKey' : 'Flags';
                     el('odySlots').value = get(c, 'UserChannelSlots') || 12;
@@ -280,7 +272,6 @@
                 // Read the whole configuration, change only our own fields, send it back (secrets and plugin-managed fields are kept).
                 ApiClient.getPluginConfiguration(pluginId).then(function (c) {
                     set(c, 'Enabled', el('odyEnabled').checked);
-                    set(c, 'OfficialRating', el('odyRating').value.trim() || 'PG-13');
                     set(c, 'ShowRestrictedAsUnavailable', el('odyRestricted').checked);
                     set(c, 'PlaybackPathMode', el('odyPathMode').value);
                     set(c, 'UserChannelSlots', intOf('odySlots', 2, 32, 12));

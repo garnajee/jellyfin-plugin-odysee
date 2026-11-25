@@ -89,6 +89,7 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 | Channels are not shown by the Web search | Jellyfin Web only asks for movies, series, episodes and similar types; a channel is a plain folder. Channels found by `ody:` are listed in **Odysee → Recherche → Chaînes trouvées** (for one hour), and kept in **Odysee → Chaînes**. |
 | Private search results | Videos found by your `ody:` searches live in your own private Odysee channel; other users never see them. Search terms are never stored. |
 | Subscriptions refresh | Jellyfin caches a channel listing for up to 3 hours. Changing a heart refreshes **Abonnements** at once; new uploads of hearted channels may take up to 3 hours to show. |
+| Odysee items are unrated | Odysee videos, folders and channels carry no parental rating (mature-tagged content is still excluded). A Jellyfin profile set to block unrated items will not see any Odysee content. |
 | Paid and members-only videos can't be played | Shown as unavailable. The plugin never buys content on your behalf. |
 | No quality selection | Only the original MP4 plays directly. Odysee's HLS variants would require ffmpeg. |
 | Video goes through your Jellyfin server | Odysee's stream URLs expire after about 10 minutes, and browsers would fail to seek after that. Jellyfin relays the bytes without transcoding, so expect upload bandwidth usage on your server. |

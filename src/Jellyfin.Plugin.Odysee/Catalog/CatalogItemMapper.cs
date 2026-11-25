@@ -58,7 +58,6 @@ public sealed class CatalogItemMapper
     private List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries, Func<string, string> externalId)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        var rating = _settings.OfficialRating;
         var now = _timeProvider.GetUtcNow();
         var items = new List<ChannelItemInfo>(entries.Count);
 
@@ -73,14 +72,12 @@ public sealed class CatalogItemMapper
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         externalId(claimId),
-                        rating,
                         includeStudios: PopulateStudios));
                     break;
                 case ClaimAvailability.Unavailable when _settings.ShowRestrictedAsUnavailable:
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         externalId(claimId),
-                        rating,
                         decision.Reason,
                         PopulateStudios));
                     break;

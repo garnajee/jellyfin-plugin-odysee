@@ -9,10 +9,6 @@ namespace Jellyfin.Plugin.Odysee.Configuration;
 /// </summary>
 public class PluginConfiguration : BasePluginConfiguration
 {
-    /// <summary>Classification par défaut (A4) ; égale à <c>Domain.ContentPolicy.DefaultOfficialRating</c> (vérifié
-    /// par un test : la couche Configuration ne dépend d'aucune autre).</summary>
-    public const string DefaultOfficialRating = "PG-13";
-
     /// <summary>Version courante du schéma de configuration.</summary>
     public const int CurrentConfigVersion = 1;
 
@@ -24,6 +20,9 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>Version courante de la migration vers les canaux privés (v0.2.0).</summary>
     public const int CurrentUserChannelMigrationVersion = 1;
+
+    /// <summary>Current version of the stored item rating cleanup (v0.3.0: the former PG-13 rating is removed).</summary>
+    public const int CurrentItemRatingVersion = 1;
 
     /// <summary>Gets or sets a value indicating whether le plugin est actif (interrupteur général, ADR-006 §1).</summary>
     public bool Enabled { get; set; } = true;
@@ -57,11 +56,6 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <c>PlayTokenSecret</c> (ignoré à la lecture) disparaît du fichier XML à la première sauvegarde.
     /// </summary>
     public int ConfigVersion { get; set; }
-
-    /// <summary>
-    /// Gets or sets la classification appliquée à chaque élément Odysee et au canal (ADR-002 §5, arbitrage A4).
-    /// </summary>
-    public string OfficialRating { get; set; } = DefaultOfficialRating;
 
     /// <summary>
     /// Gets or sets a value indicating whether les contenus payants et réservés aux membres sont affichés comme
@@ -101,6 +95,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// §9). Appliqué à chaud aux nouvelles affectations ; le réduire ne retire jamais un emplacement déjà affecté.
     /// </summary>
     public int UserChannelSlots { get; set; } = ConfigurationValidator.DefaultUserChannelSlots;
+
+    /// <summary>
+    /// Gets or sets the version of the stored item rating cleanup already applied (0: items may still carry the former
+    /// PG-13 rating of v0.1/v0.2). Written by the plugin; never modifiable by a request.
+    /// </summary>
+    public int ItemRatingVersion { get; set; }
 
     /// <summary>
     /// Gets or sets la version de la migration vers les canaux privés (0 : canal partagé v0.1.0 éventuellement présent).
