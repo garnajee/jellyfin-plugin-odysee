@@ -9,13 +9,13 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee;
 
 /// <summary>
-/// Service de fond (<c>AddHostedService</c>, VÉRIFIÉ L0.7) : instancie le cache disque au démarrage (purge des
-/// <c>*.tmp</c> incomplets) puis appelle <see cref="DiskCache.Sweep"/> toutes les 5 min (ADR-005 §3). Un cache refusé
-/// (lien symbolique) est signalé à l'administrateur.
+/// Background service (<c>AddHostedService</c>, VERIFIED L0.7): instantiates the disk cache at startup (purging
+/// incomplete <c>*.tmp</c> files) then calls <see cref="DiskCache.Sweep"/> every 5 min (ADR-005 §3). A refused cache
+/// (symbolic link) is reported to the administrator.
 /// </summary>
 public sealed class CacheMaintenanceService : BackgroundService
 {
-    /// <summary>Période du balayage.</summary>
+    /// <summary>Sweep period.</summary>
     public static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(5);
 
     private readonly DiskCache _cache;
@@ -26,10 +26,10 @@ public sealed class CacheMaintenanceService : BackgroundService
     /// <summary>
     /// Initializes a new instance of the <see cref="CacheMaintenanceService"/> class.
     /// </summary>
-    /// <param name="cache">Cache disque (sa construction purge les fichiers incomplets).</param>
-    /// <param name="errors">Erreurs récentes.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="timeProvider">Horloge.</param>
+    /// <param name="cache">Disk cache (its construction purges incomplete files).</param>
+    /// <param name="errors">Recent errors.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="timeProvider">Clock.</param>
     public CacheMaintenanceService(DiskCache cache, RecentErrors errors, ILogger<CacheMaintenanceService> logger, TimeProvider timeProvider)
     {
         _cache = cache;
@@ -43,13 +43,13 @@ public sealed class CacheMaintenanceService : BackgroundService
     {
         if (_cache.IsDisabled)
         {
-            _errors.Record(OdyseeCapability.Thumbnails, "cache-disabled", "startup", "Cache disque désactivé : " + _cache.DisabledReason);
+            _errors.Record(OdyseeCapability.Thumbnails, "cache-disabled", "startup", "Disk cache disabled: " + _cache.DisabledReason);
         }
 
         return base.StartAsync(cancellationToken);
     }
 
-    /// <summary>Un balayage (exposé pour les tests).</summary>
+    /// <summary>One sweep (exposed for tests).</summary>
     internal void SweepOnce()
     {
         try
@@ -58,7 +58,7 @@ public sealed class CacheMaintenanceService : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Balayage du cache disque en échec ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Disk cache sweep failed ({ErrorType})", ex.GetType().Name);
         }
     }
 
@@ -75,7 +75,7 @@ public sealed class CacheMaintenanceService : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // Arrêt du serveur.
+            // Server shutdown.
         }
     }
 }

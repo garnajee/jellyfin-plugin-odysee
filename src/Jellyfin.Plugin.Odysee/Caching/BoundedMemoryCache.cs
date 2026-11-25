@@ -3,29 +3,29 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Jellyfin.Plugin.Odysee.Caching;
 
-/// <summary>Statistiques du cache mémoire (ADR-006 §3 : entrées, taille estimée, succès).</summary>
-/// <param name="Entries">Nombre d'entrées.</param>
-/// <param name="EstimatedBytes">Taille estimée (somme des tailles déclarées).</param>
-/// <param name="MaxBytes">Limite de taille.</param>
-/// <param name="Hits">Succès.</param>
-/// <param name="Misses">Défauts.</param>
+/// <summary>Memory cache statistics (ADR-006 §3: entries, estimated size, hits).</summary>
+/// <param name="Entries">Number of entries.</param>
+/// <param name="EstimatedBytes">Estimated size (sum of declared sizes).</param>
+/// <param name="MaxBytes">Size limit.</param>
+/// <param name="Hits">Hits.</param>
+/// <param name="Misses">Misses.</param>
 public sealed record MemoryCacheStats(long Entries, long EstimatedBytes, long MaxBytes, long Hits, long Misses)
 {
-    /// <summary>Gets le taux de succès (0 à 1 ; 0 si aucune demande).</summary>
+    /// <summary>Gets the hit rate (0 to 1; 0 if there were no requests).</summary>
     public double HitRate => Hits + Misses == 0 ? 0 : (double)Hits / (Hits + Misses);
 }
 
 /// <summary>
-/// Cache mémoire PROPRE au plugin, à taille bornée (audit F11, ADR-005 §4) : le cache partagé de l'hôte n'est pas
-/// utilisé. Chaque entrée déclare sa taille approximative et une durée de vie obligatoire. Aucune donnée
-/// d'authentification ne doit y être placée (ADR-004 : elles restent dans le magasin de secrets).
+/// Memory cache OWNED by the plugin, with a bounded size (audit F11, ADR-005 §4): the host's shared cache is not
+/// used. Each entry declares its approximate size and a mandatory lifetime. No authentication data
+/// must be placed in it (ADR-004: it stays in the secret store).
 /// </summary>
 public sealed class BoundedMemoryCache : IDisposable
 {
-    /// <summary>Taille minimale comptée par entrée (surcoût de l'entrée et de la clé ; revue de sécurité L6).</summary>
+    /// <summary>Minimum size counted per entry (overhead of the entry and its key; security review L6).</summary>
     public const long MinEntryBytes = 64;
 
-    /// <summary>Plafond de taille : 16 Mio (ADR-005 §4).</summary>
+    /// <summary>Size cap: 16 MiB (ADR-005 §4).</summary>
     public const long DefaultMaxBytes = 16L * 1024 * 1024;
 
     private readonly MemoryCache _cache;
@@ -35,8 +35,8 @@ public sealed class BoundedMemoryCache : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="BoundedMemoryCache"/> class.
     /// </summary>
-    /// <param name="maxBytes">Limite de taille (plafonnée à 16 Mio).</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
+    /// <param name="maxBytes">Size limit (capped at 16 MiB).</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
     public BoundedMemoryCache(long maxBytes = DefaultMaxBytes, TimeProvider? timeProvider = null)
     {
         _maxBytes = Math.Clamp(maxBytes, 1, DefaultMaxBytes);
@@ -50,12 +50,12 @@ public sealed class BoundedMemoryCache : IDisposable
     }
 
     /// <summary>
-    /// Lit une valeur.
+    /// Reads a value.
     /// </summary>
-    /// <typeparam name="T">Type de la valeur.</typeparam>
-    /// <param name="key">Clé.</param>
-    /// <param name="value">Valeur si présente et non expirée.</param>
-    /// <returns>Vrai si la valeur est présente.</returns>
+    /// <typeparam name="T">Value type.</typeparam>
+    /// <param name="key">Key.</param>
+    /// <param name="value">Value if present and not expired.</param>
+    /// <returns>True if the value is present.</returns>
     public bool TryGet<T>(string key, out T? value)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
@@ -70,14 +70,14 @@ public sealed class BoundedMemoryCache : IDisposable
     }
 
     /// <summary>
-    /// Écrit une valeur. Une entrée plus grande que la limite est ignorée.
+    /// Writes a value. An entry larger than the limit is ignored.
     /// </summary>
-    /// <typeparam name="T">Type de la valeur.</typeparam>
-    /// <param name="key">Clé.</param>
-    /// <param name="value">Valeur.</param>
-    /// <param name="sizeBytes">Taille approximative en octets (plancher de 64 octets : surcoût d'une entrée).</param>
-    /// <param name="timeToLive">Durée de vie (strictement positive).</param>
-    /// <returns>Vrai si la valeur est conservée.</returns>
+    /// <typeparam name="T">Value type.</typeparam>
+    /// <param name="key">Key.</param>
+    /// <param name="value">Value.</param>
+    /// <param name="sizeBytes">Approximate size in bytes (floor of 64 bytes: per-entry overhead).</param>
+    /// <param name="timeToLive">Lifetime (strictly positive).</param>
+    /// <returns>True if the value is kept.</returns>
     public bool Set<T>(string key, T value, long sizeBytes, TimeSpan timeToLive)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
@@ -88,7 +88,7 @@ public sealed class BoundedMemoryCache : IDisposable
             return false;
         }
 
-        // Expiration vérifiée à la lecture (horloge injectable) ; l'expiration native borne aussi la durée de vie réelle.
+        // Expiration checked on read (injectable clock); the native expiration also bounds the real lifetime.
         var entry = new Entry<T>(value, _timeProvider.GetUtcNow() + timeToLive);
         using var cacheEntry = _cache.CreateEntry(key);
         cacheEntry.Value = entry;
@@ -98,22 +98,22 @@ public sealed class BoundedMemoryCache : IDisposable
     }
 
     /// <summary>
-    /// Supprime une entrée.
+    /// Removes an entry.
     /// </summary>
-    /// <param name="key">Clé.</param>
+    /// <param name="key">Key.</param>
     public void Remove(string key)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
         _cache.Remove(key);
     }
 
-    /// <summary>Vide le cache (action administrateur « Vider le cache », ADR-006).</summary>
+    /// <summary>Clears the cache (administrator "Clear cache" action, ADR-006).</summary>
     public void Clear() => _cache.Clear();
 
     /// <summary>
-    /// Prend un instantané des statistiques.
+    /// Takes a snapshot of the statistics.
     /// </summary>
-    /// <returns>Les statistiques.</returns>
+    /// <returns>The statistics.</returns>
     public MemoryCacheStats Stats()
     {
         var stats = _cache.GetCurrentStatistics();

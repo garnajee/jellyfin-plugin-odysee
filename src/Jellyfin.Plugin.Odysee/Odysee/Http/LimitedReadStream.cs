@@ -6,8 +6,8 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// Flux en lecture seule qui échoue (<see cref="Abstractions.OdyseeApiException"/> de type Parse) dès que plus de <c>limit</c> octets sont lus.
-/// Borne la mémoire d'une réponse lue en flux (corps non mis en tampon par HttpClient).
+/// Read-only stream that fails (<see cref="Abstractions.OdyseeApiException"/> of kind Parse) as soon as more than <c>limit</c> bytes are read.
+/// Bounds the memory of a streamed response (body not buffered by HttpClient).
 /// </summary>
 internal sealed class LimitedReadStream : Stream
 {

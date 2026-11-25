@@ -7,8 +7,8 @@ using System.Text.Json.Serialization;
 namespace Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
 /// <summary>
-/// Lit un entier 64 bits donné en nombre ou en chaîne ; renvoie null si la valeur est absente ou invalide
-/// (une métadonnée mal formée ne doit pas faire échouer toute une liste).
+/// Reads a 64-bit integer given as a number or a string; returns null if the value is missing or invalid
+/// (malformed metadata must not make a whole list fail).
 /// </summary>
 public sealed class LenientInt64Converter : JsonConverter<long?>
 {
@@ -57,7 +57,7 @@ public sealed class LenientInt64Converter : JsonConverter<long?>
 }
 
 /// <summary>
-/// Variante 32 bits de <see cref="LenientInt64Converter"/>.
+/// 32-bit variant of <see cref="LenientInt64Converter"/>.
 /// </summary>
 public sealed class LenientInt32Converter : JsonConverter<int?>
 {

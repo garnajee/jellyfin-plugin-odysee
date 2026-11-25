@@ -10,19 +10,19 @@ using MediaBrowser.Model.Serialization;
 namespace Jellyfin.Plugin.Odysee;
 
 /// <summary>
-/// Point d'entrée du plugin Odysee.
+/// Entry point of the Odysee plugin.
 /// </summary>
 /// <remarks>
-/// Constructeur inchangé depuis le prototype (seule signature prouvée en conteneur 12.4). Aucun secret n'est créé ni
-/// stocké ici : voir <see cref="Security.IPluginKeyStore"/>.
+/// Constructor unchanged since the prototype (the only signature proven in a 12.4 container). No secret is created or
+/// stored here: see <see cref="Security.IPluginKeyStore"/>.
 /// </remarks>
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="Plugin"/> class.
     /// </summary>
-    /// <param name="applicationPaths">Chemins de l'application.</param>
-    /// <param name="xmlSerializer">Sérialiseur XML.</param>
+    /// <param name="applicationPaths">Application paths.</param>
+    /// <param name="xmlSerializer">XML serializer.</param>
     public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer)
         : base(applicationPaths, xmlSerializer)
     {
@@ -31,7 +31,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <summary>
-    /// Gets l'instance courante (null hors serveur, par exemple dans les tests). Lue uniquement par
+    /// Gets the current instance (null outside the server, for example in tests). Read only by
     /// <see cref="PluginConfigurationAccessor"/>.
     /// </summary>
     public static Plugin? Instance { get; private set; }
@@ -46,9 +46,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override string Description => "Free Odysee videos in Jellyfin, direct play without transcoding.";
 
     /// <summary>
-    /// Page d'administration, statique (la ressource est servie sans authentification : aucune donnée intégrée).
+    /// Static administration page (the resource is served without authentication: no embedded data).
     /// </summary>
-    /// <returns>La page.</returns>
+    /// <returns>The page.</returns>
     public IEnumerable<PluginPageInfo> GetPages()
     {
         yield return new PluginPageInfo
@@ -77,9 +77,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <summary>
-    /// Écrit la valeur de contrôle de la clé d'identité (appelé par le plugin lui-même, jamais par une requête).
+    /// Writes the identity key check value (called by the plugin itself, never by a request).
     /// </summary>
-    /// <param name="value">Valeur de contrôle (non secrète).</param>
+    /// <param name="value">Check value (not secret).</param>
     public void SetIdentityCheckValue(string value)
     {
         Configuration.IdentityCheckValue = value ?? string.Empty;
@@ -87,9 +87,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <summary>
-    /// Enregistre une nouvelle clé d'identité acceptée par l'administrateur (jamais appelé par une requête de configuration).
+    /// Records a new identity key accepted by the administrator (never called by a configuration request).
     /// </summary>
-    /// <param name="value">Valeur de contrôle de la nouvelle clé (non secrète).</param>
+    /// <param name="value">Check value of the new key (not secret).</param>
     public void AcceptIdentityReset(string value)
     {
         Configuration.IdentityCheckValue = value ?? string.Empty;
@@ -98,9 +98,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <summary>
-    /// Note la migration du modèle de source (appelé par le plugin lui-même, jamais par une requête).
+    /// Records the source model migration (called by the plugin itself, never by a request).
     /// </summary>
-    /// <param name="version">Version appliquée.</param>
+    /// <param name="version">Applied version.</param>
     public void SetSourceModelVersion(int version)
     {
         Configuration.SourceModelVersion = version;
@@ -128,11 +128,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         ArgumentNullException.ThrowIfNull(incoming);
         ArgumentNullException.ThrowIfNull(current);
 
-        // La valeur de contrôle de la clé d'identité n'est jamais modifiable par une requête (ni effacée, ni forgée).
+        // The identity key check value is never modifiable by a request (neither erased nor forged).
         incoming.IdentityCheckValue = current.IdentityCheckValue;
         incoming.IdentityResetAcceptedValue = current.IdentityResetAcceptedValue;
 
-        // L'état de migration du modèle de source n'est jamais modifiable par une requête.
+        // The source model migration state is never modifiable by a request.
         incoming.SourceModelVersion = current.SourceModelVersion;
         incoming.UserChannelMigrationVersion = current.UserChannelMigrationVersion;
         incoming.ItemRatingVersion = current.ItemRatingVersion;
@@ -167,9 +167,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <summary>
-    /// Note la migration vers les canaux privés (appelé par le plugin lui-même, jamais par une requête).
+    /// Records the migration to private channels (called by the plugin itself, never by a request).
     /// </summary>
-    /// <param name="version">Version appliquée.</param>
+    /// <param name="version">Applied version.</param>
     public void SetUserChannelMigrationVersion(int version)
     {
         Configuration.UserChannelMigrationVersion = version;
@@ -177,12 +177,12 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     }
 
     /// <summary>
-    /// Migration du schéma : une configuration du prototype (version 0) est normalisée puis sauvegardée une fois,
-    /// ce qui efface du fichier XML l'ancien secret HMAC <c>PlayTokenSecret</c> (audit F6), ignoré à la lecture.
+    /// Schema migration: a prototype configuration (version 0) is normalized then saved once,
+    /// which erases the former HMAC secret <c>PlayTokenSecret</c> (audit F6), ignored on read, from the XML file.
     /// </summary>
     private void MigrateConfiguration()
     {
-        // Normalisé à CHAQUE chargement (fichier XML édité à la main) ; sauvegardé seulement si quelque chose a changé.
+        // Normalized on EVERY load (hand-edited XML file); saved only if something changed.
         var needsSave = Configuration.ConfigVersion < PluginConfiguration.CurrentConfigVersion;
         var corrected = ConfigurationValidator.Normalize(Configuration);
         if (needsSave || corrected.Count > 0)

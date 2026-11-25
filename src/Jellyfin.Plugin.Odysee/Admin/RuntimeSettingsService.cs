@@ -9,9 +9,9 @@ using Microsoft.Extensions.Hosting;
 namespace Jellyfin.Plugin.Odysee.Admin;
 
 /// <summary>
-/// Applique les réglages d'administration aux singletons déjà construits (budget de débit, relais, cache disque),
-/// au démarrage puis à chaque enregistrement de la configuration (ADR-006 §2). Les valeurs lues ont déjà été bornées
-/// par <see cref="ConfigurationValidator"/> ; elles sont ramenées une seconde fois dans leurs bornes ici.
+/// Applies the administration settings to the already-built singletons (rate budget, relays, disk cache),
+/// at startup and then on every configuration save (ADR-006 §2). The values read have already been bounded
+/// by <see cref="ConfigurationValidator"/>; they are clamped a second time to their bounds here.
 /// </summary>
 public sealed class RuntimeSettingsService : IHostedService
 {
@@ -22,9 +22,9 @@ public sealed class RuntimeSettingsService : IHostedService
     /// <summary>
     /// Initializes a new instance of the <see cref="RuntimeSettingsService"/> class.
     /// </summary>
-    /// <param name="configuration">Configuration courante.</param>
-    /// <param name="limiter">Budget de lecture.</param>
-    /// <param name="diskCache">Cache disque.</param>
+    /// <param name="configuration">Current configuration.</param>
+    /// <param name="limiter">Read budget.</param>
+    /// <param name="diskCache">Disk cache.</param>
     public RuntimeSettingsService(IPluginConfigurationAccessor configuration, RateLimiter limiter, DiskCache diskCache)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
@@ -33,10 +33,10 @@ public sealed class RuntimeSettingsService : IHostedService
     }
 
     /// <summary>
-    /// Reporte les réglages du budget dans les options du limiteur.
+    /// Copies the budget settings into the limiter options.
     /// </summary>
     /// <param name="configuration">Configuration.</param>
-    /// <param name="options">Options à mettre à jour.</param>
+    /// <param name="options">Options to update.</param>
     public static void ApplyTo(PluginConfiguration configuration, RateLimiterOptions options)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -49,7 +49,7 @@ public sealed class RuntimeSettingsService : IHostedService
         options.RelayLeaseMaxAge = TimeSpan.FromMinutes(Math.Clamp(configuration.RelayLeaseMaxMinutes, 15, 720));
     }
 
-    /// <summary>Applique la configuration courante.</summary>
+    /// <summary>Applies the current configuration.</summary>
     public void Apply()
     {
         var configuration = _configuration.Current;

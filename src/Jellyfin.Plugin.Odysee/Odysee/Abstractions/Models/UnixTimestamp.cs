@@ -3,33 +3,33 @@ using System.Text.Json;
 
 namespace Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
-/// <summary>État d'un horodatage Unix lu dans une réponse Odysee.</summary>
+/// <summary>State of a Unix timestamp read from an Odysee response.</summary>
 public enum TimestampState
 {
-    /// <summary>Champ absent.</summary>
+    /// <summary>Field absent.</summary>
     Absent = 0,
 
-    /// <summary>Entier lisible, positif ou nul, dans les bornes de <see cref="System.DateTimeOffset"/>.</summary>
+    /// <summary>Readable integer, zero or positive, within the bounds of <see cref="System.DateTimeOffset"/>.</summary>
     Valid,
 
-    /// <summary>Champ présent mais illisible (null JSON, chaîne vide, décimal, texte, hors bornes) : à refuser.</summary>
+    /// <summary>Field present but unreadable (JSON null, empty string, decimal, text, out of bounds): to be rejected.</summary>
     Unreadable,
 }
 
 /// <summary>
-/// Lecture stricte d'un horodatage Unix en secondes, donné en chaîne (forme observée, api-inventory §3) ou en entier.
+/// Strict reading of a Unix timestamp in seconds, given as a string (observed form, api-inventory §3) or an integer.
 /// </summary>
 public static class UnixTimestamp
 {
-    /// <summary>Plus grande valeur acceptée (9999-12-31T23:59:59Z).</summary>
+    /// <summary>Largest accepted value (9999-12-31T23:59:59Z).</summary>
     public const long MaxSeconds = 253402300799;
 
     /// <summary>
-    /// Lit la valeur brute.
+    /// Reads the raw value.
     /// </summary>
-    /// <param name="raw">Valeur brute.</param>
-    /// <param name="seconds">Secondes Unix.</param>
-    /// <returns>Vrai si la valeur est présente et lisible.</returns>
+    /// <param name="raw">Raw value.</param>
+    /// <param name="seconds">Unix seconds.</param>
+    /// <returns>True if the value is present and readable.</returns>
     public static bool TryRead(JsonElement raw, out long seconds)
     {
         seconds = 0;
@@ -57,10 +57,10 @@ public static class UnixTimestamp
     }
 
     /// <summary>
-    /// Donne l'état de la valeur brute.
+    /// Gets the state of the raw value.
     /// </summary>
-    /// <param name="raw">Valeur brute.</param>
-    /// <returns>L'état.</returns>
+    /// <param name="raw">Raw value.</param>
+    /// <returns>The state.</returns>
     public static TimestampState GetState(JsonElement raw)
     {
         if (raw.ValueKind == JsonValueKind.Undefined)

@@ -8,13 +8,13 @@ using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// Fabrique des erreurs typées (ADR-001 §5). Les messages sont construits à partir de libellés symboliques seulement :
-/// jamais d'URL, de terme de recherche, de jeton ni de corps de réponse (le message JSON-RPC d'Odysee peut contenir
-/// un nom d'hôte interne, api-inventory §2.2 : il est examiné, jamais recopié).
+/// Factory of typed errors (ADR-001 §5). Messages are built from symbolic labels only:
+/// never a URL, a search term, a token or a response body (Odysee's JSON-RPC message may contain
+/// an internal host name, api-inventory §2.2: it is inspected, never copied).
 /// </summary>
 internal static class OdyseeHttpErrors
 {
-    /// <summary>Attente par défaut après un 429 sans <c>Retry-After</c> (ADR-003 §8).</summary>
+    /// <summary>Default wait after a 429 without <c>Retry-After</c> (ADR-003 §8).</summary>
     internal static readonly TimeSpan DefaultRetryAfter = TimeSpan.FromSeconds(120);
 
     private static readonly TimeSpan _maxRetryAfter = TimeSpan.FromHours(1);
@@ -41,7 +41,7 @@ internal static class OdyseeHttpErrors
             IsTransient = status is 502 or 503 or 504,
         };
 
-    /// <summary>Erreur JSON-RPC : seul le code est conservé ; « EOF » (erreur transitoire observée) autorise un réessai.</summary>
+    /// <summary>JSON-RPC error: only the code is kept; "EOF" (an observed transient error) allows a retry.</summary>
     internal static OdyseeApiException JsonRpc(string operation, int code, string? rpcMessage)
         => new(OdyseeApiErrorKind.JsonRpc, operation + ": JSON-RPC " + code.ToString(CultureInfo.InvariantCulture))
         {
@@ -56,7 +56,7 @@ internal static class OdyseeHttpErrors
             RetryAfter = retryAfter,
         };
 
-    /// <summary>Erreur correspondant à une réponse non réussie (429 compris).</summary>
+    /// <summary>Error corresponding to an unsuccessful response (429 included).</summary>
     internal static OdyseeApiException FromResponse(string operation, HttpResponseMessage response, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(response);
@@ -75,7 +75,7 @@ internal static class OdyseeHttpErrors
         return Status(operation, (int)response.StatusCode);
     }
 
-    /// <summary>Convertit une exception de bas niveau. L'annulation de l'appelant ne doit jamais arriver ici.</summary>
+    /// <summary>Converts a low-level exception. The caller's cancellation must never get here.</summary>
     internal static OdyseeApiException FromException(string operation, Exception exception)
         => exception switch
         {
@@ -83,10 +83,10 @@ internal static class OdyseeHttpErrors
             HttpRequestException => Transport(operation, exception),
             JsonException => Parse(operation, exception),
             OperationCanceledException => Timeout(operation, exception),
-            _ => throw new ArgumentException("Exception non convertible.", nameof(exception)),
+            _ => throw new ArgumentException("Exception cannot be converted.", nameof(exception)),
         };
 
-    /// <summary>Vrai pour les échecs qui comptent pour le disjoncteur (panne d'Odysee, pas une requête refusée).</summary>
+    /// <summary>True for failures that count toward the circuit breaker (Odysee outage, not a rejected request).</summary>
     internal static bool CountsForCircuit(OdyseeApiException exception)
     {
         ArgumentNullException.ThrowIfNull(exception);
@@ -99,7 +99,7 @@ internal static class OdyseeHttpErrors
         };
     }
 
-    /// <summary>Libellé symbolique pour les diagnostics (jeu <c>[A-Za-z0-9 ._:+-]</c>).</summary>
+    /// <summary>Symbolic label for diagnostics (set <c>[A-Za-z0-9 ._:+-]</c>).</summary>
     internal static string KindLabel(OdyseeApiException exception)
     {
         ArgumentNullException.ThrowIfNull(exception);

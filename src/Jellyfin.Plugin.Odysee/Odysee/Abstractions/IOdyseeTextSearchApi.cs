@@ -5,18 +5,18 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 
 /// <summary>
-/// Recherche plein texte (lighthouse, api-inventory §2.1). Ne renvoie que des identifiants de claims : l'hydratation
-/// passe par <see cref="IOdyseeCatalogApi"/>, puis par la garde.
+/// Full-text search (lighthouse, api-inventory §2.1). Only returns claim identifiers: hydration
+/// goes through <see cref="IOdyseeCatalogApi"/>, then through the guard.
 /// </summary>
 public interface IOdyseeTextSearchApi
 {
     /// <summary>
-    /// Recherche un terme.
+    /// Searches for a term.
     /// </summary>
-    /// <param name="term">Terme (jamais journalisé en clair).</param>
-    /// <param name="from">Décalage.</param>
-    /// <param name="size">Taille de page.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Identifiants de claims, dans l'ordre de pertinence.</returns>
+    /// <param name="term">Term (never logged in clear).</param>
+    /// <param name="from">Offset.</param>
+    /// <param name="size">Page size.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Claim identifiers, in relevance order.</returns>
     Task<IReadOnlyList<string>> SearchAsync(string term, int from, int size, CancellationToken cancellationToken);
 }

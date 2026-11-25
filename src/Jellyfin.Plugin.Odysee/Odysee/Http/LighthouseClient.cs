@@ -1,4 +1,4 @@
-// Paramètres et forme de réponse : docs/odysee/api-inventory.md §2.1 (lighthouse).
+// Parameters and response shape: docs/odysee/api-inventory.md §2.1 (lighthouse).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -17,13 +17,13 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// Recherche plein texte par lighthouse. Ne renvoie que des identifiants de claims valides ; le terme n'apparaît
-/// dans aucun message d'erreur ni journal. La réponse est lue en flux : son <c>Content-Type</c> est atypique
-/// (<c>application/json; …; application/x-www-form-urlencoded</c>, api-inventory §2.1).
+/// Full-text search through lighthouse. Only returns valid claim identifiers; the term appears
+/// in no error message or log. The response is read as a stream: its <c>Content-Type</c> is atypical
+/// (<c>application/json; ...; application/x-www-form-urlencoded</c>, api-inventory §2.1).
 /// </summary>
 public sealed class LighthouseClient : IOdyseeTextSearchApi, IOdyseeChannelSearchApi
 {
-    /// <summary>Plafond de taille de page posé par le plugin (pas une limite documentée de lighthouse).</summary>
+    /// <summary>Page size cap set by the plugin (not a documented lighthouse limit).</summary>
     internal const int MaxPageSize = 50;
 
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
@@ -35,11 +35,11 @@ public sealed class LighthouseClient : IOdyseeTextSearchApi, IOdyseeChannelSearc
     /// <summary>
     /// Initializes a new instance of the <see cref="LighthouseClient"/> class.
     /// </summary>
-    /// <param name="httpClientFactory">Fabrique HTTP.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
-    /// <param name="recentErrors">Dernières erreurs (optionnel).</param>
+    /// <param name="httpClientFactory">HTTP factory.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
+    /// <param name="metrics">Counters (optional).</param>
+    /// <param name="recentErrors">Latest errors (optional).</param>
     public LighthouseClient(
         IHttpClientFactory httpClientFactory,
         ILogger<LighthouseClient> logger,
@@ -71,9 +71,9 @@ public sealed class LighthouseClient : IOdyseeTextSearchApi, IOdyseeChannelSearc
 
     /// <inheritdoc />
     /// <remarks>
-    /// <c>claimType=channel</c> (api-inventory §2.1, testé le 2026-11-24) ; <c>mediaType</c> et <c>free_only</c> ne
-    /// s'appliquent pas aux chaînes. Les chaînes matures sont exclues par <c>nsfw=false</c> puis par la garde à
-    /// l'hydratation.
+    /// <c>claimType=channel</c> (api-inventory §2.1, tested on 2026-11-24); <c>mediaType</c> and <c>free_only</c> do not
+    /// apply to channels. Mature channels are excluded by <c>nsfw=false</c> and then by the guard at
+    /// hydration.
     /// </remarks>
     public Task<IReadOnlyList<string>> SearchChannelsAsync(string term, int from, int size, CancellationToken cancellationToken)
     {

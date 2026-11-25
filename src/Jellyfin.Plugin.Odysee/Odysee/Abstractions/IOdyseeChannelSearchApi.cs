@@ -5,18 +5,18 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 
 /// <summary>
-/// Recherche plein texte de CHAÎNES (lighthouse <c>claimType=channel</c>, api-inventory §2.1 ; testé le 2026-11-24 :
-/// tableau <c>{channel_claim_id: null, claimId, name: "@…"}</c>). Lecture seule.
+/// Full-text search of CHANNELS (lighthouse <c>claimType=channel</c>, api-inventory §2.1; tested on 2026-11-24:
+/// array <c>{channel_claim_id: null, claimId, name: "@..."}</c>). Read-only.
 /// </summary>
 public interface IOdyseeChannelSearchApi
 {
     /// <summary>
-    /// Recherche des chaînes.
+    /// Searches channels.
     /// </summary>
-    /// <param name="term">Terme (jamais journalisé).</param>
-    /// <param name="from">Décalage.</param>
-    /// <param name="size">Taille de page.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Les claim_id de chaînes valides, dans l'ordre de pertinence, sans doublon.</returns>
+    /// <param name="term">Term (never logged).</param>
+    /// <param name="from">Offset.</param>
+    /// <param name="size">Page size.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The valid channel claim_ids, in relevance order, without duplicates.</returns>
     Task<IReadOnlyList<string>> SearchChannelsAsync(string term, int from, int size, CancellationToken cancellationToken);
 }

@@ -4,96 +4,96 @@ using MediaBrowser.Model.Plugins;
 namespace Jellyfin.Plugin.Odysee.Configuration;
 
 /// <summary>
-/// Configuration du plugin. Renvoyée à tout administrateur par <c>GET /Plugins/{id}/Configuration</c> : elle ne
-/// contient AUCUN secret (audit F6, ADR-006 §2). Les clés sont dans <c>DataPath/odysee/keys</c>
+/// Plugin configuration. Returned to any administrator by <c>GET /Plugins/{id}/Configuration</c>: it contains
+/// NO secret (audit F6, ADR-006 §2). The keys are in <c>DataPath/odysee/keys</c>
 /// (<see cref="Security.IPluginKeyStore"/>).
 /// </summary>
 public class PluginConfiguration : BasePluginConfiguration
 {
-    /// <summary>Version courante du schéma de configuration.</summary>
+    /// <summary>Current version of the configuration schema.</summary>
     public const int CurrentConfigVersion = 1;
 
-    /// <summary>Mode d'orientation par défaut.</summary>
+    /// <summary>Default routing mode.</summary>
     public const string DefaultPlaybackPathMode = "Flags";
 
-    /// <summary>Version courante du modèle de source (dynamique).</summary>
+    /// <summary>Current version of the source model (dynamic).</summary>
     public const int CurrentSourceModelVersion = 1;
 
-    /// <summary>Version courante de la migration vers les canaux privés (v0.2.0).</summary>
+    /// <summary>Current version of the migration to private channels (v0.2.0).</summary>
     public const int CurrentUserChannelMigrationVersion = 1;
 
     /// <summary>Current version of the stored item rating cleanup (v0.3.0: the former PG-13 rating is removed).</summary>
     public const int CurrentItemRatingVersion = 1;
 
-    /// <summary>Gets or sets a value indicating whether le plugin est actif (interrupteur général, ADR-006 §1).</summary>
+    /// <summary>Gets or sets a value indicating whether the plugin is enabled (master switch, ADR-006 §1).</summary>
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Gets or sets la taille maximale du cache disque en Mo (50 à 500, ADR-005 §3).</summary>
+    /// <summary>Gets or sets the maximum disk cache size in MB (50 to 500, ADR-005 §3).</summary>
     public int DiskCacheMaxMegabytes { get; set; } = ConfigurationValidator.DefaultDiskCacheMegabytes;
 
-    /// <summary>Gets or sets la durée de cache des miniatures en minutes (1 à 60).</summary>
+    /// <summary>Gets or sets the thumbnail cache duration in minutes (1 to 60).</summary>
     public int ThumbnailCacheMinutes { get; set; } = ConfigurationValidator.DefaultThumbnailMinutes;
 
-    /// <summary>Gets or sets le nombre de claims distincts résolus par la voie RSS par fenêtre (budget du foyer, ADR-003 §8).</summary>
+    /// <summary>Gets or sets the number of distinct claims resolved through the RSS route per window (household budget, ADR-003 §8).</summary>
     public int GlobalNewClaimsPerWindow { get; set; } = ConfigurationValidator.DefaultGlobalNewClaims;
 
-    /// <summary>Gets or sets la durée de la fenêtre du budget, en secondes (30 à 600).</summary>
+    /// <summary>Gets or sets the duration of the budget window, in seconds (30 to 600).</summary>
     public int RateWindowSeconds { get; set; } = ConfigurationValidator.DefaultWindowSeconds;
 
-    /// <summary>Gets or sets le plafond global de relais simultanés (1 à 16 ; 2 par utilisateur, fixe).</summary>
+    /// <summary>Gets or sets the global cap of simultaneous relays (1 to 16; 2 per user, fixed).</summary>
     public int MaxRelaysGlobal { get; set; } = ConfigurationValidator.DefaultMaxRelays;
 
-    /// <summary>Gets or sets le plafond global de résolutions RSS par fenêtre, claims engagés compris (jamais inférieur au budget de claims).</summary>
+    /// <summary>Gets or sets the global cap of RSS resolutions per window, committed claims included (never lower than the claims budget).</summary>
     public int GlobalRssResolutionsPerWindow { get; set; } = ConfigurationValidator.DefaultRssResolutions;
 
-    /// <summary>Gets or sets la durée de vie maximale d'un relais, en minutes (15 à 720) : un bail plus ancien est rendu (revue L7, F5).</summary>
+    /// <summary>Gets or sets the maximum lifetime of a relay, in minutes (15 to 720): an older lease is released (review L7, F5).</summary>
     public int RelayLeaseMaxMinutes { get; set; } = ConfigurationValidator.DefaultRelayLeaseMinutes;
 
-    /// <summary>Gets or sets a value indicating whether la lecture est refusée si le codec n'a pas pu être vérifié (ADR-003 §5).</summary>
+    /// <summary>Gets or sets a value indicating whether playback is refused when the codec could not be verified (ADR-003 §5).</summary>
     public bool RefuseUnverifiedCodec { get; set; }
 
     /// <summary>
-    /// Gets or sets la version du schéma. 0 = configuration du prototype : à la migration, l'ancien champ
-    /// <c>PlayTokenSecret</c> (ignoré à la lecture) disparaît du fichier XML à la première sauvegarde.
+    /// Gets or sets the schema version. 0 = prototype configuration: on migration, the former
+    /// <c>PlayTokenSecret</c> field (ignored on read) disappears from the XML file on the first save.
     /// </summary>
     public int ConfigVersion { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether les contenus payants et réservés aux membres sont affichés comme
-    /// indisponibles (vrai, arbitrage A5) plutôt qu'exclus. Jamais lisibles dans les deux cas.
+    /// Gets or sets a value indicating whether paid and members-only content is shown as
+    /// unavailable (true, decision A5) rather than excluded. Never playable in either case.
     /// </summary>
     public bool ShowRestrictedAsUnavailable { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets la valeur de contrôle de la clé d'identité (16 hexadécimaux, NON secrète : ADR-002 §1 a). Écrite par le
-    /// plugin au premier démarrage ; jamais modifiable par une requête d'administration
-    /// (<c>Plugin.UpdateConfiguration</c> la conserve).
+    /// Gets or sets the identity key check value (16 hex digits, NOT secret: ADR-002 §1 a). Written by the
+    /// plugin on first startup; never modifiable by an administration request
+    /// (<c>Plugin.UpdateConfiguration</c> preserves it).
     /// </summary>
     public string IdentityCheckValue { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets la valeur de contrôle de la clé d'identité acceptée par une réinitialisation explicite de
-    /// l'administrateur (non secrète). Tant qu'elle égale la valeur de contrôle courante, des éléments à l'ancienne clé
-    /// encore en base (en attente de purge) ne désactivent pas le canal. Jamais modifiable par une requête.
+    /// Gets or sets the identity key check value accepted by an explicit reset by the
+    /// administrator (not secret). As long as it equals the current check value, items with the old key
+    /// still in the database (awaiting purge) do not disable the channel. Never modifiable by a request.
     /// </summary>
     public string IdentityResetAcceptedValue { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets le mode d'orientation des clients vers le relais (ADR-003 §1) : <c>Flags</c> (défaut, vérifié sur le
-    /// Web) ou <c>PathApiKey</c> (repli réservé à l'essai humain H8, si Android ou Android TV refuse les drapeaux).
+    /// Gets or sets the mode used to steer clients to the relay (ADR-003 §1): <c>Flags</c> (default, verified on the
+    /// Web) or <c>PathApiKey</c> (fallback reserved for human trial H8, if Android or Android TV refuses the flags).
     /// </summary>
     public string PlaybackPathMode { get; set; } = DefaultPlaybackPathMode;
 
     /// <summary>
-    /// Gets or sets la version du modèle de source déjà appliquée aux éléments enregistrés : 0 = modèle statique du
-    /// prototype (<c>Path</c> en base, <c>channelmediasourceinfos.json</c>), 1 = modèle dynamique (ADR-003 §2). Écrite
-    /// par le plugin après la migration ; jamais modifiable par une requête d'administration.
+    /// Gets or sets the version of the source model already applied to stored items: 0 = static prototype
+    /// model (<c>Path</c> in the database, <c>channelmediasourceinfos.json</c>), 1 = dynamic model (ADR-003 §2). Written
+    /// by the plugin after the migration; never modifiable by an administration request.
     /// </summary>
     public int SourceModelVersion { get; set; }
 
     /// <summary>
-    /// Gets or sets le nombre d'utilisateurs pouvant recevoir un canal Odysee privé (2 à 32, 12 par défaut ; ADR-002
-    /// §9). Appliqué à chaud aux nouvelles affectations ; le réduire ne retire jamais un emplacement déjà affecté.
+    /// Gets or sets the number of users that can receive a private Odysee channel (2 to 32, 12 by default; ADR-002
+    /// §9). Applied live to new assignments; reducing it never removes an already assigned slot.
     /// </summary>
     public int UserChannelSlots { get; set; } = ConfigurationValidator.DefaultUserChannelSlots;
 
@@ -104,21 +104,21 @@ public class PluginConfiguration : BasePluginConfiguration
     public int ItemRatingVersion { get; set; }
 
     /// <summary>
-    /// Gets or sets la version de la migration vers les canaux privés (0 : canal partagé v0.1.0 éventuellement présent).
-    /// Jamais modifiable par une requête.
+    /// Gets or sets the version of the migration to private channels (0: a shared v0.1.0 channel may be present).
+    /// Never modifiable by a request.
     /// </summary>
     public int UserChannelMigrationVersion { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether la recherche Odysee en ligne est active depuis la recherche globale (v0.2.0
-    /// étape B). Elle ne répond QU'AUX termes commençant par <see cref="SearchPrefix"/> ; désactivée, aucun terme ne
-    /// déclenche d'appel Odysee (jamais de retour à la recherche sans préfixe).
+    /// Gets or sets a value indicating whether the online Odysee search is enabled from the global search (v0.2.0
+    /// step B). It answers ONLY terms starting with <see cref="SearchPrefix"/>; when disabled, no term
+    /// triggers an Odysee call (never a fallback to prefix-less search).
     /// </summary>
     public bool OdyseeSearchEnabled { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets le préfixe de la recherche Odysee (<c>ody:</c> par défaut ; 2 à 8 caractères parmi lettres ASCII,
-    /// chiffres et <c>:</c>, insensible à la casse).
+    /// Gets or sets the Odysee search prefix (<c>ody:</c> by default; 2 to 8 characters among ASCII letters,
+    /// digits and <c>:</c>, case-insensitive).
     /// </summary>
     public string SearchPrefix { get; set; } = ConfigurationValidator.DefaultSearchPrefix;
 
