@@ -8,6 +8,14 @@
     "category": "Channel",
     "versions": [
       {
+        "version": "0.2.0.0",
+        "changelog": "v0.2.0: private channels, favourite channels, subscriptions and ody: search.\n- Each user gets a private \"Odysee\" channel, invisible to other users (12 users by default, 2 to 32 in the admin page).\n- Every Odysee video you watch (Trending, Recent, channels, search) appears in your Jellyfin \"Continue watching\" and in your private \"Historique Odysee\" playlist.\n- Channels: heart a creator (Odysee > Search > Found channels, or Channels); their latest videos appear in your private Subscriptions folder.\n- Search: Odysee results only when the query starts with \"ody:\" (videos and channels); plain searches no longer call Odysee.\n- Stronger isolation between users (opaque ids, request and response filtering, fail-closed on key loss, slot reuse purge).\n- Upgrade note: the shared v0.1.0 channel is removed; resume positions of v0.1.0 Odysee videos are lost.\n- Not yet: per-user Odysee sign-in, Android/Android TV validation.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/garnajee/jellyfin-plugin-odysee/releases/download/v0.2.0/odysee_0.2.0.0.zip",
+        "checksum": "e6303e4a243e165a7a4da9df65a39305",
+        "timestamp": "2026-11-25T07:07:01Z"
+      },
+      {
         "version": "0.1.0.0",
         "changelog": "First release (anonymous mode).\n- Odysee channel (Trending, Recent) and Jellyfin global search, with thumbnails fetched through an SSRF-safe fetcher.\n- Original MP4 playback through Jellyfin's relay with seeking; no transcoding, no full downloads; resume handled by Jellyfin.\n- Paid and members-only videos shown as unavailable and never played or purchased; mature content excluded.\n- Admin page: master switch, cache and playback-budget settings, statistics and recent API errors.\n- Not yet: per-user Odysee sign-in, Android/Android TV validation.",
         "targetAbi": "12.4.0.0",
