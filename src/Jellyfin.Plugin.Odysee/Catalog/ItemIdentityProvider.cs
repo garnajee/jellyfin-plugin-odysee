@@ -193,7 +193,9 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
             return false;
         }
 
-        return FixedTimeEquals(externalId, ItemIdentity.ComputeSlotFolderExternalId(key, scope, ItemIdentity.CreatorFolderKey(channelClaimId!)));
+        // Folder of the channel in « Channels » or its sub-folder in « Subscriptions » (v0.3.0): both carry the claim_id.
+        return FixedTimeEquals(externalId, ItemIdentity.ComputeSlotFolderExternalId(key, scope, ItemIdentity.CreatorFolderKey(channelClaimId!)))
+            | FixedTimeEquals(externalId, ItemIdentity.ComputeSlotFolderExternalId(key, scope, ItemIdentity.SubscriptionFolderKey(channelClaimId!)));
     }
 
     /// <inheritdoc />

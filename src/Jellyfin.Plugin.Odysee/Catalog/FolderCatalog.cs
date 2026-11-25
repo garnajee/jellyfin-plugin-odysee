@@ -42,11 +42,8 @@ public sealed class FolderCatalog
     /// <summary>Chaînes par requête <c>claim_search channel_ids</c> (v0.2.0 étape B).</summary>
     public const int MaxChannelsPerQuery = 20;
 
-    /// <summary>Chaînes favorites prises en compte au plus pour « Abonnements » (5 requêtes au plus).</summary>
+    /// <summary>Hearted channels taken into account at most (sub-folders of « Subscriptions », and channels per merged query).</summary>
     public const int MaxSubscribedChannels = 100;
-
-    /// <summary>Vidéos au plus dans « Abonnements ».</summary>
-    public const int SubscriptionItemCount = 50;
 
     /// <summary>Taille approximative d'un claim hydraté en mémoire, pour la comptabilité du cache.</summary>
     private const long ApproximateClaimBytes = 6 * 1024;

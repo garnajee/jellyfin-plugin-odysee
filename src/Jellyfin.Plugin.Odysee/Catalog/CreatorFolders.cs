@@ -38,6 +38,9 @@ public interface IChannelFavoritesHost
 /// </summary>
 public sealed class CreatorFolders
 {
+    /// <summary>Maximum number of channel sub-folders in « Subscriptions » (sorted by name, then bounded).</summary>
+    public const int MaxSubscriptionFolders = FolderCatalog.MaxSubscribedChannels;
+
     private readonly ChannelRegistries _registries;
     private readonly FolderCatalog _catalog;
     private readonly ChannelCatalog _channels;
@@ -86,6 +89,15 @@ public sealed class CreatorFolders
     /// <returns>L'Id externe.</returns>
     public string CreatorFolderId(string scope, string channelClaimId)
         => _identity.GetSlotFolderExternalId(scope, ItemIdentity.CreatorFolderKey(channelClaimId));
+
+    /// <summary>
+    /// External Id of the sub-folder of a hearted channel in « Subscriptions » (distinct from its folder in « Channels »).
+    /// </summary>
+    /// <param name="scope">Slot scope.</param>
+    /// <param name="channelClaimId">Channel claim_id.</param>
+    /// <returns>The external Id.</returns>
+    public string SubscriptionFolderId(string scope, string channelClaimId)
+        => _identity.GetSlotFolderExternalId(scope, ItemIdentity.SubscriptionFolderKey(channelClaimId));
 
     /// <summary>
     /// Id externe du sous-dossier « Chaînes trouvées ».
@@ -144,7 +156,7 @@ public sealed class CreatorFolders
     /// <param name="scope">Portée.</param>
     /// <returns>Les dossiers de chaînes.</returns>
     public List<ChannelItemInfo> ListCreators(int slot, string scope)
-        => _registries.For(slot).Channels.Select(c => ToFolder(scope, c.ClaimId, c.Title)).ToList();
+        => _registries.For(slot).Channels.Select(c => ToFolder(CreatorFolderId(scope, c.ClaimId), c.ClaimId, c.Title)).ToList();
 
     /// <summary>
     /// Contenu du sous-dossier « Chaînes trouvées » : chaînes des recherches vivantes de l'emplacement (mémoire seulement).
@@ -156,7 +168,7 @@ public sealed class CreatorFolders
     {
         var registry = _registries.For(slot);
         return _searches.ChannelsForSlot(slot)
-            .Select(c => ToFolder(scope, c.ClaimId, registry.Find(c.ClaimId)?.Title ?? c.RawTitle))
+            .Select(c => ToFolder(CreatorFolderId(scope, c.ClaimId), c.ClaimId, registry.Find(c.ClaimId)?.Title ?? c.RawTitle))
             .ToList();
     }
 
@@ -240,20 +252,49 @@ public sealed class CreatorFolders
     }
 
     /// <summary>
-    /// Contenu de « Abonnements » : dernières vidéos des chaînes favorites du propriétaire (au plus
-    /// <see cref="FolderCatalog.SubscriptionItemCount"/>).
+    /// Content of « Subscriptions » (v0.3.0): one sub-folder per channel hearted by the owner (Jellyfin heart on the
+    /// channel folder, read through the host), sorted by name, at most <see cref="MaxSubscriptionFolders"/>. No Odysee
+    /// call: each sub-folder lists its own videos when opened.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée.</param>
-    /// <param name="owner">Propriétaire.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Les claims gardés, le plus récent d'abord.</returns>
-    public Task<IReadOnlyList<CatalogEntry>> GetSubscriptionsAsync(int slot, string scope, Guid owner, CancellationToken cancellationToken)
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <param name="owner">Owner.</param>
+    /// <returns>The sub-folders.</returns>
+    public List<ChannelItemInfo> ListSubscriptions(int slot, string scope, Guid owner)
     {
-        var favorites = SyncFavorites(slot, scope, owner);
-        return favorites.Count == 0
-            ? Task.FromResult<IReadOnlyList<CatalogEntry>>(Array.Empty<CatalogEntry>())
-            : _catalog.GetChannelVideosAsync(favorites, FolderCatalog.SubscriptionItemCount, cancellationToken);
+        var registry = _registries.For(slot);
+        return SyncFavorites(slot, scope, owner)
+            .Select(id => ToFolder(SubscriptionFolderId(scope, id), id, registry.Find(id)?.Title))
+            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => f.Id, StringComparer.Ordinal)
+            .Take(MaxSubscriptionFolders)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Finds the hearted channel of a « Subscriptions » sub-folder Id (current reflection of the hearts of the slot only:
+    /// a channel whose heart was removed no longer resolves).
+    /// </summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <param name="folderId">Requested external Id.</param>
+    /// <returns>The channel claim_id, or null.</returns>
+    public string? ResolveSubscription(int slot, string scope, string folderId)
+    {
+        if (string.IsNullOrEmpty(folderId))
+        {
+            return null;
+        }
+
+        foreach (var id in _registries.For(slot).Favorites)
+        {
+            if (string.Equals(folderId, SubscriptionFolderId(scope, id), StringComparison.Ordinal))
+            {
+                return id;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -283,12 +324,12 @@ public sealed class CreatorFolders
         return registry.SetFavorite(channelClaimId!, favorite);
     }
 
-    private ChannelItemInfo ToFolder(string scope, string claimId, string? title)
+    private ChannelItemInfo ToFolder(string externalId, string claimId, string? title)
     {
         var name = TextSanitizer.SanitizeLine(title, ChannelRegistry.MaxTitleLength);
         return new ChannelItemInfo
         {
-            Id = CreatorFolderId(scope, claimId),
+            Id = externalId,
             Name = name.Length > 0 ? name : PluginText.Get(_settings?.Language, TextKey.UntitledChannel),
             Type = ChannelItemType.Folder,
             FolderType = ChannelFolderType.Container,

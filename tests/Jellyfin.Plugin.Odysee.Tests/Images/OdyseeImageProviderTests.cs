@@ -262,6 +262,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
         Assert.False(provider.Supports(Folder(externalId: _identity.GetSlotFolderExternalId(_fixture.Scope, "trending")))); // dossier fixe
         Assert.False(provider.Supports(Folder(providerKey: OdyseeConstants.ChannelName)));                     // clé des vidéos
         Assert.False(provider.Supports(Folder(channel: Guid.NewGuid())));                                       // autre canal
+        Assert.True(provider.Supports(Folder(externalId: _identity.GetSlotFolderExternalId(_fixture.Scope, Jellyfin.Plugin.Odysee.Domain.ItemIdentity.SubscriptionFolderKey(channelId))))); // « Subscriptions » sub-folder (v0.3.0)
 
         _thumbnails.Remember(channelId, "https://" + OriginHost + "/avatar.png");
         _respond = _ => Image(ImageBuilders.Png(390, 220));

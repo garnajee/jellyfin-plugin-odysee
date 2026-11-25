@@ -103,7 +103,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 8-&lt;langue&gt; » : the language is part of the version (v0.3.0), so a language change reads every
+    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 8-&lt;langue&gt; » : one sub-folder per hearted channel in « Subscriptions »; the language is part of the version (v0.3.0), so a language change reads every
     /// folder again and the host renames the container folders (<c>ChannelManager.cs</c> L1044-1051, v12.4), Ids
     /// unchanged. « 7 » : plus de classification (v0.3.0, A4 abrogée). « 6 » : chaînes,
     /// abonnements, nom de la chaîne dans la description (v0.2.0 étape B). « 5 » : canaux privés (v0.2.0). « 4 » : source dynamique (lot L7). « 3- » : champs nettoyés (lot L4). « 2- » : Id externes à clé.
@@ -250,16 +250,19 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
                 // Registre seul : aucun appel Odysee.
                 return Folders(_creators?.ListCreators(_slot, scope));
             case PrivateFolder.Subscriptions when _creators is not null:
-                // Tâche de l'hôte sans utilisateur : le propriétaire de l'emplacement (jamais une liste vide, qui purgerait).
+                // One sub-folder per hearted channel (v0.3.0), no Odysee call. Host task without a user: the slot owner
+                // (never an empty list, which would purge).
                 var owner = query.UserId != Guid.Empty
                     ? query.UserId
-                    : _creators.OwnerOf(_slot) ?? throw new InvalidOperationException("Canal Odysee privé : propriétaire introuvable.");
-                claims = await _creators.GetSubscriptionsAsync(_slot, scope, owner, cancellationToken).ConfigureAwait(false);
-                break;
+                    : _creators.OwnerOf(_slot) ?? throw new InvalidOperationException("Private Odysee channel: owner not found.");
+                return Folders(_creators.ListSubscriptions(_slot, scope, owner));
             case null when _creators is not null && string.Equals(query.FolderId, _creators.FoundFolderId(scope), StringComparison.Ordinal):
                 return Folders(_creators.ListFound(_slot, scope));
             case null when _creators?.ResolveCreator(_slot, scope, query.FolderId) is { } channelClaimId:
                 claims = await _creators.GetCreatorVideosAsync(channelClaimId, cancellationToken).ConfigureAwait(false);
+                break;
+            case null when _creators?.ResolveSubscription(_slot, scope, query.FolderId) is { } subscribedClaimId:
+                claims = await _creators.GetCreatorVideosAsync(subscribedClaimId, cancellationToken).ConfigureAwait(false);
                 break;
             default:
                 // Dossier inconnu ou d'une génération antérieure : vide.

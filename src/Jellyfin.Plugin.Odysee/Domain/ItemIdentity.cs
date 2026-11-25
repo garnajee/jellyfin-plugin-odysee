@@ -307,6 +307,10 @@ public static class ItemIdentity
     /// <summary>Préfixe de la clé logique du dossier d'une chaîne (créateur) dans un canal privé (v0.2.0, étape B).</summary>
     public const string CreatorFolderKeyPrefix = "channel:";
 
+    /// <summary>Prefix of the logical key of a channel sub-folder of « Subscriptions » (v0.3.0): distinct from the channel
+    /// folder of « Channels », so the two folders never share an Id.</summary>
+    public const string SubscriptionFolderKeyPrefix = "subscription:";
+
     /// <summary>Clé logique du sous-dossier « Chaînes trouvées » du dossier « Recherche ».</summary>
     public const string FoundChannelsFolderKey = "search-channels";
 
@@ -323,6 +327,21 @@ public static class ItemIdentity
         }
 
         return CreatorFolderKeyPrefix + channelClaimId;
+    }
+
+    /// <summary>
+    /// Logical key of the sub-folder of a hearted channel in « Subscriptions » (part of its Id: never change it).
+    /// </summary>
+    /// <param name="channelClaimId">Channel claim_id (40 lowercase hexadecimal characters).</param>
+    /// <returns>The key.</returns>
+    public static string SubscriptionFolderKey(string channelClaimId)
+    {
+        if (!ClaimAccessGuard.IsClaimId(channelClaimId))
+        {
+            throw new ArgumentException("Invalid channel identifier.", nameof(channelClaimId));
+        }
+
+        return SubscriptionFolderKeyPrefix + channelClaimId;
     }
 
     /// <summary>

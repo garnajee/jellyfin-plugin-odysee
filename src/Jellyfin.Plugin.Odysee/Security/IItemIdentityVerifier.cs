@@ -26,7 +26,7 @@ public interface IItemIdentityVerifier
 
     /// <summary>
     /// Vérifie qu'un Id externe est celui du dossier d'une chaîne (créateur) dans une portée d'emplacement
-    /// (v0.2.0 étape B).
+    /// (v0.2.0 étape B) : its folder in « Channels » or its sub-folder in « Subscriptions » (v0.3.0).
     /// </summary>
     /// <param name="externalId">Id externe de l'élément.</param>
     /// <param name="channelClaimId">claim_id de la chaîne lu dans <c>ProviderIds</c>.</param>
