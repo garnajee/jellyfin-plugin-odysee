@@ -233,7 +233,7 @@ HEAD `69b0ca4`. `CI=true VERSION=0.2.0 scripts/package.sh` → `odysee_0.2.0.0.z
 SHA-256 `9e209af6…` identique à `artifacts/package/publish`. Contenu de `Odysee_0.2.0.0` remplacé par `unzip -o`
 (dossier 0755, fichiers 0644), `docker restart odysee-jellyfin-test`, `/System/Info/Public` 200, journal
 `Loaded plugin: "Odysee" "0.2.0.0"`, `/Plugins` → `0.2.0.0 Active`. Emplacements : `AssignedSlots` = `[0,1,3]`
-(bob, alice, admin depuis le scénario 7), `Available=true`. Jetons de session neufs pour admin, alice et bob.
+(alice = 1, d'après le journal), `Available=true`. Jetons de session neufs pour admin, alice et bob.
 
 **1. Un canal par utilisateur.**
 
@@ -284,8 +284,10 @@ Avec la clé API, même le canal d'admin donne 404 quand `userId` = admin : la c
 `ExceptionMiddleware` de l'hôte pour les requêtes de test en 400 ou 404 voulues (Guid aléatoires, Id d'autrui,
 clé API sans `userId`). Seules WRN : démarrage de l'hôte (`StartupCheck`, `NetworkManager`).
 
-**Appels Odysee.** Au plus une liste Tendances (cache non vérifié), une sonde MP4 de la vidéo (`DynamicSourceFactory` : 2 requêtes, 626 905
-octets, sur un fichier de 711 Mo), deux relais `Range 0-1` (302 loopback). Aucune lecture complète.
+**Appels Odysee** (`/Odysee/Admin/Stats` en fin de revalidation, compteurs remis à zéro au redémarrage) :
+`Catalog` 2, `Search` 0, `Stream` 1 (résolution RSS de la vidéo), `Thumbnails` 0, `Auth` 0 ; `CodecProbes` 1
+(`DynamicSourceFactory` : 2 requêtes, 626 905 octets, sur un fichier de 711 Mo) ; `RelayRedirects` 2 (les deux
+`Range 0-1`). Aucune lecture complète.
 
 ## Commandes (sans secret)
 
