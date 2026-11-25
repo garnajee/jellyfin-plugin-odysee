@@ -29,9 +29,6 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 /// </summary>
 public sealed class HistoryPlaylistService : BackgroundService
 {
-    /// <summary>Nom de la playlist (neutre : il apparaît en clair sur le disque).</summary>
-    public const string PlaylistName = "Historique Odysee";
-
     /// <summary>Nombre maximal de vidéos dans la playlist.</summary>
     public const int MaxEntries = 200;
 
@@ -51,6 +48,7 @@ public sealed class HistoryPlaylistService : BackgroundService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
     private readonly int[] _pending = new int[Domain.ItemIdentity.MaxSlots];
+    private string? _language;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HistoryPlaylistService"/> class.
@@ -77,6 +75,22 @@ public sealed class HistoryPlaylistService : BackgroundService
     /// <summary>Gets la dernière mise à jour planifiée (tests).</summary>
     internal Task? LastScheduled { get; private set; }
 
+    /// <summary>
+    /// Name of the playlist in the configured language (neutral: it appears in clear on disk).
+    /// </summary>
+    /// <param name="language">Language (null: English).</param>
+    /// <returns>The name.</returns>
+    public static string PlaylistName(string? language) => Domain.PluginText.Get(language, Domain.TextKey.HistoryPlaylist);
+
+    /// <summary>
+    /// Indicates whether a name is one the plugin gave to the playlist (any language): a name chosen by the user is never
+    /// replaced.
+    /// </summary>
+    /// <param name="name">Current name.</param>
+    /// <returns>True if the plugin may rename it.</returns>
+    internal static bool IsPluginName(string? name)
+        => name is not null && Domain.PluginText.Languages.Any(l => string.Equals(name, PlaylistName(l), StringComparison.Ordinal));
+
     /// <inheritdoc />
     public override Task StartAsync(CancellationToken cancellationToken)
     {
@@ -87,6 +101,8 @@ public sealed class HistoryPlaylistService : BackgroundService
             _libraryManager.ItemUpdated += OnItemChanged;
         }
 
+        _language = _settings?.Language;
+        ConfigurationEvents.Applied += OnConfigurationApplied;
         return base.StartAsync(cancellationToken);
     }
 
@@ -100,6 +116,7 @@ public sealed class HistoryPlaylistService : BackgroundService
             _libraryManager.ItemUpdated -= OnItemChanged;
         }
 
+        ConfigurationEvents.Applied -= OnConfigurationApplied;
         await _stopping.CancelAsync().ConfigureAwait(false);
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -169,15 +186,27 @@ public sealed class HistoryPlaylistService : BackgroundService
                     return false;
                 }
 
-                var created = await _host.CreatePlaylistAsync(owner, desired).ConfigureAwait(false);
+                var created = await _host.CreatePlaylistAsync(owner, desired, PlaylistName(_settings?.Language)).ConfigureAwait(false);
                 _directory.Slots.SetPlaylist(slot, created);
                 _logger.LogInformation("Historique Odysee créé pour l'emplacement {Slot} : {Count} vidéos", slot, desired.Count);
                 return true;
             }
 
+            // Language change (v0.3.0): renamed in place (same playlist, same Id), only if the name is still one the plugin
+            // gave; checked before the unchanged-entries shortcut.
+            var renamed = false;
+            var name = PlaylistName(_settings?.Language);
+            if (_host.GetPlaylistName(known!.Value, owner) is { } currentName && IsPluginName(currentName)
+                && !string.Equals(currentName, name, StringComparison.Ordinal))
+            {
+                await _host.RenamePlaylistAsync(known.Value, owner, name).ConfigureAwait(false);
+                _logger.LogInformation("Odysee history of slot {Slot} renamed for the configured language", slot);
+                renamed = true;
+            }
+
             if (current.SequenceEqual(desired))
             {
-                return false;
+                return renamed;
             }
 
             await _host.ReplaceEntriesAsync(known!.Value, owner, current, desired).ConfigureAwait(false);
@@ -214,6 +243,27 @@ public sealed class HistoryPlaylistService : BackgroundService
         catch (OperationCanceledException)
         {
             // Arrêt du serveur.
+        }
+    }
+
+    private void OnConfigurationApplied(object? sender, EventArgs e)
+    {
+        try
+        {
+            var language = _settings?.Language;
+            if (string.Equals(Interlocked.Exchange(ref _language, language), language, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            foreach (var slot in _directory.Slots.Snapshot().Where(s => s.State == SlotState.Assigned).Select(s => s.Slot))
+            {
+                Schedule(slot);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Odysee history: language change ignored ({ErrorType})", ex.GetType().Name);
         }
     }
 
@@ -275,8 +325,22 @@ public interface IHistoryHost
     /// <summary>Crée la playlist privée.</summary>
     /// <param name="owner">Propriétaire.</param>
     /// <param name="items">Éléments, dans l'ordre.</param>
+    /// <param name="name">Name in the configured language.</param>
     /// <returns>L'Id de la playlist.</returns>
-    Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items);
+    Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name);
+
+    /// <summary>Name of a playlist of the owner (null if it no longer exists or is not theirs).</summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <param name="owner">Owner.</param>
+    /// <returns>The name, or null.</returns>
+    string? GetPlaylistName(Guid playlistId, Guid owner);
+
+    /// <summary>Renames a playlist of the owner in place (same Id).</summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <param name="owner">Owner.</param>
+    /// <param name="name">New name.</param>
+    /// <returns>A task.</returns>
+    Task RenamePlaylistAsync(Guid playlistId, Guid owner, string name);
 
     /// <summary>Remplace les entrées de la playlist.</summary>
     /// <param name="playlistId">Playlist.</param>
@@ -374,11 +438,11 @@ public sealed class HistoryHost : IHistoryHost
             : null;
 
     /// <inheritdoc />
-    public async Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items)
+    public async Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name)
     {
         var result = await _playlists.CreatePlaylist(new PlaylistCreationRequest
         {
-            Name = HistoryPlaylistService.PlaylistName,
+            Name = name,
             ItemIdList = OwnItems(owner, items),
             MediaType = MediaType.Video,
             UserId = owner,
@@ -387,6 +451,18 @@ public sealed class HistoryHost : IHistoryHost
         }).ConfigureAwait(false);
         return Guid.Parse(result.Id, CultureInfo.InvariantCulture);
     }
+
+    /// <inheritdoc />
+    public string? GetPlaylistName(Guid playlistId, Guid owner)
+        => _libraryManager.GetItemById(playlistId) is Playlist playlist && playlist.OwnerUserId == owner ? playlist.Name : null;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <c>IPlaylistManager.UpdatePlaylist</c> with only <c>Name</c> set (<c>IPlaylistManager.cs</c> L34,
+    /// <c>PlaylistManager.cs</c> L604-638, v12.4): entries, shares and visibility unchanged.
+    /// </remarks>
+    public Task RenamePlaylistAsync(Guid playlistId, Guid owner, string name)
+        => _playlists.UpdatePlaylist(new PlaylistUpdateRequest { Id = playlistId, UserId = owner, Name = name });
 
     /// <inheritdoc />
     public async Task ReplaceEntriesAsync(Guid playlistId, Guid owner, IReadOnlyList<Guid> current, IReadOnlyList<Guid> desired)

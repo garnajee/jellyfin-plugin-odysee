@@ -100,31 +100,46 @@ public static class ContentPolicy
     };
 
     /// <summary>
-    /// Préfixe de titre d'un élément indisponible (ADR-002 §6).
+    /// Title prefix of an unavailable item (ADR-002 §6), in the configured language.
     /// </summary>
-    /// <param name="reason">Raison de la garde.</param>
-    /// <returns>Le préfixe, ou null si la raison ne correspond pas à un élément affiché comme indisponible.</returns>
-    public static string? GetUnavailableTitlePrefix(ClaimAccessReason reason) => reason switch
+    /// <param name="reason">Guard reason.</param>
+    /// <param name="language">Language (null: English).</param>
+    /// <returns>The prefix, or null when the reason is not shown as unavailable.</returns>
+    public static string? GetUnavailableTitlePrefix(ClaimAccessReason reason, string? language = null)
+        => PrefixKey(reason) is { } key ? PluginText.Get(language, key) : null;
+
+    /// <summary>
+    /// First description line of an unavailable item (ADR-002 §6), in the configured language.
+    /// </summary>
+    /// <param name="reason">Guard reason.</param>
+    /// <param name="language">Language (null: English).</param>
+    /// <returns>The text, or null when the reason is not shown as unavailable.</returns>
+    public static string? GetUnavailableNotice(ClaimAccessReason reason, string? language = null)
+        => NoticeKey(reason) is { } key ? PluginText.Get(language, key) : null;
+
+    /// <summary>
+    /// Text key of the title prefix of an unavailable item.
+    /// </summary>
+    /// <param name="reason">Guard reason.</param>
+    /// <returns>The key, or null.</returns>
+    public static TextKey? PrefixKey(ClaimAccessReason reason) => reason switch
     {
-        ClaimAccessReason.Paid or ClaimAccessReason.Purchase => "[Payant]",
-        ClaimAccessReason.MembersOnly => "[Membres]",
-        ClaimAccessReason.Rental => "[Location]",
+        ClaimAccessReason.Paid or ClaimAccessReason.Purchase => TextKey.PaidPrefix,
+        ClaimAccessReason.MembersOnly => TextKey.MembersPrefix,
+        ClaimAccessReason.Rental => TextKey.RentalPrefix,
         _ => null,
     };
 
     /// <summary>
-    /// Première ligne de la description d'un élément indisponible (ADR-002 §6).
+    /// Text key of the notice of an unavailable item.
     /// </summary>
-    /// <param name="reason">Raison de la garde.</param>
-    /// <returns>Le texte, ou null si la raison ne correspond pas à un élément affiché comme indisponible.</returns>
-    public static string? GetUnavailableNotice(ClaimAccessReason reason) => reason switch
+    /// <param name="reason">Guard reason.</param>
+    /// <returns>The key, or null.</returns>
+    public static TextKey? NoticeKey(ClaimAccessReason reason) => reason switch
     {
-        ClaimAccessReason.Paid or ClaimAccessReason.Purchase
-            => "Contenu payant sur Odysee : lecture impossible dans Jellyfin. Aucun achat n'est jamais effectué par Jellyfin.",
-        ClaimAccessReason.MembersOnly
-            => "Contenu réservé aux membres sur Odysee : lecture impossible dans Jellyfin. Aucune adhésion n'est jamais souscrite par Jellyfin.",
-        ClaimAccessReason.Rental
-            => "Contenu en location sur Odysee : lecture impossible dans Jellyfin. Aucune location n'est jamais effectuée par Jellyfin.",
+        ClaimAccessReason.Paid or ClaimAccessReason.Purchase => TextKey.PaidNotice,
+        ClaimAccessReason.MembersOnly => TextKey.MembersNotice,
+        ClaimAccessReason.Rental => TextKey.RentalNotice,
         _ => null,
     };
 

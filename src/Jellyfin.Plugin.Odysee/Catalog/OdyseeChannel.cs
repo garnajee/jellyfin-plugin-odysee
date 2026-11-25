@@ -98,14 +98,17 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     public string Name => _slots.ProviderName(_slot);
 
     /// <inheritdoc />
-    public string Description => "Vidéos gratuites d'Odysee, lecture directe sans transcodage.";
+    /// <remarks>Copied to the channel entity at every refresh (<c>ChannelManager.cs</c> L500, v12.4).</remarks>
+    public string Description => PluginText.Get(_settings.Language, TextKey.ChannelDescription);
 
     /// <inheritdoc />
     /// <remarks>
-    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 7 » : plus de classification (v0.3.0, A4 abrogée). « 6 » : chaînes,
+    /// Change le chemin du cache fichier de 3 h de ChannelManager à chaque changement de format. « 8-&lt;langue&gt; » : the language is part of the version (v0.3.0), so a language change reads every
+    /// folder again and the host renames the container folders (<c>ChannelManager.cs</c> L1044-1051, v12.4), Ids
+    /// unchanged. « 7 » : plus de classification (v0.3.0, A4 abrogée). « 6 » : chaînes,
     /// abonnements, nom de la chaîne dans la description (v0.2.0 étape B). « 5 » : canaux privés (v0.2.0). « 4 » : source dynamique (lot L7). « 3- » : champs nettoyés (lot L4). « 2- » : Id externes à clé.
     /// </remarks>
-    public string DataVersion => "7";
+    public string DataVersion => "8-" + _settings.Language;
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
@@ -145,20 +148,21 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     };
 
     /// <summary>
-    /// Nom affiché d'un dossier fixe.
+    /// Display name of a fixed folder (never part of an Id).
     /// </summary>
-    /// <param name="folder">Dossier.</param>
-    /// <returns>Le nom.</returns>
-    public static string FolderName(PrivateFolder folder) => folder switch
+    /// <param name="folder">Folder.</param>
+    /// <param name="language">Language (null: English).</param>
+    /// <returns>The name.</returns>
+    public static string FolderName(PrivateFolder folder, string? language = null) => PluginText.Get(language, folder switch
     {
-        PrivateFolder.Subscriptions => "Abonnements",
-        PrivateFolder.Creators => "Chaînes",
-        PrivateFolder.Trending => "Tendances",
-        PrivateFolder.Recent => "Récents",
-        PrivateFolder.Search => "Recherche",
-        PrivateFolder.Kept => "Conservées",
+        PrivateFolder.Subscriptions => TextKey.FolderSubscriptions,
+        PrivateFolder.Creators => TextKey.FolderCreators,
+        PrivateFolder.Trending => TextKey.FolderTrending,
+        PrivateFolder.Recent => TextKey.FolderRecent,
+        PrivateFolder.Search => TextKey.FolderSearch,
+        PrivateFolder.Kept => TextKey.FolderKept,
         _ => throw new ArgumentOutOfRangeException(nameof(folder)),
-    };
+    });
 
     /// <inheritdoc />
     /// <remarks>
@@ -318,7 +322,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
             items.Add(new ChannelItemInfo
             {
                 Id = _identity.GetSlotFolderExternalId(scope, FolderKey(folder)),
-                Name = FolderName(folder),
+                Name = FolderName(folder, _settings.Language),
                 Type = ChannelItemType.Folder,
                 FolderType = ChannelFolderType.Container,
             });

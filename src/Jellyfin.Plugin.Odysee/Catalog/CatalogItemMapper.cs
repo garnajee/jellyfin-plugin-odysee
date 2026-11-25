@@ -72,14 +72,16 @@ public sealed class CatalogItemMapper
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         externalId(claimId),
-                        includeStudios: PopulateStudios));
+                        includeStudios: PopulateStudios,
+                        language: _settings.Language));
                     break;
                 case ClaimAvailability.Unavailable when _settings.ShowRestrictedAsUnavailable:
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         externalId(claimId),
                         decision.Reason,
-                        PopulateStudios));
+                        PopulateStudios,
+                        _settings.Language));
                     break;
                 default:
                     break;

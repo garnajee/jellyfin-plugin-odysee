@@ -120,4 +120,16 @@ public class PluginConfiguration : BasePluginConfiguration
     /// chiffres et <c>:</c>, insensible à la casse).
     /// </summary>
     public string SearchPrefix { get; set; } = ConfigurationValidator.DefaultSearchPrefix;
+
+    /// <summary>
+    /// Gets or sets the language of the admin page and of the texts produced by the plugin: folder names, history
+    /// playlist, unavailable labels and notices, channel line (<c>en</c>, default, or <c>fr</c>). Ids never depend on it.
+    /// </summary>
+    public string Language { get; set; } = ConfigurationValidator.DefaultLanguage;
+
+    /// <summary>
+    /// Gets or sets the language of the texts already rewritten on stored videos (empty: texts of v0.1/v0.2, French).
+    /// Written by the plugin; never modifiable by a request.
+    /// </summary>
+    public string ItemTextLanguage { get; set; } = string.Empty;
 }

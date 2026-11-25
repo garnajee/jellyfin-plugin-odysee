@@ -32,8 +32,30 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     }
 
     // ----- historique -----
-    private HistoryPlaylistService History(FakeHistoryHost host)
-        => new(host, _slots.ChannelDirectory, Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<IUserDataManager>((_, _) => null), NullLogger<HistoryPlaylistService>.Instance, _time);
+    private HistoryPlaylistService History(FakeHistoryHost host, FakeSettings? settings = null)
+        => new(host, _slots.ChannelDirectory, Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<IUserDataManager>((_, _) => null), NullLogger<HistoryPlaylistService>.Instance, _time, settings);
+
+    [Fact]
+    public async Task History_IsNamedInTheConfiguredLanguage_AndRenamedInPlace_OnALanguageChange()
+    {
+        var settings = new FakeSettings();
+        var host = new FakeHistoryHost { Owner = PrivateFixture.Owner, Watched = new[] { Guid.NewGuid() } };
+        using var history = History(host, settings);
+
+        Assert.True(await history.SyncAsync(0, CancellationToken.None));
+        Assert.Equal("Odysee history", host.Name); // English by default
+
+        settings.Language = "fr";
+        Assert.True(await history.SyncAsync(0, CancellationToken.None)); // same entries: renamed only
+        Assert.Equal(new[] { "Historique Odysee" }, host.Renames);
+        Assert.Single(host.Created); // same playlist, same Id
+        Assert.Equal(host.PlaylistId, _slots.Store.Snapshot()[0].PlaylistId);
+
+        host.Name = "My Odysee"; // renamed by the user: never overwritten
+        settings.Language = "en";
+        Assert.False(await history.SyncAsync(0, CancellationToken.None));
+        Assert.Single(host.Renames);
+    }
 
     [Fact]
     public async Task History_IsCreatedPrivatelyForTheOwner_MostRecentFirst_AndRemembered()
@@ -225,11 +247,25 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         public IReadOnlyList<Guid>? GetPlaylistEntries(Guid playlistId, Guid owner)
             => playlistId == PlaylistId && Created.Count > 0 ? Entries.ToList() : null;
 
-        public Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items)
+        public string? Name { get; set; }
+
+        public List<string> Renames { get; } = new();
+
+        public Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name)
         {
+            Name = name;
             Created.Add((owner, items.ToList()));
             Entries.AddRange(items);
             return Task.FromResult(PlaylistId);
+        }
+
+        public string? GetPlaylistName(Guid playlistId, Guid owner) => playlistId == PlaylistId && Created.Count > 0 ? Name : null;
+
+        public Task RenamePlaylistAsync(Guid playlistId, Guid owner, string name)
+        {
+            Renames.Add(name);
+            Name = name;
+            return Task.CompletedTask;
         }
 
         public Task ReplaceEntriesAsync(Guid playlistId, Guid owner, IReadOnlyList<Guid> current, IReadOnlyList<Guid> desired)

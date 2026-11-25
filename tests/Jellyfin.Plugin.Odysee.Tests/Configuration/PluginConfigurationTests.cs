@@ -174,6 +174,8 @@ public class PluginConfigurationTests
         public void SetUserChannelMigrationVersion(int version) => Current.UserChannelMigrationVersion = version;
 
         public void SetItemRatingVersion(int version) => Current.ItemRatingVersion = version;
+
+        public void SetItemTextLanguage(string language) => Current.ItemTextLanguage = language;
     }
 
     [Theory]
@@ -194,4 +196,24 @@ public class PluginConfigurationTests
         Assert.True(new PluginConfiguration().OdyseeSearchEnabled);
         Assert.Equal("ody:", new PluginConfiguration().SearchPrefix);
     }
+
+    [Theory]
+    [InlineData(null, "en", true)]
+    [InlineData("", "en", true)]
+    [InlineData("en", "en", false)]
+    [InlineData(" FR ", "fr", false)]
+    [InlineData("de", "en", true)]
+    public void Validator_BoundsTheLanguage(string? language, string expected, bool corrected)
+    {
+        var configuration = new PluginConfiguration { Language = language! };
+        var names = ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(expected, configuration.Language);
+        Assert.Equal(corrected, System.Linq.Enumerable.Contains(names, nameof(PluginConfiguration.Language)));
+        Assert.Equal("en", new PluginConfiguration().Language);
+        Assert.Equal(expected, new PluginOdyseeSettings(new StubAccessor(new PluginConfiguration { Language = language! })).Language);
+    }
+
+    [Fact]
+    public void SupportedLanguages_MatchTheDictionaries()
+        => Assert.Equal(PluginText.Languages, ConfigurationValidator.SupportedLanguages);
 }

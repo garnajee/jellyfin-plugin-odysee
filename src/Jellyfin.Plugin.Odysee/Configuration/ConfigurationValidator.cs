@@ -39,6 +39,24 @@ public static class ConfigurationValidator
     /// <summary>Préfixe de recherche Odysee par défaut.</summary>
     public const string DefaultSearchPrefix = "ody:";
 
+    /// <summary>Default language of the plugin texts and admin page.</summary>
+    public const string DefaultLanguage = "en";
+
+    /// <summary>Gets the supported languages (equal to <c>Domain.PluginText.Languages</c>, checked by a test: the
+    /// Configuration layer depends on no other layer).</summary>
+    public static IReadOnlyList<string> SupportedLanguages { get; } = new[] { "en", "fr" };
+
+    /// <summary>
+    /// Supported language for a configured value (case-insensitive; unknown or empty: English).
+    /// </summary>
+    /// <param name="language">Configured value.</param>
+    /// <returns>A supported language.</returns>
+    public static string NormalizeLanguage(string? language)
+    {
+        var value = language?.Trim().ToLowerInvariant();
+        return value is not null && SupportedLanguages.Contains(value, StringComparer.Ordinal) ? value : DefaultLanguage;
+    }
+
     /// <summary>
     /// Indique si un préfixe de recherche est valide : 2 à 8 caractères parmi lettres ASCII, chiffres et <c>:</c>, au
     /// moins une lettre ou un chiffre.
@@ -89,6 +107,17 @@ public static class ConfigurationValidator
         {
             configuration.SearchPrefix = DefaultSearchPrefix;
             corrected.Add(nameof(PluginConfiguration.SearchPrefix));
+        }
+
+        var language = NormalizeLanguage(configuration.Language);
+        if (!string.Equals(language, configuration.Language, StringComparison.Ordinal))
+        {
+            if (!string.Equals(language, configuration.Language?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                corrected.Add(nameof(PluginConfiguration.Language));
+            }
+
+            configuration.Language = language;
         }
 
         // Le plafond de résolutions RSS (claims engagés compris) ne peut pas être inférieur au budget de nouveaux claims.

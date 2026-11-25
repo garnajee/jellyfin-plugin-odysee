@@ -31,4 +31,8 @@ public interface IPluginConfigurationAccessor
     /// <summary>Records the stored item rating cleanup version.</summary>
     /// <param name="version">Applied version.</param>
     void SetItemRatingVersion(int version);
+
+    /// <summary>Records the language of the texts already rewritten on stored videos.</summary>
+    /// <param name="language">Applied language.</param>
+    void SetItemTextLanguage(string language);
 }

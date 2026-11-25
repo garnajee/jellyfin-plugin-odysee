@@ -514,15 +514,17 @@ public class ClaimAccessGuardTests
     // ---- Libellés « indisponible » (A5) ----------------------------------------------------------
 
     [Theory]
-    [InlineData(ClaimAccessReason.Paid, "[Payant]")]
-    [InlineData(ClaimAccessReason.Purchase, "[Payant]")]
-    [InlineData(ClaimAccessReason.MembersOnly, "[Membres]")]
-    [InlineData(ClaimAccessReason.Rental, "[Location]")]
-    public void UnavailableReasons_HaveATitlePrefixAndANotice(ClaimAccessReason reason, string prefix)
+    [InlineData(ClaimAccessReason.Paid, "[Paid]", "[Payant]")]
+    [InlineData(ClaimAccessReason.Purchase, "[Paid]", "[Payant]")]
+    [InlineData(ClaimAccessReason.MembersOnly, "[Members]", "[Membres]")]
+    [InlineData(ClaimAccessReason.Rental, "[Rental]", "[Location]")]
+    public void UnavailableReasons_HaveATitlePrefixAndANotice(ClaimAccessReason reason, string prefix, string frenchPrefix)
     {
         Assert.Equal(ClaimAvailability.Unavailable, ContentPolicy.GetAvailability(reason));
         Assert.Equal(prefix, ContentPolicy.GetUnavailableTitlePrefix(reason));
-        Assert.Contains("lecture impossible dans Jellyfin", ContentPolicy.GetUnavailableNotice(reason), StringComparison.Ordinal);
+        Assert.Equal(frenchPrefix, ContentPolicy.GetUnavailableTitlePrefix(reason, "fr"));
+        Assert.Contains("cannot be played in Jellyfin", ContentPolicy.GetUnavailableNotice(reason), StringComparison.Ordinal);
+        Assert.Contains("lecture impossible dans Jellyfin", ContentPolicy.GetUnavailableNotice(reason, "fr"), StringComparison.Ordinal);
     }
 
     [Theory]

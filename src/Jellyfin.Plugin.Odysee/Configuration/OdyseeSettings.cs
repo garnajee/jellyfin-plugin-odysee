@@ -24,6 +24,9 @@ public interface IOdyseeSettings
 
     /// <summary>Gets le préfixe de la recherche Odysee (validé ; <c>ody:</c> si la valeur est invalide).</summary>
     string SearchPrefix { get; }
+
+    /// <summary>Gets the language of the texts produced by the plugin (<c>en</c> or <c>fr</c>; <c>en</c> when invalid).</summary>
+    string Language { get; }
 }
 
 /// <summary>
@@ -56,6 +59,9 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
 
     /// <inheritdoc />
     public bool OdyseeSearchEnabled => _configuration.Current.OdyseeSearchEnabled;
+
+    /// <inheritdoc />
+    public string Language => ConfigurationValidator.NormalizeLanguage(_configuration.Current.Language);
 
     /// <inheritdoc />
     public string SearchPrefix

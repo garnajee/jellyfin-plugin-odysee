@@ -30,6 +30,7 @@ public sealed class StoredItemMaintenanceTests
 
         Assert.True(await maintenance.TryRunAsync(CancellationToken.None)); // already applied: no second pass
         Assert.Equal(1, host.Reads);
+        Assert.Equal("en", configuration.Current.ItemTextLanguage);
     }
 
     [Fact]
@@ -41,6 +42,45 @@ public sealed class StoredItemMaintenanceTests
 
         Assert.False(await maintenance.TryRunAsync(CancellationToken.None));
         Assert.Equal(0, configuration.Current.ItemRatingVersion);
+    }
+
+    [Fact]
+    public async Task LanguageChange_RelabelsOnlyThePluginTexts_InPlace()
+    {
+        const string Url = "https://odysee.com/@chan:1/video:2";
+        var paid = new Video
+        {
+            Id = Guid.NewGuid(),
+            Name = "[Payant] Chaîne : le film",
+            Overview = "Contenu payant sur Odysee : lecture impossible dans Jellyfin. Aucun achat n'est jamais effectué par Jellyfin.\n\n"
+                + Url + "\nChaîne : Ma chaîne\n\nDescription\nChaîne : citation",
+        };
+        var free = new Video { Id = Guid.NewGuid(), Name = "Libre", Overview = Url + "\nChaîne : Autre" };
+        var publisher = new Video { Id = Guid.NewGuid(), Name = "[Payant]x", Overview = "Texte\nChaîne : rien" };
+        var id = paid.Id;
+        var host = new FakeHost(paid, free, publisher);
+        var configuration = new FakeConfigurationAccessor();
+        configuration.Current.ItemRatingVersion = PluginConfiguration.CurrentItemRatingVersion;
+        using var maintenance = new StoredItemMaintenance(host, configuration, NullLogger<StoredItemMaintenance>.Instance);
+
+        Assert.True(await maintenance.TryRunAsync(CancellationToken.None)); // legacy French texts -> English (default)
+        Assert.Equal("[Paid] Chaîne : le film", paid.Name);
+        Assert.Equal(
+            "Paid content on Odysee: it cannot be played in Jellyfin. Jellyfin never makes any purchase.\n\n" + Url + "\nChannel: Ma chaîne\n\nDescription\nChaîne : citation",
+            paid.Overview);
+        Assert.Equal(Url + "\nChannel: Autre", free.Overview);
+        Assert.Equal("[Payant]x", publisher.Name); // publisher text untouched
+        Assert.Equal("Texte\nChaîne : rien", publisher.Overview);
+        Assert.Equal(id, paid.Id);
+        Assert.Equal("en", configuration.Current.ItemTextLanguage);
+        Assert.Equal(2, host.Saved.Count);
+
+        configuration.Current.Language = "fr";
+        Assert.True(await maintenance.TryRunAsync(CancellationToken.None));
+        Assert.Equal("[Payant] Chaîne : le film", paid.Name);
+        Assert.StartsWith("Contenu payant sur Odysee", paid.Overview, StringComparison.Ordinal);
+        Assert.Equal(Url + "\nChaîne : Autre", free.Overview);
+        Assert.Equal("fr", configuration.Current.ItemTextLanguage);
     }
 
     internal sealed class FakeHost : IStoredItemHost

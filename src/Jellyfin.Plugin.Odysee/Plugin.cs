@@ -42,7 +42,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public override Guid Id => Guid.Parse(OdyseeConstants.PluginGuid);
 
     /// <inheritdoc />
-    public override string Description => "Vidéos gratuites d'Odysee dans Jellyfin, lecture directe sans transcodage.";
+    public override string Description => "Free Odysee videos in Jellyfin, direct play without transcoding.";
 
     /// <summary>
     /// Page d'administration, statique (la ressource est servie sans authentification : aucune donnée intégrée).
@@ -76,6 +76,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             incoming.SourceModelVersion = current.SourceModelVersion;
             incoming.UserChannelMigrationVersion = current.UserChannelMigrationVersion;
             incoming.ItemRatingVersion = current.ItemRatingVersion;
+            incoming.ItemTextLanguage = current.ItemTextLanguage;
 
             ConfigurationValidator.Normalize(incoming);
         }
@@ -122,6 +123,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public void SetItemRatingVersion(int version)
     {
         Configuration.ItemRatingVersion = version;
+        SaveConfiguration();
+    }
+
+    /// <summary>
+    /// Records the language of the texts rewritten on stored videos (plugin only, never a request).
+    /// </summary>
+    /// <param name="language">Applied language.</param>
+    public void SetItemTextLanguage(string language)
+    {
+        Configuration.ItemTextLanguage = language ?? string.Empty;
         SaveConfiguration();
     }
 

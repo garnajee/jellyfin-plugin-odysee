@@ -75,6 +75,8 @@ internal sealed class FakeSettings : IOdyseeSettings
     public bool OdyseeSearchEnabled { get; set; } = true;
 
     public string SearchPrefix { get; set; } = "ody:";
+
+    public string Language { get; set; } = "en";
 }
 
 /// <summary>Magasin de clés en mémoire, à clés déterministes (octets 0..31 décalés par le nom).</summary>
@@ -285,6 +287,12 @@ internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
     {
         Writes++;
         Current.ItemRatingVersion = version;
+    }
+
+    public void SetItemTextLanguage(string language)
+    {
+        Writes++;
+        Current.ItemTextLanguage = language;
     }
 
     public void AcceptIdentityReset(string value)

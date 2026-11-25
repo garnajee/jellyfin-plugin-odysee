@@ -195,18 +195,23 @@ public class ClaimMapperPublisherTextTests
         var claim = Hostile();
         claim.Value!.Description = null;
         var item = ClaimMapper.ToChannelItem(claim, ExternalId);
-        Assert.Equal(item.HomePageUrl + "\n" + ClaimMapper.ChannelLinePrefix + "Chaîne", item.Overview);
+        Assert.Equal(item.HomePageUrl + "\nChannel: Chaîne", item.Overview); // English by default
         Assert.DoesNotContain(Trap, item.Overview, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(item.HomePageUrl + "\nChaîne : Chaîne", ClaimMapper.ToChannelItem(claim, ExternalId, language: "fr").Overview);
     }
 
     [Theory]
-    [InlineData(ClaimAccessReason.Paid, "[Payant] ", "Contenu payant sur Odysee")]
-    [InlineData(ClaimAccessReason.Purchase, "[Payant] ", "Contenu payant sur Odysee")]
-    [InlineData(ClaimAccessReason.MembersOnly, "[Membres] ", "Contenu réservé aux membres")]
-    [InlineData(ClaimAccessReason.Rental, "[Location] ", "Contenu en location")]
-    public void Unavailable_IsLabelled_HasNoSourceAndNoRelayPath(ClaimAccessReason reason, string prefix, string notice)
+    [InlineData(ClaimAccessReason.Paid, "[Paid] ", "Paid content on Odysee", null)]
+    [InlineData(ClaimAccessReason.Purchase, "[Paid] ", "Paid content on Odysee", "en")]
+    [InlineData(ClaimAccessReason.MembersOnly, "[Members] ", "Members-only content on Odysee", null)]
+    [InlineData(ClaimAccessReason.Rental, "[Rental] ", "Rental content on Odysee", null)]
+    [InlineData(ClaimAccessReason.Paid, "[Payant] ", "Contenu payant sur Odysee", "fr")]
+    [InlineData(ClaimAccessReason.Purchase, "[Payant] ", "Contenu payant sur Odysee", "fr")]
+    [InlineData(ClaimAccessReason.MembersOnly, "[Membres] ", "Contenu réservé aux membres", "fr")]
+    [InlineData(ClaimAccessReason.Rental, "[Location] ", "Contenu en location", "fr")]
+    public void Unavailable_IsLabelled_HasNoSourceAndNoRelayPath(ClaimAccessReason reason, string prefix, string notice, string? language)
     {
-        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, unavailableReason: reason);
+        var item = ClaimMapper.ToChannelItem(Claims.Free(), ExternalId, unavailableReason: reason, language: language);
         Assert.StartsWith(prefix + "Channel Roundup", item.Name, StringComparison.Ordinal);
         Assert.StartsWith(notice, item.Overview, StringComparison.Ordinal);
         Assert.Contains(item.HomePageUrl, item.Overview, StringComparison.Ordinal);

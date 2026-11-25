@@ -233,12 +233,30 @@ public sealed class PrivateChannelTests : IDisposable
     }
 
     // ----- canal : visibilité, garde, cache, Id -----
-    private OdyseeChannel Channel(int slot, FakeIdentity? identity = null, SlotAssignment? assignment = null)
+    private OdyseeChannel Channel(int slot, FakeIdentity? identity = null, SlotAssignment? assignment = null, FakeSettings? settings = null)
     {
         var time = new FixedTimeProvider(Claims.Now);
         var cache = new Jellyfin.Plugin.Odysee.Caching.BoundedMemoryCache(timeProvider: time);
         var catalog = new FolderCatalog(new NoCatalog(), new NoText(), cache, new FakeSettings(), new Jellyfin.Plugin.Odysee.Caching.ThumbnailUrlCache(cache), time);
-        return new OdyseeChannel(slot, catalog, null!, new NoSearches(), null!, new FakeSettings(), identity ?? new FakeIdentity(), _slots.Store, NullLogger<OdyseeChannel>.Instance, time, assignment: assignment);
+        return new OdyseeChannel(slot, catalog, null!, new NoSearches(), null!, settings ?? new FakeSettings(), identity ?? new FakeIdentity(), _slots.Store, NullLogger<OdyseeChannel>.Instance, time, assignment: assignment);
+    }
+
+    [Fact]
+    public async Task RootFolders_FollowTheLanguage_WithTheSameIds_AndANewDataVersion()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var settings = new FakeSettings();
+        var channel = Channel(0, settings: settings);
+        var english = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
+        var englishVersion = channel.DataVersion;
+        Assert.Equal(new[] { "Subscriptions", "Channels", "Trending", "Recent", "Search", "Kept" }, english.Items.Select(i => i.Name));
+        Assert.StartsWith("Free Odysee videos", channel.Description, StringComparison.Ordinal);
+
+        settings.Language = "fr";
+        var french = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
+        Assert.Equal(new[] { "Abonnements", "Chaînes", "Tendances", "Récents", "Recherche", "Conservées" }, french.Items.Select(i => i.Name));
+        Assert.Equal(english.Items.Select(i => i.Id), french.Items.Select(i => i.Id)); // Ids never depend on the language
+        Assert.NotEqual(englishVersion, channel.DataVersion); // new listing cache: the host renames the container folders
     }
 
     [Fact]

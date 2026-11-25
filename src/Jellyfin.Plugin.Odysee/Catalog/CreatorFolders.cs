@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Channels;
@@ -37,12 +38,6 @@ public interface IChannelFavoritesHost
 /// </summary>
 public sealed class CreatorFolders
 {
-    /// <summary>Nom affiché du sous-dossier des chaînes trouvées par la recherche.</summary>
-    public const string FoundChannelsFolderName = "Chaînes trouvées";
-
-    /// <summary>Nom affiché d'une chaîne sans titre lisible.</summary>
-    public const string UntitledChannelName = "Chaîne Odysee";
-
     private readonly ChannelRegistries _registries;
     private readonly FolderCatalog _catalog;
     private readonly ChannelCatalog _channels;
@@ -50,6 +45,7 @@ public sealed class CreatorFolders
     private readonly IChannelFavoritesHost _favorites;
     private readonly ISearchClaimSource _searches;
     private readonly TimeProvider _time;
+    private readonly IOdyseeSettings? _settings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CreatorFolders"/> class.
@@ -61,6 +57,7 @@ public sealed class CreatorFolders
     /// <param name="favorites">Favoris Jellyfin.</param>
     /// <param name="searches">Recherches vivantes (chaînes trouvées).</param>
     /// <param name="time">Horloge.</param>
+    /// <param name="settings">Settings (language of the folder names; null: English).</param>
     public CreatorFolders(
         ChannelRegistries registries,
         FolderCatalog catalog,
@@ -68,8 +65,10 @@ public sealed class CreatorFolders
         IItemIdentityProvider identity,
         IChannelFavoritesHost favorites,
         ISearchClaimSource searches,
-        TimeProvider time)
+        TimeProvider time,
+        IOdyseeSettings? settings = null)
     {
+        _settings = settings;
         _registries = registries;
         _catalog = catalog;
         _channels = channels;
@@ -169,7 +168,7 @@ public sealed class CreatorFolders
     public ChannelItemInfo FoundFolder(string scope) => new()
     {
         Id = FoundFolderId(scope),
-        Name = FoundChannelsFolderName,
+        Name = PluginText.Get(_settings?.Language, TextKey.FoundChannels),
         Type = ChannelItemType.Folder,
         FolderType = ChannelFolderType.Container,
     };
@@ -290,7 +289,7 @@ public sealed class CreatorFolders
         return new ChannelItemInfo
         {
             Id = CreatorFolderId(scope, claimId),
-            Name = name.Length > 0 ? name : UntitledChannelName,
+            Name = name.Length > 0 ? name : PluginText.Get(_settings?.Language, TextKey.UntitledChannel),
             Type = ChannelItemType.Folder,
             FolderType = ChannelFolderType.Container,
 

@@ -29,6 +29,9 @@ public sealed class PluginConfigurationAccessor : IPluginConfigurationAccessor
     public void SetItemRatingVersion(int version) => Plugin.Instance?.SetItemRatingVersion(version);
 
     /// <inheritdoc />
+    public void SetItemTextLanguage(string language) => Plugin.Instance?.SetItemTextLanguage(language);
+
+    /// <inheritdoc />
     public void SetIdentityCheckValue(string value)
     {
         if (Plugin.Instance is { } plugin)

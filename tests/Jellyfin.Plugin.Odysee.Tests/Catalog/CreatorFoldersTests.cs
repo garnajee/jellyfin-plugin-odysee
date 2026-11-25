@@ -368,7 +368,7 @@ public sealed class CreatorFoldersTests : IDisposable
 
         var listed = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice, FolderId = search }, CancellationToken.None);
         var found = listed.Items[0];
-        Assert.Equal(CreatorFolders.FoundChannelsFolderName, found.Name);
+        Assert.Equal("Found channels", found.Name);
         Assert.Equal(ChannelItemType.Folder, found.Type);
 
         var channels = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice, FolderId = found.Id }, CancellationToken.None);

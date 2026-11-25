@@ -35,7 +35,7 @@ public class CatalogItemMapperTests
         var claim = Claims.Free();
         claim.Value!.Tags = new() { "c:purchase:3" };
         var item = Assert.Single(Create().Map(new[] { Entry(claim, ClaimAccessReason.Allowed) }));
-        Assert.StartsWith("[Payant] ", item.Name, StringComparison.Ordinal);
+        Assert.StartsWith("[Paid] ", item.Name, StringComparison.Ordinal);
         Assert.Empty(item.MediaSources);
         Assert.Contains(ContentPolicy.UnavailableTag, item.Tags);
         Assert.DoesNotContain("/Odysee/Stream/", item.Overview, StringComparison.Ordinal);

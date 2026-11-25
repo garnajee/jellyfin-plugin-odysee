@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Data.Enums;
 using Jellyfin.Plugin.Odysee.Configuration;
+using Jellyfin.Plugin.Odysee.Domain;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using Microsoft.Extensions.Hosting;
@@ -84,8 +85,12 @@ public sealed class LibraryStoredItemHost : IStoredItemHost
 /// L1044-1051). A <c>DataVersion</c> bump therefore cannot remove the former rating.
 /// <list type="bullet">
 /// <item>v0.3.0: the PG-13 rating of v0.1/v0.2 (A4, revoked) is cleared once (<see cref="PluginConfiguration.ItemRatingVersion"/>).</item>
+/// <item>v0.3.0: the texts the plugin wrote in another language are relabelled in the configured language
+/// (<see cref="PluginConfiguration.ItemTextLanguage"/>): unavailable title prefix, unavailable notice and channel line.
+/// Only the exact texts of <see cref="PluginText"/> are replaced; the publisher's title and description are kept.</item>
 /// </list>
-/// Attempted at startup, then every minute on failure (at most 10 times). Never touches Ids, never deletes an item.
+/// Attempted at startup and after each configuration change, then every minute on failure (at most 10 times). Never
+/// touches Ids, never deletes an item.
 /// </summary>
 public sealed class StoredItemMaintenance : BackgroundService
 {
@@ -93,6 +98,7 @@ public sealed class StoredItemMaintenance : BackgroundService
     private readonly IPluginConfigurationAccessor _configuration;
     private readonly ILogger<StoredItemMaintenance> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CancellationTokenSource _stopping = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StoredItemMaintenance"/> class.
@@ -108,18 +114,82 @@ public sealed class StoredItemMaintenance : BackgroundService
     }
 
     /// <summary>Gets a value indicating whether every pending rewrite has been applied.</summary>
-    internal bool IsUpToDate => _configuration.Current.ItemRatingVersion >= PluginConfiguration.CurrentItemRatingVersion;
+    internal bool IsUpToDate
+        => _configuration.Current.ItemRatingVersion >= PluginConfiguration.CurrentItemRatingVersion
+           && string.Equals(_configuration.Current.ItemTextLanguage, TargetLanguage, StringComparison.Ordinal);
+
+    private string TargetLanguage => PluginText.Normalize(_configuration.Current.Language);
+
+    /// <summary>
+    /// Relabels the plugin texts of a stored video into a language.
+    /// </summary>
+    /// <param name="item">Stored video (edited in place).</param>
+    /// <param name="language">Target language.</param>
+    /// <returns>True if a field changed.</returns>
+    internal static bool Relabel(BaseItem item, string language)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var changed = false;
+        foreach (var other in PluginText.Languages.Where(l => !string.Equals(l, language, StringComparison.Ordinal)))
+        {
+            foreach (var (prefix, notice) in new[]
+            {
+                (TextKey.PaidPrefix, TextKey.PaidNotice),
+                (TextKey.MembersPrefix, TextKey.MembersNotice),
+                (TextKey.RentalPrefix, TextKey.RentalNotice),
+            })
+            {
+                var from = PluginText.Get(other, prefix) + " ";
+                if (item.Name is { } name && name.StartsWith(from, StringComparison.Ordinal))
+                {
+                    item.Name = PluginText.Get(language, prefix) + " " + name[from.Length..];
+                    changed = true;
+                }
+
+                var fromNotice = PluginText.Get(other, notice) + "\n\n";
+                if (item.Overview is { } overview && overview.StartsWith(fromNotice, StringComparison.Ordinal))
+                {
+                    item.Overview = PluginText.Get(language, notice) + "\n\n" + overview[fromNotice.Length..];
+                    changed = true;
+                }
+            }
+
+            // Channel line: only right after the odysee.com link line built by the plugin (ClaimMapper.BuildOverview).
+            var line = "\n" + PluginText.Get(other, TextKey.ChannelLinePrefix);
+            if (item.Overview is { } text && text.IndexOf(line, StringComparison.Ordinal) is var at and >= 0)
+            {
+                var lineStart = text.LastIndexOf('\n', Math.Max(0, at - 1)) + 1;
+                if (text.AsSpan(lineStart).StartsWith("https://odysee.com/", StringComparison.Ordinal))
+                {
+                    item.Overview = text[..at] + "\n" + PluginText.Get(language, TextKey.ChannelLinePrefix) + text[(at + line.Length)..];
+                    changed = true;
+                }
+            }
+        }
+
+        return changed;
+    }
 
     /// <inheritdoc />
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         await TryRunAsync(cancellationToken).ConfigureAwait(false);
+        ConfigurationEvents.Applied += OnConfigurationApplied;
         await base.StartAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        ConfigurationEvents.Applied -= OnConfigurationApplied;
+        await _stopping.CancelAsync().ConfigureAwait(false);
+        await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public override void Dispose()
     {
+        _stopping.Dispose();
         _gate.Dispose();
         base.Dispose();
     }
@@ -139,23 +209,40 @@ public sealed class StoredItemMaintenance : BackgroundService
                 return true;
             }
 
-            var cleared = 0;
+            var language = TargetLanguage;
+            var clearRating = _configuration.Current.ItemRatingVersion < PluginConfiguration.CurrentItemRatingVersion;
+            var relabel = !string.Equals(_configuration.Current.ItemTextLanguage, language, StringComparison.Ordinal);
+            var changed = 0;
             var videos = _host.GetOdyseeVideos();
             foreach (var item in videos)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (item.OfficialRating is null)
+                var dirty = false;
+                if (clearRating && item.OfficialRating is not null)
                 {
-                    continue;
+                    item.OfficialRating = null;
+                    dirty = true;
                 }
 
-                item.OfficialRating = null;
-                await _host.SaveAsync(item, cancellationToken).ConfigureAwait(false);
-                cleared++;
+                dirty |= relabel && Relabel(item, language);
+                if (dirty)
+                {
+                    await _host.SaveAsync(item, cancellationToken).ConfigureAwait(false);
+                    changed++;
+                }
             }
 
-            _configuration.SetItemRatingVersion(PluginConfiguration.CurrentItemRatingVersion);
-            _logger.LogInformation("Stored Odysee videos: former rating cleared on {Count} of {Total}", cleared, videos.Count);
+            if (clearRating)
+            {
+                _configuration.SetItemRatingVersion(PluginConfiguration.CurrentItemRatingVersion);
+            }
+
+            if (relabel)
+            {
+                _configuration.SetItemTextLanguage(language);
+            }
+
+            _logger.LogInformation("Stored Odysee videos rewritten: {Count} of {Total}", changed, videos.Count);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -167,6 +254,26 @@ public sealed class StoredItemMaintenance : BackgroundService
         {
             _gate.Release();
         }
+    }
+
+    private void OnConfigurationApplied(object? sender, EventArgs e)
+    {
+        if (IsUpToDate)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await TryRunAsync(_stopping.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Server shutdown.
+            }
+        });
     }
 
     /// <inheritdoc />

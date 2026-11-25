@@ -22,6 +22,14 @@
 
             <form id="OdyseeConfigForm">
                 <h3 data-t="secGeneral"></h3>
+                <div class="selectContainer">
+                    <label class="selectLabel" for="odyLanguage" data-t="language"></label>
+                    <select is="emby-select" id="odyLanguage">
+                        <option value="en">English</option>
+                        <option value="fr">Français</option>
+                    </select>
+                    <div class="fieldDescription" data-t="languageD"></div>
+                </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyEnabled" /><span data-t="enabled"></span></label>
                     <div class="fieldDescription checkboxFieldDescription" data-t="enabledD"></div>
@@ -135,6 +143,7 @@
                     idAlertHelp: 'Restore the original key file (identity.key in the plugin data folder, then restart Jellyfin), or accept a NEW key below. Accepting a new key re-enables the channel but permanently loses the Odysee resume positions of existing items, which are re-created.',
                     idReset: 'Accept a new identity key',
                     idConfirm: 'Accept a new identity key?\n\nThis re-enables the channel but PERMANENTLY loses the Odysee resume positions of existing items. The old key file is kept next to the new one.',
+                    language: 'Language', languageD: 'Language of this page and of the Odysee folder names, history playlist and "unavailable" labels. Default: English. Folder names follow at the next browse; Ids, progress and history are kept.',
                     secGeneral: 'General', enabled: 'Enable the plugin', enabledD: 'Master switch. When off, the channel is hidden, search and playback stop and images are no longer provided. No restart needed.',
                     restricted: 'Show paid and members-only videos as unavailable', restrictedD: 'They are never playable. Off: they are left out of the lists instead.',
                     pathMode: 'Playback mode', pathModeD: 'Flags (default, verified on Jellyfin Web). PathApiKey is a fallback to try only if Android or Android TV refuse Flags.',
@@ -171,6 +180,7 @@
                     idAlertHelp: 'Restaurez le fichier de clé d\'origine (identity.key dans le dossier de données du plugin, puis redémarrez Jellyfin), ou acceptez une NOUVELLE clé ci-dessous. Accepter une nouvelle clé réactive le canal mais fait perdre définitivement les reprises de lecture Odysee des éléments existants, qui sont recréés.',
                     idReset: 'Accepter une nouvelle clé d\'identité',
                     idConfirm: 'Accepter une nouvelle clé d\'identité ?\n\nLe canal est réactivé mais les reprises de lecture Odysee des éléments existants sont PERDUES définitivement. L\'ancien fichier de clé est conservé à côté du nouveau.',
+                    language: 'Langue', languageD: 'Langue de cette page et des noms de dossiers Odysee, de la playlist d\'historique et des libellés « indisponible ». Par défaut : anglais. Les noms de dossiers suivent à la prochaine navigation ; Id, reprises et historique sont conservés.',
                     secGeneral: 'Général', enabled: 'Activer le plugin', enabledD: 'Interrupteur général. Désactivé : le canal est masqué, la recherche et la lecture s\'arrêtent, les images ne sont plus fournies. Aucun redémarrage nécessaire.',
                     restricted: 'Afficher les vidéos payantes et réservées aux membres comme indisponibles', restrictedD: 'Elles ne sont jamais lisibles. Désactivé : elles sont écartées des listes.',
                     pathMode: 'Mode de lecture', pathModeD: 'Flags (défaut, vérifié sur Jellyfin Web). PathApiKey est un repli à n\'essayer que si Android ou Android TV refusent Flags.',
@@ -202,8 +212,9 @@
                     kCounters: 'Compteurs', kRefusals: 'Refus de débit par empreinte d\'utilisateur', kNoRefusals: 'aucun'
                 }
             };
-            var lang = (navigator.language || 'en').toLowerCase().indexOf('fr') === 0 ? 'fr' : 'en';
-            var T = TEXTS[lang];
+            // Language chosen in the plugin settings (never detected from the browser); English until it is loaded.
+            var T = TEXTS.en;
+            function setLanguage(value) { T = TEXTS[value === 'fr' ? 'fr' : 'en']; applyTexts(); }
 
             function applyTexts() {
                 var nodes = page.querySelectorAll('[data-t]');
@@ -249,6 +260,9 @@
 
             function loadConfig() {
                 return ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    var language = get(c, 'Language') === 'fr' ? 'fr' : 'en';
+                    el('odyLanguage').value = language;
+                    setLanguage(language);
                     el('odyEnabled').checked = get(c, 'Enabled') !== false;
                     el('odyRestricted').checked = get(c, 'ShowRestrictedAsUnavailable') !== false;
                     el('odyPathMode').value = get(c, 'PlaybackPathMode') === 'PathApiKey' ? 'PathApiKey' : 'Flags';
@@ -271,6 +285,7 @@
                 Dashboard.showLoadingMsg();
                 // Read the whole configuration, change only our own fields, send it back (secrets and plugin-managed fields are kept).
                 ApiClient.getPluginConfiguration(pluginId).then(function (c) {
+                    set(c, 'Language', el('odyLanguage').value === 'fr' ? 'fr' : 'en');
                     set(c, 'Enabled', el('odyEnabled').checked);
                     set(c, 'ShowRestrictedAsUnavailable', el('odyRestricted').checked);
                     set(c, 'PlaybackPathMode', el('odyPathMode').value);

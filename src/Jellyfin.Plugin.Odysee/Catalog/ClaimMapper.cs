@@ -35,9 +35,6 @@ public static class ClaimMapper
     /// <summary>Longueur maximale de la description produite, en caractères (RS-F7, réglable plus tard).</summary>
     public const int MaxOverviewLength = 4000;
 
-    /// <summary>Début de la ligne qui nomme la chaîne dans la description d'une vidéo.</summary>
-    public const string ChannelLinePrefix = "Chaîne : ";
-
     /// <summary>Longueur maximale d'un titre produit.</summary>
     public const int MaxTitleLength = 200;
 
@@ -55,12 +52,14 @@ public static class ClaimMapper
     /// <param name="unavailableReason">Raison de la garde pour un claim payant, membres ou en location : l'élément est alors
     /// affiché comme indisponible (titre préfixé, message, tag, aucune source ; arbitrage A5). Null : claim lisible.</param>
     /// <param name="includeStudios">Remplir <c>Studios</c> avec le titre de la chaîne (L0.12 non exécuté : faux par défaut).</param>
+    /// <param name="language">Language of the labels, notice and channel line (null: English).</param>
     /// <returns>L'élément de canal.</returns>
     public static ChannelItemInfo ToChannelItem(
         OdyseeClaim claim,
         string externalId,
         ClaimAccessReason? unavailableReason = null,
-        bool includeStudios = false)
+        bool includeStudios = false,
+        string? language = null)
     {
         ArgumentNullException.ThrowIfNull(claim);
         ArgumentException.ThrowIfNullOrWhiteSpace(externalId);
@@ -90,8 +89,8 @@ public static class ClaimMapper
             title = "Odysee";
         }
 
-        var notice = unavailable ? ContentPolicy.GetUnavailableNotice(unavailableReason!.Value) : null;
-        var prefix = unavailable ? ContentPolicy.GetUnavailableTitlePrefix(unavailableReason!.Value) : null;
+        var notice = unavailable ? ContentPolicy.GetUnavailableNotice(unavailableReason!.Value, language) : null;
+        var prefix = unavailable ? ContentPolicy.GetUnavailableTitlePrefix(unavailableReason!.Value, language) : null;
         var tags = BuildTags(value.Tags, unavailable);
         var channelTitle = TextSanitizer.SanitizeLine(claim.SigningChannel?.Value?.Title ?? claim.SigningChannel?.Name, MaxTitleLength);
 
@@ -103,7 +102,7 @@ public static class ClaimMapper
             Type = ChannelItemType.Media,
             MediaType = ChannelMediaType.Video,
             ContentType = ChannelMediaContentType.Clip,
-            Overview = BuildOverview(notice, webUrl, channelTitle, value.Description),
+            Overview = BuildOverview(notice, webUrl, PluginText.Get(language, TextKey.ChannelLinePrefix), channelTitle, value.Description),
 
             // ImageUrl volontairement jamais renseignée (ADR-005 §1, E1) ; People jamais remplie (ADR-002 §6 bis, RS-F1).
             RunTimeTicks = runTimeTicks,
@@ -125,7 +124,7 @@ public static class ClaimMapper
     private static DateTime? FromUnix(long? seconds)
         => seconds is > 0 and < 253402300799 ? DateTimeOffset.FromUnixTimeSeconds(seconds.Value).UtcDateTime : null;
 
-    private static string BuildOverview(string? notice, string webUrl, string channelTitle, string? description)
+    private static string BuildOverview(string? notice, string webUrl, string channelLinePrefix, string channelTitle, string? description)
     {
         // Lien odysee.com construit par le plugin (§6), jamais recopié d'un champ de l'éditeur ; nom de la chaîne nettoyé
         // (aucune URL, v0.2.0 étape B). La limite de 4 000 caractères s'applique au texte final : seule la description
@@ -133,7 +132,7 @@ public static class ClaimMapper
         var head = notice is null ? webUrl : notice + "\n\n" + webUrl;
         if (channelTitle.Length > 0)
         {
-            head = head + "\n" + ChannelLinePrefix + channelTitle;
+            head = head + "\n" + channelLinePrefix + channelTitle;
         }
 
         var room = MaxOverviewLength - head.Length - 2;
