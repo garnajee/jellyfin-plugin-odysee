@@ -264,7 +264,7 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 // Database not ready or unreadable: never mistaken for an empty one (which would allow a new key).
-                _logger.LogWarning("Odysee item census impossible ({ErrorType}): identity key checks postponed.", ex.GetType().Name);
+                _logger.LogWarning("Odysee item census failed ({ErrorType}); identity key checks postponed.", ex.GetType().Name);
                 return State.Pending;
             }
 
