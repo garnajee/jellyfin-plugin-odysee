@@ -7,51 +7,51 @@ using Jellyfin.Plugin.Odysee.Catalog;
 namespace Jellyfin.Plugin.Odysee.Search;
 
 /// <summary>
-/// Opérations de l'hôte nécessaires à la recherche, toutes par les API officielles. Les résultats vivent dans le
-/// dossier « Recherche » du canal privé de l'utilisateur (ADR-002 §7, §9) : plus aucun dossier sans parent.
+/// Host operations needed by the search, all through official APIs. Results live in the
+/// "Search" folder of the user's private channel (ADR-002 §7, §9): no more parentless folders.
 /// </summary>
 public interface ISearchHost
 {
-    /// <summary>Emplacement de canal privé d'un utilisateur (affecté au besoin).</summary>
-    /// <param name="userId">Utilisateur authentifié.</param>
-    /// <returns>L'emplacement, ou null (pool plein).</returns>
+    /// <summary>Private channel slot of a user (assigned if needed).</summary>
+    /// <param name="userId">Authenticated user.</param>
+    /// <returns>The slot, or null (pool full).</returns>
     int? SlotOf(Guid userId);
 
-    /// <summary>Portée courante d'un emplacement.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>La portée, ou null s'il n'est pas affecté.</returns>
+    /// <summary>Current scope of a slot.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The scope, or null if it is not assigned.</returns>
     string? ScopeOf(int slot);
 
-    /// <summary>Id Jellyfin d'une vidéo d'un emplacement pour un Id externe.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="externalId">Id externe.</param>
-    /// <returns>L'Id.</returns>
+    /// <summary>Jellyfin Id of a slot's video for an external Id.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="externalId">External Id.</param>
+    /// <returns>The Id.</returns>
     Guid GetVideoId(int slot, string externalId);
 
-    /// <summary>Id Jellyfin du dossier « Recherche » d'un emplacement affecté (vide sinon).</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'Id.</returns>
+    /// <summary>Jellyfin Id of the "Search" folder of an assigned slot (empty otherwise).</summary>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The Id.</returns>
     Guid GetSearchFolderId(int slot);
 
-    /// <summary>Présence d'un élément en base.</summary>
-    /// <param name="itemId">Id Jellyfin.</param>
-    /// <returns>La présence.</returns>
+    /// <summary>Presence of an item in the database.</summary>
+    /// <param name="itemId">Jellyfin Id.</param>
+    /// <returns>The presence.</returns>
     ItemPresence GetPresence(Guid itemId);
 
-    /// <summary>Liste le dossier « Recherche » d'un emplacement par le gestionnaire de canaux.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Les Id des vidéos du dossier.</returns>
+    /// <summary>Lists a slot's "Search" folder through the channel manager.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The Ids of the folder's videos.</returns>
     Task<IReadOnlyList<Guid>> ListSearchFolderAsync(int slot, CancellationToken cancellationToken);
 
-    /// <summary>Rafraîchit un élément créé (fournisseurs de métadonnées et d'images), pour qu'il soit visible.</summary>
-    /// <param name="itemId">Id Jellyfin.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <summary>Refreshes a created item (metadata and image providers), so that it becomes visible.</summary>
+    /// <param name="itemId">Jellyfin Id.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     Task RefreshAsync(Guid itemId, CancellationToken cancellationToken);
 
-    /// <summary>L'utilisateur a un canal privé visible et la classification est autorisée.</summary>
-    /// <param name="userId">Utilisateur.</param>
-    /// <returns>Vrai si accès.</returns>
+    /// <summary>The user has a visible private channel and the classification is allowed.</summary>
+    /// <param name="userId">User.</param>
+    /// <returns>True if access.</returns>
     bool IsVisibleTo(Guid userId);
 }

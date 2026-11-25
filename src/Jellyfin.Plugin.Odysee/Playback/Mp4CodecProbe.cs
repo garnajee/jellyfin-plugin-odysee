@@ -8,18 +8,18 @@ using System.Threading.Tasks;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
 
-/// <summary>Codecs réels d'un MP4, lus dans l'atome <c>moov</c> (noms au format ffprobe utilisé par Jellyfin).</summary>
-/// <param name="VideoCodec">Codec vidéo (<c>h264</c>, <c>hevc</c>, <c>vp9</c>, <c>av1</c>).</param>
-/// <param name="VideoProfile">Profil vidéo (ex. <c>High</c>, <c>Main 10</c>).</param>
-/// <param name="VideoLevel">Niveau (valeur brute, ex. 41 pour H.264 4.1, 120 pour HEVC 4.0).</param>
-/// <param name="Width">Largeur.</param>
-/// <param name="Height">Hauteur.</param>
-/// <param name="BitDepth">Profondeur de bits.</param>
-/// <param name="AudioCodec">Codec audio (<c>aac</c>, <c>mp3</c>, <c>opus</c>, <c>flac</c>, <c>ac3</c>, <c>eac3</c>), null si aucune piste audio.</param>
-/// <param name="AudioProfile">Profil AAC (<c>LC</c>, <c>HE-AAC</c>…).</param>
-/// <param name="Channels">Nombre de canaux.</param>
-/// <param name="SampleRate">Fréquence d'échantillonnage.</param>
-/// <param name="AudioAssumed">Vrai si la piste audio n'a pas pu être lue (moov tronqué au plafond) : AAC supposé.</param>
+/// <summary>Actual codecs of an MP4, read from the <c>moov</c> atom (names in the ffprobe format used by Jellyfin).</summary>
+/// <param name="VideoCodec">Video codec (<c>h264</c>, <c>hevc</c>, <c>vp9</c>, <c>av1</c>).</param>
+/// <param name="VideoProfile">Video profile (e.g. <c>High</c>, <c>Main 10</c>).</param>
+/// <param name="VideoLevel">Level (raw value, e.g. 41 for H.264 4.1, 120 for HEVC 4.0).</param>
+/// <param name="Width">Width.</param>
+/// <param name="Height">Height.</param>
+/// <param name="BitDepth">Bit depth.</param>
+/// <param name="AudioCodec">Audio codec (<c>aac</c>, <c>mp3</c>, <c>opus</c>, <c>flac</c>, <c>ac3</c>, <c>eac3</c>), null if no audio track.</param>
+/// <param name="AudioProfile">AAC profile (<c>LC</c>, <c>HE-AAC</c>...).</param>
+/// <param name="Channels">Number of channels.</param>
+/// <param name="SampleRate">Sample rate.</param>
+/// <param name="AudioAssumed">True if the audio track could not be read (moov truncated at the cap): AAC assumed.</param>
 public sealed record CodecInfo(
     string VideoCodec,
     string? VideoProfile,
@@ -33,70 +33,70 @@ public sealed record CodecInfo(
     int? SampleRate,
     bool AudioAssumed = false);
 
-/// <summary>Réponse d'une lecture Range bornée.</summary>
-/// <param name="StatusCode">Statut HTTP.</param>
-/// <param name="RangeStart">Début annoncé par <c>Content-Range</c>.</param>
-/// <param name="TotalLength">Taille totale annoncée par <c>Content-Range</c>.</param>
-/// <param name="Data">Octets lus (jamais plus que demandé).</param>
+/// <summary>Response to a bounded Range read.</summary>
+/// <param name="StatusCode">HTTP status.</param>
+/// <param name="RangeStart">Start announced by <c>Content-Range</c>.</param>
+/// <param name="TotalLength">Total size announced by <c>Content-Range</c>.</param>
+/// <param name="Data">Bytes read (never more than requested).</param>
 public sealed record RangeReadResult(int StatusCode, long? RangeStart, long? TotalLength, byte[] Data);
 
-/// <summary>Lit <paramref name="length"/> octets à partir de <paramref name="offset"/> (une requête Range).</summary>
-/// <param name="offset">Décalage.</param>
-/// <param name="length">Longueur maximale.</param>
-/// <param name="cancellationToken">Annulation.</param>
-/// <returns>La réponse.</returns>
+/// <summary>Reads <paramref name="length"/> bytes from <paramref name="offset"/> (one Range request).</summary>
+/// <param name="offset">Offset.</param>
+/// <param name="length">Maximum length.</param>
+/// <param name="cancellationToken">Cancellation.</param>
+/// <returns>The response.</returns>
 public delegate Task<RangeReadResult> RangeReader(long offset, int length, CancellationToken cancellationToken);
 
-/// <summary>Issue d'une sonde.</summary>
+/// <summary>Outcome of a probe.</summary>
 public enum ProbeOutcome
 {
-    /// <summary>Codecs lus.</summary>
+    /// <summary>Codecs read.</summary>
     Ok,
 
-    /// <summary>Une lecture n'a pas reçu un 206 direct cohérent (RS-M9) : l'URL signée ne doit pas être mise en cache.</summary>
+    /// <summary>A read did not receive a consistent direct 206 (RS-M9): the signed URL must not be cached.</summary>
     NotPartialContent,
 
-    /// <summary>Plafond de 3 requêtes ou de 4 Mio atteint.</summary>
+    /// <summary>Cap of 3 requests or 4 MiB reached.</summary>
     TooLarge,
 
-    /// <summary>Boîte, codec ou structure non pris en charge.</summary>
+    /// <summary>Unsupported box, codec or structure.</summary>
     Unsupported,
 
-    /// <summary>Structure MP4 incohérente.</summary>
+    /// <summary>Inconsistent MP4 structure.</summary>
     Malformed,
 }
 
-/// <summary>Résultat d'une sonde.</summary>
-/// <param name="Outcome">Issue.</param>
-/// <param name="Codecs">Codecs (si <see cref="ProbeOutcome.Ok"/>).</param>
-/// <param name="Requests">Requêtes émises.</param>
-/// <param name="BytesRead">Octets lus.</param>
+/// <summary>Result of a probe.</summary>
+/// <param name="Outcome">Outcome.</param>
+/// <param name="Codecs">Codecs (if <see cref="ProbeOutcome.Ok"/>).</param>
+/// <param name="Requests">Requests issued.</param>
+/// <param name="BytesRead">Bytes read.</param>
 public sealed record ProbeResult(ProbeOutcome Outcome, CodecInfo? Codecs, int Requests, long BytesRead);
 
 /// <summary>
-/// Sonde MP4 bornée (ADR-003 §5) : au plus 3 requêtes Range et 4 Mio lus au total ; <c>moov</c> en tête (faststart) ou
-/// après <c>mdat</c>. Parseur écrit dans le plugin : ni ffprobe ni ffmpeg. Toute réponse autre qu'un 206 dont le
-/// <c>Content-Range</c> commence à l'octet demandé fait échouer la sonde.
+/// Bounded MP4 probe (ADR-003 §5): at most 3 Range requests and 4 MiB read in total; <c>moov</c> at the front (faststart) or
+/// after <c>mdat</c>. Parser written in the plugin: neither ffprobe nor ffmpeg. Any response other than a 206 whose
+/// <c>Content-Range</c> starts at the requested byte makes the probe fail.
 /// </summary>
 public static class Mp4CodecProbe
 {
-    /// <summary>Nombre maximal de requêtes.</summary>
+    /// <summary>Maximum number of requests.</summary>
     public const int MaxRequests = 3;
 
-    /// <summary>Octets lus au plus, toutes requêtes confondues (4 Mio).</summary>
+    /// <summary>Bytes read at most, all requests combined (4 MiB).</summary>
     public const int MaxBytes = 4 * 1024 * 1024;
 
-    /// <summary>Taille d'une lecture d'en-tête (64 Kio).</summary>
+    /// <summary>Size of a header read (64 KiB).</summary>
     public const int HeaderRead = 64 * 1024;
 
     private const int MaxTopLevelBoxes = 64;
 
     /// <summary>
-    /// Sonde un MP4.
+    /// Probes an MP4.
     /// </summary>
-    /// <param name="reader">Lecture Range.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Le résultat.</returns>
+    /// <param name="reader">Range reader.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The result.</returns>
     public static async Task<ProbeResult> ProbeAsync(RangeReader reader, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -114,7 +114,7 @@ public static class Mp4CodecProbe
                 var total = state.Total;
                 if (pos + 8 > total)
                 {
-                    return state.Result(ProbeOutcome.Unsupported); // aucun moov
+                    return state.Result(ProbeOutcome.Unsupported); // no moov
                 }
 
                 var headerLength = (int)Math.Min(16, total - pos);
@@ -136,13 +136,13 @@ public static class Mp4CodecProbe
                 var (size, type, _) = ReadBoxHeader(header, 0, total - pos);
                 if (type == "moov")
                 {
-                    // Un moov peut dépasser 4 Mio (vidéo de plusieurs heures) : on lit ce que le plafond permet et l'analyse
-                    // incrémentale s'arrête aux stsd atteints (ADR-003 §5).
+                    // A moov can exceed 4 MiB (video of several hours): we read what the cap allows and the incremental analysis
+                    // stops at the stsd reached (ADR-003 §5).
                     var covered = state.CoveredEnd(pos);
                     if (covered < pos + size && covered - pos >= 16
                         && TryParsePrefix(state.Slice(pos, (int)(covered - pos))!, size) is { AudioAssumed: false } early)
                     {
-                        return state.Result(ProbeOutcome.Ok, early); // les deux stsd sont déjà lus : aucune lecture de plus
+                        return state.Result(ProbeOutcome.Ok, early); // both stsd are already read: no further read
                     }
 
                     if (covered < pos + size
@@ -180,11 +180,11 @@ public static class Mp4CodecProbe
     }
 
     /// <summary>
-    /// Analyse un atome <c>moov</c>, éventuellement tronqué au plafond de lecture.
+    /// Parses a <c>moov</c> atom, possibly truncated at the read cap.
     /// </summary>
-    /// <param name="moov">Premiers octets de la boîte <c>moov</c>, en-tête compris.</param>
-    /// <param name="declaredSize">Taille annoncée de la boîte.</param>
-    /// <returns>Les codecs, ou null si aucune piste vidéo n'a été lue.</returns>
+    /// <param name="moov">First bytes of the <c>moov</c> box, header included.</param>
+    /// <param name="declaredSize">Announced size of the box.</param>
+    /// <returns>The codecs, or null if no video track was read.</returns>
     internal static CodecInfo? ParseMoov(byte[] moov, long declaredSize)
     {
         var truncated = moov.Length < declaredSize;
@@ -210,7 +210,7 @@ public static class Mp4CodecProbe
                     continue;
                 }
 
-                // hdlr : version/flags (4), pre_defined (4), handler_type (4).
+                // hdlr: version/flags (4), pre_defined (4), handler_type (4).
                 Require(moov, hdlr.Value.PayloadStart, 12);
                 var handler = Encoding.ASCII.GetString(moov, hdlr.Value.PayloadStart + 8, 4);
                 if (handler == "vide" && video is null)
@@ -224,7 +224,7 @@ public static class Mp4CodecProbe
             }
             catch (FormatException) when (truncated)
             {
-                break; // pistes au-delà des octets lus
+                break; // tracks beyond the bytes read
             }
         }
 
@@ -233,7 +233,7 @@ public static class Mp4CodecProbe
             return null;
         }
 
-        // moov tronqué sans piste audio lue : audio inconnu, supposé AAC (repli de l'ADR-003 §5), signalé.
+        // Truncated moov with no audio track read: audio unknown, assumed AAC (ADR-003 §5 fallback), flagged.
         var audioAssumed = audio is null && truncated;
         return new CodecInfo(
             video.Codec,
@@ -257,18 +257,18 @@ public static class Mp4CodecProbe
         }
         catch (Exception ex) when (ex is FormatException or NotSupportedException or ArgumentException or InvalidOperationException)
         {
-            return null; // l'analyse complète, après lecture, tranchera
+            return null; // the full analysis, after reading, will decide
         }
     }
 
     private static Box FirstEntry(byte[] buffer, Box stsd)
     {
-        // stsd : version/flags (4), entry_count (4), puis les entrées d'échantillon (boîtes).
+        // stsd: version/flags (4), entry_count (4), then the sample entries (boxes).
         Require(buffer, stsd.PayloadStart, 8);
         var count = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(stsd.PayloadStart + 4, 4));
         if (count == 0)
         {
-            throw new FormatException("stsd vide");
+            throw new FormatException("empty stsd");
         }
 
         return Children(buffer, stsd.PayloadStart + 8, stsd.End).First();
@@ -276,7 +276,7 @@ public static class Mp4CodecProbe
 
     private static VideoTrack? ParseVideoEntry(byte[] b, Box entry)
     {
-        // VisualSampleEntry : 78 octets après l'en-tête ; largeur et hauteur à +24 et +26 de la charge utile.
+        // VisualSampleEntry: 78 bytes after the header; width and height at +24 and +26 of the payload.
         Require(b, entry.PayloadStart, 78);
         var width = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(entry.PayloadStart + 24, 2));
         var height = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(entry.PayloadStart + 26, 2));
@@ -350,13 +350,13 @@ public static class Mp4CodecProbe
                 }
 
             default:
-                return null; // mp4v, encv… : non pris en charge
+                return null; // mp4v, encv...: not supported
         }
     }
 
     private static AudioTrack? ParseAudioEntry(byte[] b, Box entry)
     {
-        // AudioSampleEntry : 28 octets après l'en-tête (version 0) ; QuickTime v1 : +16, v2 : +36.
+        // AudioSampleEntry: 28 bytes after the header (version 0); QuickTime v1: +16, v2: +36.
         Require(b, entry.PayloadStart, 28);
         var version = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(entry.PayloadStart + 8, 2));
         var channels = BinaryPrimitives.ReadUInt16BigEndian(b.AsSpan(entry.PayloadStart + 16, 2));
@@ -454,7 +454,7 @@ public static class Mp4CodecProbe
         Require(b, p, 2);
         if (p >= end || b[p] != tag)
         {
-            throw new FormatException("descripteur");
+            throw new FormatException("descriptor");
         }
 
         p++;
@@ -518,12 +518,12 @@ public static class Mp4CodecProbe
         return null;
     }
 
-    /// <summary>Enfants d'une boîte dont seuls les premiers octets sont lus : le dernier enfant peut être tronqué.</summary>
+    /// <summary>Children of a box of which only the first bytes are read: the last child may be truncated.</summary>
     private static IEnumerable<Box> Prefix(byte[] b, int start, int end)
     {
         if (start < 0 || end > b.Length || start > end)
         {
-            throw new FormatException("bornes");
+            throw new FormatException("bounds");
         }
 
         var p = start;
@@ -532,7 +532,7 @@ public static class Mp4CodecProbe
         {
             if (++guard > 4096)
             {
-                throw new FormatException("trop de boîtes");
+                throw new FormatException("too many boxes");
             }
 
             long size = BinaryPrimitives.ReadUInt32BigEndian(b.AsSpan(p, 4));
@@ -555,10 +555,10 @@ public static class Mp4CodecProbe
 
             if (size < headerLength)
             {
-                throw new FormatException("taille de boîte");
+                throw new FormatException("box size");
             }
 
-            // Arithmétique sans débordement : une taille 64 bits proche de long.MaxValue est ramenée à la fin du tampon.
+            // Overflow-free arithmetic: a 64-bit size close to long.MaxValue is brought back to the end of the buffer.
             var boxEnd = size >= end - p ? (long)end : p + size;
             yield return new Box(type, p, p + headerLength, (int)boxEnd);
             if (boxEnd >= end)
@@ -574,7 +574,7 @@ public static class Mp4CodecProbe
     {
         if (start < 0 || end > b.Length || start > end)
         {
-            throw new FormatException("bornes");
+            throw new FormatException("bounds");
         }
 
         var p = start;
@@ -583,7 +583,7 @@ public static class Mp4CodecProbe
         {
             if (++guard > 4096)
             {
-                throw new FormatException("trop de boîtes");
+                throw new FormatException("too many boxes");
             }
 
             var (size, type, headerLength) = ReadBoxHeader(b, p, end - p);
@@ -596,7 +596,7 @@ public static class Mp4CodecProbe
     {
         if (remaining < 8 || b.Length - p < 8)
         {
-            throw new FormatException("en-tête");
+            throw new FormatException("header");
         }
 
         long size = BinaryPrimitives.ReadUInt32BigEndian(b.Slice(p, 4));
@@ -606,13 +606,13 @@ public static class Mp4CodecProbe
         {
             if (b.Length - p < 16)
             {
-                throw new FormatException("en-tête 64 bits");
+                throw new FormatException("64-bit header");
             }
 
             var large = BinaryPrimitives.ReadUInt64BigEndian(b.Slice(p + 8, 8));
             if (large > long.MaxValue)
             {
-                throw new FormatException("taille");
+                throw new FormatException("size");
             }
 
             size = (long)large;
@@ -625,7 +625,7 @@ public static class Mp4CodecProbe
 
         if (size < headerLength || size > remaining)
         {
-            throw new FormatException("taille de boîte");
+            throw new FormatException("box size");
         }
 
         return (size, type, headerLength);
@@ -638,7 +638,7 @@ public static class Mp4CodecProbe
     {
         if (start < 0 || count < 0 || start + count > b.Length)
         {
-            throw new FormatException("tronqué");
+            throw new FormatException("truncated");
         }
     }
 
@@ -694,7 +694,7 @@ public static class Mp4CodecProbe
 
             if (response.Data.Length > length || (Total >= 0 && total != Total))
             {
-                throw new FormatException("réponse incohérente");
+                throw new FormatException("inconsistent response");
             }
 
             Total = total;

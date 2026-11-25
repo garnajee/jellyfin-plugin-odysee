@@ -13,12 +13,12 @@ using Microsoft.Net.Http.Headers;
 namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
-/// Point loopback <c>GET /Odysee/Relay/{claimId}</c> (ADR-003 §3b) appelé par le relais natif <c>static=true</c> de
-/// l'hôte, qui ne transmet que User-Agent et Range. Il répond 302 vers l'URL signée fraîche si et seulement si :
-/// claim bien formé ; connexion locale sans en-tête de transfert et <c>Host</c> = adresse d'écoute
-/// (<see cref="LoopbackGuard"/>, filet) ; marqueur du claim valide (heure courante ou précédente) ; ticket à usage unique
-/// consommé (<see cref="RelayTicketStore"/>) ; garde financière sur un claim de moins de 60 s ; cible validée (DNS
-/// « toutes adresses publiques », réserve M1). Tout échec : 404 sans détail.
+/// Loopback endpoint <c>GET /Odysee/Relay/{claimId}</c> (ADR-003 §3b) called by the host's native <c>static=true</c> relay,
+/// which forwards only User-Agent and Range. It answers 302 to the fresh signed URL if and only if:
+/// well-formed claim; local connection without forwarding header and <c>Host</c> = listening address
+/// (<see cref="LoopbackGuard"/>, safety net); valid claim marker (current or previous hour); single-use ticket
+/// consumed (<see cref="RelayTicketStore"/>); financial guard on a claim younger than 60 s; validated target (DNS
+/// "all public addresses", reserve M1). Any failure: 404 without detail.
 /// </summary>
 [ApiController]
 [Route("Odysee")]
@@ -36,14 +36,14 @@ public sealed class RelayController : ControllerBase
     /// <summary>
     /// Initializes a new instance of the <see cref="RelayController"/> class.
     /// </summary>
-    /// <param name="address">Adresse du point loopback.</param>
-    /// <param name="marker">Marqueur de relais.</param>
-    /// <param name="tickets">Tickets à usage unique.</param>
-    /// <param name="resolver">URL signée.</param>
-    /// <param name="codecs">Codecs connus (invalidés si le fichier a changé).</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
-    /// <param name="settings">Réglages (interrupteur général).</param>
+    /// <param name="address">Loopback endpoint address.</param>
+    /// <param name="marker">Relay marker.</param>
+    /// <param name="tickets">Single-use tickets.</param>
+    /// <param name="resolver">Signed URL.</param>
+    /// <param name="codecs">Known codecs (invalidated if the file changed).</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="metrics">Counters (optional).</param>
+    /// <param name="settings">Settings (master switch).</param>
     public RelayController(
         RelayAddress address,
         RelayMarker marker,
@@ -65,11 +65,11 @@ public sealed class RelayController : ControllerBase
     }
 
     /// <summary>
-    /// Redirection vers l'URL signée fraîche.
+    /// Redirect to the fresh signed URL.
     /// </summary>
-    /// <param name="claimId">Claim (40 hexadécimaux minuscules).</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>302 ou 404.</returns>
+    /// <param name="claimId">Claim (40 lowercase hexadecimal characters).</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>302 or 404.</returns>
     [HttpGet("Relay/{claimId}")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status302Found)]
@@ -98,7 +98,7 @@ public sealed class RelayController : ControllerBase
             return Refuse("marker");
         }
 
-        // Le ticket n'est consommé qu'après le marqueur : une requête sans marqueur ne brûle pas le crédit légitime.
+        // The ticket is consumed only after the marker: a request without a marker does not burn the legitimate credit.
         if (!_tickets.TryConsume(claimId))
         {
             return Refuse("ticket");
@@ -107,25 +107,25 @@ public sealed class RelayController : ControllerBase
         var result = await _resolver.ResolveAsync(claimId, commit: true, cancellationToken).ConfigureAwait(false);
         if (result.Status != SignedUrlStatus.Ok || result.Url is null)
         {
-            _logger.LogWarning("Point loopback Odysee : résolution de {ClaimId} en échec ({Status})", claimId, result.Status);
+            _logger.LogWarning("Odysee loopback endpoint: resolution of {ClaimId} failed ({Status})", claimId, result.Status);
             return Refuse("resolve:" + result.Status);
         }
 
         if (!result.FromCache && result.SdHash is not null)
         {
-            // Fichier remplacé sous le même claim : les codecs connus seront oubliés (mémoire seulement ici).
+            // File replaced under the same claim: known codecs will be forgotten (memory only here).
             _codecs.NoteCurrentSdHash(claimId, result.SdHash);
         }
 
         _metrics?.Increment(PluginCounter.RelayRedirects);
-        _logger.LogDebug("Point loopback Odysee : 302 pour {ClaimId} (cache {FromCache})", claimId, result.FromCache);
+        _logger.LogDebug("Odysee loopback endpoint: 302 for {ClaimId} (cache {FromCache})", claimId, result.FromCache);
         return new RedirectResult(result.Url.AbsoluteUri, permanent: false, preserveMethod: false);
     }
 
     private NotFoundResult Refuse(string reason)
     {
         _metrics?.Increment(PluginCounter.RelayRefused);
-        _logger.LogInformation("Point loopback Odysee : refus ({Reason})", reason);
+        _logger.LogInformation("Odysee loopback endpoint: refusal ({Reason})", reason);
         return NotFound();
     }
 }

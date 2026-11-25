@@ -6,19 +6,19 @@ using System.Text;
 namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
-/// Marqueur de relais (ADR-003 §3b, RS-F4) : User-Agent
-/// <c>Jellyfin-Plugin-Odysee/&lt;version&gt; (+https://github.com/garnajee/jellyfin-plugin-odysee) relay/&lt;m&gt;</c> avec
-/// <c>m = base64url(HMAC-SHA256(cléDeDémarrage, "odysee:relay:" + claimId + ":" + h))[0..22]</c>, <c>h</c> = numéro
-/// d'heure UTC. Clé de 32 octets tirée à chaque démarrage, en mémoire seulement. Heures acceptées : courante et
-/// précédente (la source dynamique reste 5 min en cache chez l'hôte).
+/// Relay marker (ADR-003 §3b, RS-F4): User-Agent
+/// <c>Jellyfin-Plugin-Odysee/&lt;version&gt; (+https://github.com/garnajee/jellyfin-plugin-odysee) relay/&lt;m&gt;</c> with
+/// <c>m = base64url(HMAC-SHA256(startupKey, "odysee:relay:" + claimId + ":" + h))[0..22]</c>, <c>h</c> = UTC
+/// hour number. 32-byte key drawn at each startup, in memory only. Accepted hours: current and
+/// previous (the dynamic source stays cached 5 min on the host).
 /// </summary>
 /// <remarks>
-/// Le marqueur est transmis par le relais jusqu'au CDN d'Odysee après la 302 (L0.4) : il est conçu pour que cette
-/// fuite soit sans conséquence (propre à un claim, ≤ 2 h, clé de démarrage, inutile sans ticket).
+/// The marker is forwarded by the relay to Odysee's CDN after the 302 (L0.4): it is designed so that this
+/// leak is harmless (specific to one claim, up to 2 h, startup key, useless without a ticket).
 /// </remarks>
 public sealed class RelayMarker : IDisposable
 {
-    /// <summary>Préfixe ajouté au User-Agent du plugin.</summary>
+    /// <summary>Prefix added to the plugin's User-Agent.</summary>
     public const string Separator = " relay/";
 
     private const int MarkerLength = 22;
@@ -30,30 +30,30 @@ public sealed class RelayMarker : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="RelayMarker"/> class.
     /// </summary>
-    /// <param name="time">Horloge (null = système).</param>
-    /// <param name="key">Clé (tests uniquement ; null = 32 octets aléatoires).</param>
+    /// <param name="time">Clock (null = system).</param>
+    /// <param name="key">Key (tests only; null = 32 random bytes).</param>
     public RelayMarker(TimeProvider? time = null, byte[]? key = null)
     {
         _time = time ?? TimeProvider.System;
         _hmac = new HMACSHA256(key ?? RandomNumberGenerator.GetBytes(32));
     }
 
-    /// <summary>Gets le préfixe commun de tous les marqueurs (sert à reconnaître une source Odysee).</summary>
+    /// <summary>Gets the common prefix of all markers (used to recognise an Odysee source).</summary>
     public static string Prefix => OdyseeConstants.UserAgent + Separator;
 
     /// <summary>
-    /// User-Agent de relais de l'heure courante pour ce claim.
+    /// Relay User-Agent for the current hour for this claim.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>La valeur du User-Agent.</returns>
+    /// <returns>The User-Agent value.</returns>
     public string BuildUserAgent(string claimId) => Prefix + Compute(claimId, HourOf(_time.GetUtcNow()));
 
     /// <summary>
-    /// Vérifie, en temps constant, un User-Agent reçu (heure courante ou précédente).
+    /// Verifies, in constant time, a received User-Agent (current or previous hour).
     /// </summary>
-    /// <param name="claimId">Claim de la route.</param>
-    /// <param name="userAgent">User-Agent reçu.</param>
-    /// <returns>Vrai si le marqueur est valide.</returns>
+    /// <param name="claimId">Route claim.</param>
+    /// <param name="userAgent">Received User-Agent.</param>
+    /// <returns>True if the marker is valid.</returns>
     public bool IsValid(string claimId, string? userAgent)
     {
         if (string.IsNullOrEmpty(userAgent) || !userAgent.StartsWith(Prefix, StringComparison.Ordinal))

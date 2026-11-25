@@ -20,30 +20,30 @@ using Microsoft.Net.Http.Headers;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
 
-/// <summary>Nature d'une action de l'hôte pour un élément Odysee.</summary>
+/// <summary>Kind of a host action for an Odysee item.</summary>
 public enum GuardedActionKind
 {
-    /// <summary>Action non concernée.</summary>
+    /// <summary>Action not concerned.</summary>
     None,
 
-    /// <summary><c>Videos.*Stream*</c> : relais d'octets autorisé avec <c>static=true</c>.</summary>
+    /// <summary><c>Videos.*Stream*</c>: byte relay allowed with <c>static=true</c>.</summary>
     Stream,
 
-    /// <summary>Transcodage, remux, HLS, audio, sous-titres, pièces jointes, trickplay, fichier : refusé.</summary>
+    /// <summary>Transcoding, remux, HLS, audio, subtitles, attachments, trickplay, file: refused.</summary>
     Denied,
 }
 
 /// <summary>
-/// Filtre d'action global (ADR-003 §3a et §6) sur les actions de flux et la liste de refus, pour les éléments
-/// Odysee uniquement (élément identifié par l'argument d'action lié, RS-F6). Dans l'ordre :
+/// Global action filter (ADR-003 §3a and §6) on stream actions and the deny list, for Odysee items
+/// only (item identified by the bound action argument, RS-F6). In order:
 /// <list type="number">
-/// <item>anonyme ou clé API (Guid utilisateur vide), utilisateur inconnu, élément non visible ou non authentique :
-/// l'action s'exécute avec un Id aléatoire, d'où exactement la réponse de l'hôte pour un Id inconnu (RS-M3) ;</item>
-/// <item>politique d'autorisation par défaut de l'hôte (<see cref="IAuthorizationService"/>) : 403, raison recalculée
-/// pour le journal ;</item>
-/// <item>action de la liste de refus, <c>static</c> absent, élément indisponible : 403 ;</item>
-/// <item>budget (requêtes par utilisateur et claim, réservation, relais simultanés) : 429 ;</item>
-/// <item>ticket à usage unique déposé juste avant l'action (RS-M1).</item>
+/// <item>anonymous or API key (empty user Guid), unknown user, invisible or non-authentic item:
+/// the action runs with a random Id, hence exactly the host's response for an unknown Id (RS-M3);</item>
+/// <item>host default authorization policy (<see cref="IAuthorizationService"/>): 403, reason recomputed
+/// for the log;</item>
+/// <item>deny-listed action, <c>static</c> absent, unavailable item: 403;</item>
+/// <item>budget (requests per user and claim, reservation, simultaneous relays): 429;</item>
+/// <item>single-use ticket deposited just before the action (RS-M1).</item>
 /// </list>
 /// </summary>
 public sealed class StreamGuardFilter : IAsyncActionFilter
@@ -80,15 +80,15 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
     /// <summary>
     /// Initializes a new instance of the <see cref="StreamGuardFilter"/> class.
     /// </summary>
-    /// <param name="gate">Identification des éléments.</param>
+    /// <param name="gate">Item identification.</param>
     /// <param name="limiter">Budget.</param>
-    /// <param name="tickets">Tickets du point loopback.</param>
-    /// <param name="userManager">Utilisateurs.</param>
-    /// <param name="authorization">Service d'autorisation de l'hôte.</param>
-    /// <param name="policies">Politiques de l'hôte (politique par défaut).</param>
-    /// <param name="network">Réseau (raison d'un refus, journal seulement).</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
+    /// <param name="tickets">Loopback endpoint tickets.</param>
+    /// <param name="userManager">Users.</param>
+    /// <param name="authorization">Host authorization service.</param>
+    /// <param name="policies">Host policies (default policy).</param>
+    /// <param name="network">Network (reason for a refusal, log only).</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="metrics">Counters (optional).</param>
     public StreamGuardFilter(
         PlaybackGate gate,
         RateLimiter limiter,
@@ -112,11 +112,11 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
     }
 
     /// <summary>
-    /// Classe une action par son descripteur (contrôleur et action, attributs de fichier lus par nom de type, car
-    /// <c>Jellyfin.Api</c> n'est pas publié sur NuGet).
+    /// Classifies an action by its descriptor (controller and action, file attributes read by type name, because
+    /// <c>Jellyfin.Api</c> is not published on NuGet).
     /// </summary>
-    /// <param name="descriptor">Descripteur d'action.</param>
-    /// <returns>La nature de l'action.</returns>
+    /// <param name="descriptor">Action descriptor.</param>
+    /// <returns>The kind of action.</returns>
     public static GuardedActionKind Classify(ActionDescriptor descriptor)
     {
         if (descriptor is not ControllerActionDescriptor action)
@@ -140,10 +140,10 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
     }
 
     /// <summary>
-    /// Id d'élément lié à l'action (<c>itemId</c>, <c>routeItemId</c> ou <c>videoId</c>, Guid ou chaîne).
+    /// Item Id bound to the action (<c>itemId</c>, <c>routeItemId</c> or <c>videoId</c>, Guid or string).
     /// </summary>
-    /// <param name="arguments">Arguments liés.</param>
-    /// <returns>L'Id, ou null.</returns>
+    /// <param name="arguments">Bound arguments.</param>
+    /// <returns>The Id, or null.</returns>
     public static Guid? ItemIdOf(IDictionary<string, object?> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
@@ -191,12 +191,12 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
         var user = userId is { } uid ? _userManager.GetUserById(uid) : null;
         if (userId is null || user is null || target is null || _gate.IsForeign(target.Item, userId) || !target.Item.IsVisibleStandalone(user))
         {
-            // Réponse d'un Id inconnu, avant tout autre contrôle (RS-M3) : l'action de l'hôte s'exécute avec un Id
-            // aléatoire, si bien que statut, type et corps sont exactement ceux de cette action pour un Id inconnu (404
-            // text/plain de l'ExceptionMiddleware, ProblemDetails de NotFound(), 400…). Aucun ticket n'est déposé.
+            // Unknown Id response, before any other check (RS-M3): the host action runs with a random Id,
+            // so that status, type and body are exactly those of this action for an unknown Id (404
+            // text/plain from the ExceptionMiddleware, ProblemDetails from NotFound(), 400...). No ticket is deposited.
             _metrics?.Increment(PluginCounter.AccessDenied);
             _logger.LogDebug(
-                "Flux Odysee refusé (Id inconnu) : {Reason}",
+                "Odysee stream refused (unknown Id): {Reason}",
                 userId is null ? "anonymous-or-api-key" : user is null ? "unknown-user" : target is null ? "not-authentic" : _gate.IsForeign(target.Item, userId) ? "not-owner" : "not-visible");
             ReplaceItemId(context.ActionArguments, id);
             await next().ConfigureAwait(false);
@@ -208,14 +208,14 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
         var authorization = await _authorization.AuthorizeAsync(http.User, policy).ConfigureAwait(false);
         if (!authorization.Succeeded)
         {
-            // La politique ne renseigne aucune raison (VÉRIFIÉ L0.3) : recalcul pour le journal seulement.
+            // The policy gives no reason (VERIFIED L0.3): recomputed for the log only.
             var remote = http.GetNormalizedRemoteIP();
             var reason = user.HasPermission(PermissionKind.IsDisabled) ? "disabled"
                 : !_network.IsInLocalNetwork(remote) && !user.HasPermission(PermissionKind.EnableRemoteAccess) ? "remote-access"
                 : !user.IsParentalScheduleAllowed() ? "parental-schedule"
                 : "default-policy";
-            _logger.LogWarning("Flux Odysee refusé (403) pour l'utilisateur {User} : {Reason}", userKey, reason);
-            Deny(context, StatusCodes.Status403Forbidden, "Accès refusé par la politique de l'utilisateur.");
+            _logger.LogWarning("Odysee stream refused (403) for user {User}: {Reason}", userKey, reason);
+            Deny(context, StatusCodes.Status403Forbidden, "Access denied by the user's policy.");
             return;
         }
 
@@ -223,17 +223,17 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
         {
             _metrics?.Increment(PluginCounter.TranscodeRoutesRefused);
             _logger.LogWarning(
-                "Route refusée pour l'élément Odysee {ItemId} : {Controller}.{Action} (transcodage, remux, HLS, sous-titres, pièces jointes, trickplay interdits)",
+                "Route refused for Odysee item {ItemId}: {Controller}.{Action} (transcoding, remux, HLS, subtitles, attachments, trickplay forbidden)",
                 id,
                 (context.ActionDescriptor as ControllerActionDescriptor)?.ControllerName,
                 (context.ActionDescriptor as ControllerActionDescriptor)?.ActionName);
-            Deny(context, StatusCodes.Status403Forbidden, "Transcodage et remux interdits pour les contenus Odysee : seule la lecture directe est autorisée.");
+            Deny(context, StatusCodes.Status403Forbidden, "Transcoding and remux are forbidden for Odysee content: only direct playback is allowed.");
             return;
         }
 
         if (target.Unavailable)
         {
-            Deny(context, StatusCodes.Status403Forbidden, "Contenu Odysee indisponible (payant, réservé aux membres ou en location).");
+            Deny(context, StatusCodes.Status403Forbidden, "Odysee content unavailable (paid, members-only or rental).");
             return;
         }
 
@@ -251,7 +251,7 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
             return;
         }
 
-#pragma warning disable CA2000 // Le bail est libéré par l'hôte à la fin de la réponse (RegisterForDispose).
+#pragma warning disable CA2000 // The lease is released by the host at the end of the response (RegisterForDispose).
         var lease = _limiter.TryAcquireRelay(userKey);
         if (lease is null)
         {
@@ -263,15 +263,15 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
 #pragma warning restore CA2000
         _limiter.Confirm(userKey, claimId);
         _tickets.Issue(claimId, userKey);
-        _logger.LogDebug("Flux Odysee autorisé : élément {ItemId}, utilisateur {User}, ticket déposé", id, userKey);
+        _logger.LogDebug("Odysee stream allowed: item {ItemId}, user {User}, ticket deposited", id, userKey);
         await next().ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Remplace l'Id de l'élément par un Id aléatoire dans les arguments liés (réponse « Id inconnu » de l'hôte).
+    /// Replaces the item Id with a random Id in the bound arguments (the host's "unknown Id" response).
     /// </summary>
-    /// <param name="arguments">Arguments liés.</param>
-    /// <param name="itemId">Id de l'élément Odysee.</param>
+    /// <param name="arguments">Bound arguments.</param>
+    /// <param name="itemId">Odysee item Id.</param>
     internal static void ReplaceItemId(IDictionary<string, object?> arguments, Guid itemId)
     {
         var unknown = Guid.NewGuid();
@@ -316,8 +316,8 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
     private void RateLimited(ActionExecutingContext context, string userKey, string reason)
     {
         _metrics?.Increment(PluginCounter.PlaybackRateLimited);
-        _logger.LogWarning("Flux Odysee limité (429) pour l'utilisateur {User} : {Reason}", userKey, reason);
+        _logger.LogWarning("Odysee stream limited (429) for user {User}: {Reason}", userKey, reason);
         context.HttpContext.Response.Headers[HeaderNames.RetryAfter] = "30";
-        Deny(context, StatusCodes.Status429TooManyRequests, "Limite de débit Odysee atteinte : réessayez plus tard.");
+        Deny(context, StatusCodes.Status429TooManyRequests, "Odysee rate limit reached: try again later.");
     }
 }

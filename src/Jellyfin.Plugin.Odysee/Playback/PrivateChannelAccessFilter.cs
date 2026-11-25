@@ -18,26 +18,26 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
-/// Isolation des canaux privés, couche (d) de l'ADR-002 §9 (spike v0.2 S2 : <c>IsEnabledFor</c> n'isole pas l'accès
-/// direct par Id, <c>/Items/{id}</c>, <c>/Items?ids=</c>, <c>/Items?parentId=</c>, <c>/Channels/{id}/Items</c>
-/// répondent 200 à un autre utilisateur). Filtre MVC global, exécuté avant les autres filtres du plugin :
+/// Private channel isolation, layer (d) of ADR-002 §9 (spike v0.2 S2: <c>IsEnabledFor</c> does not isolate direct
+/// access by Id, <c>/Items/{id}</c>, <c>/Items?ids=</c>, <c>/Items?parentId=</c>, <c>/Channels/{id}/Items</c>
+/// answer 200 to another user). Global MVC filter, run before the plugin's other filters:
 /// <list type="bullet">
-/// <item>action : tout argument lié portant un Id (canal, dossier ou élément) d'un canal privé dont le principal n'est
-/// pas le propriétaire est remplacé par un Id aléatoire. L'action de l'hôte répond donc EXACTEMENT comme pour un Id
-/// inconnu (même principe que <see cref="StreamGuardFilter"/>, RS-M3). Clé API et anonyme ne sont propriétaires de
-/// rien ;</item>
-/// <item>résultat : les éléments d'un canal privé étranger sont retirés de toute réponse <c>BaseItemDto</c>,
-/// <c>QueryResult&lt;BaseItemDto&gt;</c> ou <c>SearchHintResult</c> (défense en profondeur, requêtes « au nom de »
-/// d'un autre utilisateur par un administrateur).</item>
+/// <item>action: any bound argument carrying an Id (channel, folder or item) of a private channel whose owner is not the
+/// principal is replaced by a random Id. The host action therefore answers EXACTLY as for an unknown
+/// Id (same principle as <see cref="StreamGuardFilter"/>, RS-M3). API key and anonymous callers own
+/// nothing;</item>
+/// <item>result: items of a foreign private channel are removed from any <c>BaseItemDto</c>,
+/// <c>QueryResult&lt;BaseItemDto&gt;</c> or <c>SearchHintResult</c> response (defense in depth, "on behalf of"
+/// requests for another user by an administrator).</item>
 /// </list>
-/// Exception : le rendu anonyme des images du contrôleur <c>Image</c> (GET/HEAD, Id non calculables, ADR-002 §1).
+/// Exception: anonymous rendering of images by the <c>Image</c> controller (GET/HEAD, non-computable Ids, ADR-002 §1).
 /// </summary>
 public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResultFilter
 {
-    /// <summary>Ordre du filtre (avant les filtres de lecture du plugin, d'ordre 0).</summary>
+    /// <summary>Filter order (before the plugin's playback filters, of order 0).</summary>
     public const int FilterOrder = -1000;
 
-    /// <summary>Profondeur maximale de parcours d'un corps de requête.</summary>
+    /// <summary>Maximum depth when walking a request body.</summary>
     public const int MaxBodyDepth = 3;
 
     private static readonly string[] _ignoredArgumentFragments = ["user", "session", "device", "livestream", "tuner", "provider"];
@@ -49,8 +49,8 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
     /// <summary>
     /// Initializes a new instance of the <see cref="PrivateChannelAccessFilter"/> class.
     /// </summary>
-    /// <param name="lookup">Canaux Odysee du plugin.</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="lookup">Plugin's Odysee channels.</param>
+    /// <param name="logger">Logger.</param>
     public PrivateChannelAccessFilter(OdyseeItemLookup lookup, ILogger<PrivateChannelAccessFilter> logger)
     {
         _lookup = lookup;
@@ -67,7 +67,7 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
             var replaced = Sanitize(context.ActionArguments, PlaybackGate.PrincipalUserId(context.HttpContext.User));
             if (replaced > 0)
             {
-                _logger.LogDebug("Canal Odysee privé : {Count} Id d'un autre utilisateur remplacés (réponse « Id inconnu »)", replaced);
+                _logger.LogDebug("Private Odysee channel: {Count} Id(s) of another user replaced (\"unknown Id\" response)", replaced);
             }
         }
 
@@ -129,16 +129,16 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
     }
 
     /// <summary>
-    /// Remplace par des Id aléatoires les Id liés qui désignent un canal privé étranger ou l'un de ses éléments.
-    /// Arguments simples (Guid, chaîne, listes) : nom ignoré s'il désigne un utilisateur, une session, un appareil… ;
-    /// corps de requête de l'hôte : parcourus sur <see cref="MaxBodyDepth"/> niveaux (collections de DTO comprises),
-    /// toute propriété <c>Guid</c>, liste de <c>Guid</c> ou <c>string[]</c> de Guid inspectée quel que soit son nom
-    /// (revue v0.2, F1 : <c>PlayRequestDto.PlayingQueue</c>, <c>PlaybackProgressInfo.NowPlayingQueue[].Id</c>…),
-    /// l'exclusion par nom ne s'appliquant qu'aux Guid feuilles.
+    /// Replaces with random Ids the bound Ids that designate a foreign private channel or one of its items.
+    /// Simple arguments (Guid, string, lists): name ignored if it designates a user, a session, a device...;
+    /// host request bodies: walked to <see cref="MaxBodyDepth"/> levels (DTO collections included),
+    /// any <c>Guid</c> property, list of <c>Guid</c> or <c>string[]</c> of Guid inspected whatever its name
+    /// (review v0.2, F1: <c>PlayRequestDto.PlayingQueue</c>, <c>PlaybackProgressInfo.NowPlayingQueue[].Id</c>...),
+    /// name-based exclusion applying only to leaf Guids.
     /// </summary>
-    /// <param name="arguments">Arguments liés de l'action.</param>
-    /// <param name="userId">Utilisateur du principal.</param>
-    /// <returns>Le nombre d'Id remplacés.</returns>
+    /// <param name="arguments">Bound arguments of the action.</param>
+    /// <param name="userId">Principal's user.</param>
+    /// <returns>The number of Ids replaced.</returns>
     internal int Sanitize(IDictionary<string, object?> arguments, Guid? userId)
     {
         ArgumentNullException.ThrowIfNull(arguments);
@@ -188,8 +188,8 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         return replaced;
     }
 
-    // Corps de requête de l'hôte (CreatePlaylistDto.Ids, PlaybackStartInfo.ItemId…), hors réglages d'administration
-    // (UserPolicy.EnabledChannels…, qui ne révèlent rien et ne doivent jamais être altérés).
+    // Host request bodies (CreatePlaylistDto.Ids, PlaybackStartInfo.ItemId...), excluding admin settings
+    // (UserPolicy.EnabledChannels..., which reveal nothing and must never be altered).
     private static bool IsHostDto(Type type)
         => type.IsClass && type != typeof(string) && type.Namespace is { } ns
            && (ns.StartsWith("Jellyfin.", StringComparison.Ordinal) || ns.StartsWith("MediaBrowser.", StringComparison.Ordinal))
@@ -317,10 +317,10 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
         => _ignoredArgumentFragments.Any(f => argument.Contains(f, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Exemption (revue v0.2, F4) : seulement le RENDU d'une image du contrôleur <c>Image</c> — GET ou HEAD d'une route
-    /// portant un type d'image (<c>{imageType}</c>), anonyme dans l'hôte (<c>ImageController.cs</c> L552-553, v12.4,
-    /// ADR-002 §1) — car les clients chargent les images sans jeton. Tout le reste (POST, DELETE, et
-    /// <c>GET /Items/{id}/Images</c> qui expose <c>ImageInfo.Path</c>, authentifié) passe par le filtre.
+    /// Exemption (review v0.2, F4): only the RENDERING of an image by the <c>Image</c> controller - GET or HEAD of a route
+    /// carrying an image type (<c>{imageType}</c>), anonymous in the host (<c>ImageController.cs</c> L552-553, v12.4,
+    /// ADR-002 §1) - because clients load images without a token. Everything else (POST, DELETE, and
+    /// <c>GET /Items/{id}/Images</c> which exposes <c>ImageInfo.Path</c>, authenticated) goes through the filter.
     /// </summary>
     private static bool IsExempt(Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor descriptor, string? method)
         => descriptor is ControllerActionDescriptor action
@@ -331,9 +331,9 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
     private bool IsForeign(BaseItemDto dto, Guid? userId) => dto is not null && _lookup.IsForeignDto(dto.Id, dto.ChannelId, userId);
 
     /// <summary>
-    /// Sessions (<c>/Sessions</c> : administrateur, clé API ou contrôle à distance des autres utilisateurs, revue v0.2
-    /// M2) : élément en cours de lecture ou affiché d'un canal privé étranger retiré, file de lecture filtrée. Les
-    /// messages WebSocket « Sessions » et le journal d'activité ne passent pas par MVC (résidu, ADR-002 §9).
+    /// Sessions (<c>/Sessions</c>: administrator, API key or remote control of other users, review v0.2
+    /// M2): item being played or displayed from a foreign private channel removed, playback queue filtered. The
+    /// "Sessions" WebSocket messages and the activity log do not go through MVC (residue, ADR-002 §9).
     /// </summary>
     private void ScrubSession(SessionInfoDto? session, Guid? userId)
     {
@@ -348,7 +348,7 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
             session.PlaylistItemId = null;
             if (session.PlayState is not null)
             {
-                // Nouvel objet : celui du DTO peut être l'état de la session vivante de l'hôte (jamais modifié).
+                // New object: the DTO's one may be the host's live session state (never modified).
                 session.PlayState = new PlayerStateInfo();
             }
         }
@@ -358,7 +358,7 @@ public sealed class PrivateChannelAccessFilter : IAsyncActionFilter, IAsyncResul
             session.NowViewingItem = null;
         }
 
-        // Entrées de file : Id seul (sans canal), donc vérifiées par la base.
+        // Queue entries: Id only (no channel), hence verified against the database.
         if (session.NowPlayingQueue is { Count: > 0 } queue && queue.Any(q => _lookup.IsForeignId(q.Id, userId)))
         {
             session.NowPlayingQueue = queue.Where(q => !_lookup.IsForeignId(q.Id, userId)).ToArray();

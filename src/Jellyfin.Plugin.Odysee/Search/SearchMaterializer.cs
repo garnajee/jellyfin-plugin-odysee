@@ -10,10 +10,10 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Search;
 
 /// <summary>
-/// Matérialisation d'une recherche (ADR-002 §7 et §8) : lighthouse + hydratation + garde (via <see cref="FolderCatalog"/>),
-/// création des éléments absents par le gestionnaire de canaux, rafraîchissement de chaque élément créé, puis publication
-/// incrémentale des Id. Tourne en arrière-plan sans jeton d'annulation de requête ; c'est elle, et elle seule, qui
-/// termine l'entrée « en vol ». Aucun appel de flux ni RSS.
+/// Materialization of a search (ADR-002 §7 and §8): lighthouse + hydration + guard (via <see cref="FolderCatalog"/>),
+/// creation of missing items through the channel manager, refresh of each created item, then incremental publication
+/// of the Ids. Runs in the background without a request cancellation token; it, and it alone,
+/// ends the "in flight" entry. No stream or RSS call.
 /// </summary>
 public sealed class SearchMaterializer
 {
@@ -30,13 +30,13 @@ public sealed class SearchMaterializer
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchMaterializer"/> class.
     /// </summary>
-    /// <param name="catalog">Catalogue.</param>
-    /// <param name="host">Opérations de l'hôte.</param>
-    /// <param name="identity">Identité des éléments.</param>
-    /// <param name="metrics">Compteurs.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="channels">Recherche de chaînes (null : vidéos seulement).</param>
-    /// <param name="creators">Registre des chaînes des emplacements (null : chaînes non enregistrées).</param>
+    /// <param name="catalog">Catalog.</param>
+    /// <param name="host">Host operations.</param>
+    /// <param name="identity">Item identity.</param>
+    /// <param name="metrics">Counters.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="channels">Channel search (null: videos only).</param>
+    /// <param name="creators">Registry of the slots' channels (null: channels not registered).</param>
     public SearchMaterializer(FolderCatalog catalog, ISearchHost host, IItemIdentityProvider identity, PluginMetrics metrics, ILogger<SearchMaterializer> logger, ChannelCatalog? channels = null, CreatorFolders? creators = null)
     {
         _channels = channels;
@@ -48,8 +48,8 @@ public sealed class SearchMaterializer
         _logger = logger;
     }
 
-    /// <summary>Lance la matérialisation en arrière-plan ; ne lève jamais.</summary>
-    /// <param name="entry">Dossier.</param>
+    /// <summary>Starts the materialization in the background; never throws.</summary>
+    /// <param name="entry">Folder.</param>
     public void Start(SearchEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -60,10 +60,10 @@ public sealed class SearchMaterializer
     {
         try
         {
-            // Pas de jeton de requête : le travail profite aux appels suivants ; les délais Odysee bornent la durée.
-            var scope = _host.ScopeOf(entry.Slot) ?? throw new InvalidOperationException("Emplacement non affecté.");
+            // No request token: the work benefits subsequent calls; Odysee timeouts bound the duration.
+            var scope = _host.ScopeOf(entry.Slot) ?? throw new InvalidOperationException("Slot not assigned.");
 
-            // Chaînes (lighthouse claimType=channel) en parallèle des vidéos ; leur échec n'affecte pas les vidéos.
+            // Channels (lighthouse claimType=channel) in parallel with the videos; their failure does not affect the videos.
             var channelSearch = SearchChannelsAsync(entry);
             var claims = await _catalog.SearchAsync(entry.Term, entry.TermKey, OdyseeConstants.FolderItemCount, CancellationToken.None).ConfigureAwait(false);
             var kept = new List<CatalogEntry>(claims.Count);
@@ -76,9 +76,9 @@ public sealed class SearchMaterializer
                 var presence = _host.GetPresence(id);
                 if (presence.Exists)
                 {
-                    // Déjà dans le canal privé de l'utilisateur (l'Id dépend de l'emplacement) : rendu tel quel,
-                    // disponible immédiatement. Déjà sous « Recherche » (recherche antérieure) : gardé dans cette
-                    // entrée, pour ne pas être purgé à l'expiration de l'autre.
+                    // Already in the user's private channel (the Id depends on the slot): rendered as is,
+                    // available immediately. Already under "Search" (earlier search): kept in this
+                    // entry, so as not to be purged when the other one expires.
                     entry.Publish(rank, id);
                     if (presence.ParentId == searchFolder)
                     {
@@ -99,7 +99,7 @@ public sealed class SearchMaterializer
             entry.Channels = found;
             if (ranks.Count > 0 || found.Count > 0)
             {
-                // Le listage change l'époque de cache de l'emplacement : « Chaînes trouvées » sera relu à l'affichage.
+                // The listing changes the slot's cache epoch: "Found channels" will be re-read on display.
                 var created = await _host.ListSearchFolderAsync(entry.Slot, CancellationToken.None).ConfigureAwait(false);
                 await Parallel.ForEachAsync(
                     created.Where(ranks.ContainsKey),
@@ -112,7 +112,7 @@ public sealed class SearchMaterializer
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogDebug("Rafraîchissement d'un élément de recherche impossible ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
+                            _logger.LogDebug("Refreshing a search item failed ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
                         }
 
                         entry.Publish(ranks[id], id);
@@ -121,9 +121,9 @@ public sealed class SearchMaterializer
         }
         catch (Exception ex)
         {
-            // Jamais l'exception elle-même : les erreurs des clients Odysee peuvent porter l'URL, donc le terme.
+            // Never the exception itself: Odysee client errors may carry the URL, hence the term.
             _metrics.Increment(PluginCounter.SearchMaterializationFailures);
-            _logger.LogWarning("Matérialisation de recherche en échec ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
+            _logger.LogWarning("Search materialization failed ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
         }
         finally
         {
@@ -156,8 +156,8 @@ public sealed class SearchMaterializer
         }
         catch (Exception ex)
         {
-            // Jamais l'exception elle-même (elle peut porter le terme).
-            _logger.LogDebug("Recherche de chaînes impossible ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
+            // Never the exception itself (it may carry the term).
+            _logger.LogDebug("Channel search failed ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
             return Array.Empty<ChannelCandidate>();
         }
     }

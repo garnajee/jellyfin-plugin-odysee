@@ -7,10 +7,10 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
-/// Client HTTP de la sonde MP4 (ADR-003 §5) : ne suit aucune redirection, lit au plus la longueur demandée (le reste
-/// de la réponse est abandonné), HTTP/2 au plus. Client dédié plutôt qu'<c>IHttpClientFactory</c> : la journalisation
-/// de la fabrique écrirait l'URL signée en clair. Le gestionnaire est fourni par la racine de composition (connexion
-/// réservée aux adresses publiques sur le port 443, comme le récupérateur d'images).
+/// HTTP client for the MP4 probe (ADR-003 §5): follows no redirect, reads at most the requested length (the rest
+/// of the response is abandoned), HTTP/2 at most. Dedicated client rather than <c>IHttpClientFactory</c>: the factory's logging
+/// would write the signed URL in clear. The handler is supplied by the composition root (connection
+/// restricted to public addresses on port 443, like the image fetcher).
 /// </summary>
 public sealed class ProbeHttpClient : IDisposable
 {
@@ -19,7 +19,7 @@ public sealed class ProbeHttpClient : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="ProbeHttpClient"/> class.
     /// </summary>
-    /// <param name="handler">Gestionnaire HTTP (sans redirection).</param>
+    /// <param name="handler">HTTP handler (no redirect).</param>
     public ProbeHttpClient(HttpMessageHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
@@ -27,10 +27,10 @@ public sealed class ProbeHttpClient : IDisposable
     }
 
     /// <summary>
-    /// Lecture Range bornée sur l'URL signée.
+    /// Bounded Range read on the signed URL.
     /// </summary>
-    /// <param name="url">URL signée (jamais journalisée).</param>
-    /// <returns>Le lecteur.</returns>
+    /// <param name="url">Signed URL (never logged).</param>
+    /// <returns>The reader.</returns>
     public RangeReader For(Uri url)
     {
         ArgumentNullException.ThrowIfNull(url);

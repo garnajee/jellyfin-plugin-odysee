@@ -12,45 +12,45 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
 
-/// <summary>Issue d'une résolution d'URL signée.</summary>
+/// <summary>Outcome of a signed URL resolution.</summary>
 public enum SignedUrlStatus
 {
-    /// <summary>URL signée obtenue (cache ou résolution).</summary>
+    /// <summary>Signed URL obtained (cache or resolution).</summary>
     Ok,
 
-    /// <summary>Claim introuvable, ou flux introuvable (404 RSS).</summary>
+    /// <summary>Claim not found, or stream not found (RSS 404).</summary>
     NotFound,
 
-    /// <summary>Claim refusé par la garde financière (payant, membres, location, non répertorié, programmé).</summary>
+    /// <summary>Claim refused by the financial guard (paid, members, rental, unlisted, scheduled).</summary>
     GuardRefused,
 
-    /// <summary>Claim non lisible (pas une vidéo MP4, données invalides).</summary>
+    /// <summary>Claim not playable (not an MP4 video, invalid data).</summary>
     Unplayable,
 
-    /// <summary>Aucune réservation ni claim engagé : aucune résolution RSS permise (règle de réservation).</summary>
+    /// <summary>No reservation nor committed claim: no RSS resolution allowed (reservation rule).</summary>
     NoBudget,
 
-    /// <summary>429 d'Odysee ou disjoncteur ouvert : budget gelé.</summary>
+    /// <summary>Odysee 429 or circuit breaker open: budget frozen.</summary>
     RateLimited,
 
-    /// <summary>Cible de redirection refusée (forme, hôte, DNS non public).</summary>
+    /// <summary>Redirect target refused (shape, host, non-public DNS).</summary>
     InvalidTarget,
 
-    /// <summary>Odysee en erreur.</summary>
+    /// <summary>Odysee in error.</summary>
     UpstreamError,
 
-    /// <summary>La sonde de ce claim n'a pas obtenu de 206 direct (mémoire de 10 min) : aucune URL n'est donnée.</summary>
+    /// <summary>This claim's probe did not get a direct 206 (10 min memory): no URL is given.</summary>
     ProbeFailed,
 }
 
-/// <summary>Résultat d'une résolution. NE JAMAIS JOURNALISER <see cref="Url"/> EN CLAIR.</summary>
-/// <param name="Status">Issue.</param>
-/// <param name="Url">URL signée (si Ok).</param>
-/// <param name="SdHash">Empreinte du fichier (claim frais), si connue.</param>
-/// <param name="Size">Taille annoncée par le claim, si connue.</param>
-/// <param name="Reason">Raison de la garde.</param>
-/// <param name="FromCache">Vrai si l'URL vient du cache.</param>
-/// <param name="ExpiresAt">Expiration annoncée (<c>rss_exp</c>), si connue.</param>
+/// <summary>Result of a resolution. NEVER LOG <see cref="Url"/> IN CLEAR.</summary>
+/// <param name="Status">Outcome.</param>
+/// <param name="Url">Signed URL (if Ok).</param>
+/// <param name="SdHash">File fingerprint (fresh claim), if known.</param>
+/// <param name="Size">Size announced by the claim, if known.</param>
+/// <param name="Reason">Reason of the guard.</param>
+/// <param name="FromCache">True if the URL comes from the cache.</param>
+/// <param name="ExpiresAt">Announced expiry (<c>rss_exp</c>), if known.</param>
 public sealed record SignedUrlResult(
     SignedUrlStatus Status,
     Uri? Url,
@@ -65,17 +65,17 @@ public sealed record SignedUrlResult(
 }
 
 /// <summary>
-/// Résout l'URL signée d'un claim (ADR-003 §3b, §3c, §8, §9) : claim frais (moins de 60 s) → garde financière →
-/// règle de réservation (<see cref="RateLimiter.CanResolve"/>) → voie RSS (<see cref="IOdyseeStreamLocator"/>, un HEAD
-/// sans redirection) → validation de la cible (<see cref="RedirectTargetValidator"/>, DNS « toutes adresses publiques »,
-/// réserve M1) → cache <c>min(5 min, rss_exp − 90 s)</c> partagé entre utilisateurs.
+/// Resolves a claim's signed URL (ADR-003 §3b, §3c, §8, §9): fresh claim (under 60 s) -> financial guard ->
+/// reservation rule (<see cref="RateLimiter.CanResolve"/>) -> RSS route (<see cref="IOdyseeStreamLocator"/>, one HEAD
+/// without redirect) -> target validation (<see cref="RedirectTargetValidator"/>, DNS "all public addresses",
+/// reserve M1) -> cache <c>min(5 min, rss_exp - 90 s)</c> shared between users.
 /// </summary>
 public sealed class SignedUrlResolver
 {
-    /// <summary>Marge avant <c>rss_exp</c>.</summary>
+    /// <summary>Margin before <c>rss_exp</c>.</summary>
     public static readonly TimeSpan ExpiryMargin = TimeSpan.FromSeconds(90);
 
-    /// <summary>Âge maximal d'un claim utilisé par la garde avant une résolution RSS.</summary>
+    /// <summary>Maximum age of a claim used by the guard before an RSS resolution.</summary>
     public static readonly TimeSpan ClaimFreshness = TimeSpan.FromSeconds(60);
 
     private const int MaxEntries = 256;
@@ -95,13 +95,13 @@ public sealed class SignedUrlResolver
     /// <summary>
     /// Initializes a new instance of the <see cref="SignedUrlResolver"/> class.
     /// </summary>
-    /// <param name="catalog">Catalogue Odysee (claim frais).</param>
-    /// <param name="locator">Voie RSS.</param>
+    /// <param name="catalog">Odysee catalog (fresh claim).</param>
+    /// <param name="locator">RSS route.</param>
     /// <param name="limiter">Budget.</param>
-    /// <param name="validator">Validation de la cible.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
-    /// <param name="time">Horloge (null = système).</param>
+    /// <param name="validator">Target validation.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="metrics">Counters (optional).</param>
+    /// <param name="time">Clock (null = system).</param>
     public SignedUrlResolver(
         IOdyseeCatalogApi catalog,
         IOdyseeStreamLocator locator,
@@ -121,12 +121,12 @@ public sealed class SignedUrlResolver
     }
 
     /// <summary>
-    /// Résout l'URL signée.
+    /// Resolves the signed URL.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <param name="commit">Mettre en cache dès la validation (faux pour la sonde : le cache attend un 206, RS-M9).</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Le résultat.</returns>
+    /// <param name="commit">Cache as soon as validated (false for the probe: the cache waits for a 206, RS-M9).</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The result.</returns>
     public async Task<SignedUrlResult> ResolveAsync(string claimId, bool commit, CancellationToken cancellationToken)
     {
         if (!ClaimAccessGuard.IsClaimId(claimId))
@@ -137,7 +137,7 @@ public sealed class SignedUrlResolver
         var now = _time.GetUtcNow();
         if (commit && HasProbeFailed(claimId))
         {
-            // Revue L7, F1 : sans 206 de la sonde, ni source lisible ni 302.
+            // Review L7, F1: without a probe 206, neither a readable source nor a 302.
             return Result(SignedUrlStatus.ProbeFailed, ClaimAccessReason.Allowed);
         }
 
@@ -147,13 +147,13 @@ public sealed class SignedUrlResolver
             _urls.TryRemove(claimId, out _);
             if (_negative.TryGetValue(claimId, out var failed) && failed.Until > now)
             {
-                // Revue L7, F2 : un échec récent est resservi sans appel réseau.
+                // Review L7, F2: a recent failure is served again without a network call.
                 return Result(failed.Status, ClaimAccessReason.Allowed);
             }
         }
 
-        // Le claim est relu s'il a plus de 60 s : la garde financière porte sur l'état courant (ADR-003 §9), y compris
-        // quand l'URL vient du cache (revue L7, F3).
+        // The claim is re-read if older than 60 s: the financial guard applies to the current state (ADR-003 §9), including
+        // when the URL comes from the cache (review L7, F3).
         OdyseeClaim? claim;
         try
         {
@@ -190,7 +190,7 @@ public sealed class SignedUrlResolver
         }
 
         SignedStreamUrl? located;
-        _logger.LogDebug("Résolution RSS de {ClaimId}", claimId);
+        _logger.LogDebug("RSS resolution of {ClaimId}", claimId);
         try
         {
             located = await _locator.LocateAsync(verified, cancellationToken).ConfigureAwait(false);
@@ -199,7 +199,7 @@ public sealed class SignedUrlResolver
         {
             if (ex.Kind is not (OdyseeApiErrorKind.CircuitOpen or OdyseeApiErrorKind.Transport or OdyseeApiErrorKind.Timeout))
             {
-                // La requête a atteint Odysee : le coût est engagé.
+                // The request reached Odysee: the cost is incurred.
                 _limiter.RecordResolution(claimId);
             }
 
@@ -209,7 +209,7 @@ public sealed class SignedUrlResolver
         _limiter.RecordResolution(claimId);
         if (located is null)
         {
-            _logger.LogWarning("Flux Odysee introuvable pour {ClaimId}", claimId);
+            _logger.LogWarning("Odysee stream not found for {ClaimId}", claimId);
             return Negative(claimId, SignedUrlStatus.NotFound, ClaimAccessReason.Allowed, now);
         }
 
@@ -217,7 +217,7 @@ public sealed class SignedUrlResolver
         if (refusal != RedirectRefusal.None)
         {
             _metrics?.Increment(PluginCounter.RedirectTargetsRejected);
-            _logger.LogWarning("Cible de redirection Odysee refusée pour {ClaimId} : {Refusal}", claimId, refusal);
+            _logger.LogWarning("Odysee redirect target refused for {ClaimId}: {Refusal}", claimId, refusal);
             return Negative(claimId, SignedUrlStatus.InvalidTarget, ClaimAccessReason.Allowed, now);
         }
 
@@ -238,10 +238,10 @@ public sealed class SignedUrlResolver
     }
 
     /// <summary>
-    /// Met en cache une URL signée validée (après le 206 de la sonde, le cas échéant).
+    /// Caches a validated signed URL (after the probe's 206, where applicable).
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <param name="result">Résultat <see cref="SignedUrlStatus.Ok"/>.</param>
+    /// <param name="result">Result <see cref="SignedUrlStatus.Ok"/>.</param>
     public void Commit(string claimId, SignedUrlResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -271,8 +271,8 @@ public sealed class SignedUrlResolver
     }
 
     /// <summary>
-    /// Note qu'une sonde n'a pas obtenu de 206 direct (revue L7, F1) : pendant 10 min, ce claim n'a plus de source
-    /// lisible et le point loopback répond 404. L'URL en cache éventuelle est oubliée.
+    /// Notes that a probe did not get a direct 206 (review L7, F1): for 10 min, this claim has no readable source
+    /// and the loopback endpoint answers 404. Any cached URL is forgotten.
     /// </summary>
     /// <param name="claimId">Claim.</param>
     public void NoteProbeFailure(string claimId)
@@ -290,13 +290,13 @@ public sealed class SignedUrlResolver
         _urls.TryRemove(claimId, out _);
     }
 
-    /// <summary>Indique si la sonde de ce claim a échoué (sans 206) récemment.</summary>
+    /// <summary>Tells whether this claim's probe recently failed (without a 206).</summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>Vrai si la mémoire d'échec est active.</returns>
+    /// <returns>True if the failure memory is active.</returns>
     public bool HasProbeFailed(string claimId)
         => _probeFailed.TryGetValue(claimId, out var until) && until > _time.GetUtcNow();
 
-    /// <summary>Oublie l'URL signée d'un claim.</summary>
+    /// <summary>Forgets a claim's signed URL.</summary>
     /// <param name="claimId">Claim.</param>
     public void Invalidate(string claimId) => _urls.TryRemove(claimId, out _);
 
@@ -341,7 +341,7 @@ public sealed class SignedUrlResolver
             return Negative(claimId, SignedUrlStatus.InvalidTarget, ClaimAccessReason.Allowed, now);
         }
 
-        _logger.LogWarning("Résolution Odysee en échec : {Kind}", ex.Kind);
+        _logger.LogWarning("Odysee resolution failed: {Kind}", ex.Kind);
         return Negative(claimId, SignedUrlStatus.UpstreamError, ClaimAccessReason.Allowed, now);
     }
 

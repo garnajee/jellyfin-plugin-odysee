@@ -21,34 +21,34 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
 
-/// <summary>Mode d'orientation des clients vers le relais (ADR-003 §1).</summary>
+/// <summary>Mode for steering clients to the relay (ADR-003 §1).</summary>
 public enum PlaybackPathMode
 {
-    /// <summary>Drapeaux (défaut, VÉRIFIÉ sur le Web) : <c>Path</c> nul, <c>SupportsDirectStream=true</c>.</summary>
+    /// <summary>Flags (default, VERIFIED on Web): null <c>Path</c>, <c>SupportsDirectStream=true</c>.</summary>
     Flags,
 
-    /// <summary>Repli (essai H8) : <c>Path</c> = relais natif avec le jeton du demandeur, sur la copie de la réponse.</summary>
+    /// <summary>Fallback (trial H8): <c>Path</c> = native relay with the requester's token, on the response copy.</summary>
     PathApiKey,
 }
 
 /// <summary>
-/// Filtre de <c>Items/{itemId}/PlaybackInfo</c> (GET et POST) pour les éléments Odysee (ADR-003 §1, §7, §8 ; RS-M2,
+/// Filter for <c>Items/{itemId}/PlaybackInfo</c> (GET and POST) for Odysee items (ADR-003 §1, §7, §8; RS-M2,
 /// RS-M5).
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>Avant l'action : réservation du budget pour l'utilisateur du principal (jamais pour une clé API, un
-/// anonyme ou un <c>userId</c> désignant quelqu'un d'autre) ; l'action n'est jamais court-circuitée.</item>
-/// <item>Après l'action (même si un autre filtre a court-circuité) : chaque source Odysee de la réponse est
-/// remplacée par sa copie, puis <c>Path</c>, <c>RequiredHttpHeaders</c> et <c>TranscodingUrl</c> sont effacés, erreurs
-/// comprises ; l'éligibilité est lue dans le <c>SupportsDirectPlay</c> calculé par le serveur avant réécriture.</item>
-/// <item>Erreurs : <c>NotAllowed</c> (indisponible ou garde), <c>RateLimitExceeded</c> (budget),
-/// <c>NoCompatibleStream</c> (profil incompatible, sans <c>TranscodingUrl</c>).</item>
+/// <item>Before the action: budget reservation for the principal's user (never for an API key, an
+/// anonymous caller or a <c>userId</c> designating someone else); the action is never short-circuited.</item>
+/// <item>After the action (even if another filter short-circuited): each Odysee source of the response is
+/// replaced by its copy, then <c>Path</c>, <c>RequiredHttpHeaders</c> and <c>TranscodingUrl</c> are cleared, errors
+/// included; eligibility is read from the <c>SupportsDirectPlay</c> computed by the server before rewriting.</item>
+/// <item>Errors: <c>NotAllowed</c> (unavailable or guard), <c>RateLimitExceeded</c> (budget),
+/// <c>NoCompatibleStream</c> (incompatible profile, without <c>TranscodingUrl</c>).</item>
 /// </list>
 /// </remarks>
 public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResultFilter
 {
-    /// <summary>Clé de <c>HttpContext.Items</c> portant la décision prise avant l'action.</summary>
+    /// <summary>Key of <c>HttpContext.Items</c> carrying the decision made before the action.</summary>
     public const string StateItemKey = "Odysee.PlaybackInfo.State";
 
     private static readonly HashSet<string> _actions = new(StringComparer.Ordinal) { "GetPlaybackInfo", "GetPostedPlaybackInfo" };
@@ -64,12 +64,12 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
     /// <summary>
     /// Initializes a new instance of the <see cref="PlaybackInfoFilter"/> class.
     /// </summary>
-    /// <param name="gate">Identification des éléments.</param>
+    /// <param name="gate">Item identification.</param>
     /// <param name="limiter">Budget.</param>
-    /// <param name="configuration">Configuration (mode d'orientation).</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
-    /// <param name="userManager">Utilisateurs (visibilité de l'élément).</param>
+    /// <param name="configuration">Configuration (steering mode).</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="metrics">Counters (optional).</param>
+    /// <param name="userManager">Users (item visibility).</param>
     public PlaybackInfoFilter(PlaybackGate gate, RateLimiter limiter, IPluginConfigurationAccessor configuration, ILogger<PlaybackInfoFilter> logger, IUserManager userManager, PluginMetrics? metrics = null)
         : this(gate, limiter, configuration, logger, userManager, metrics, null)
     {
@@ -140,12 +140,12 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
                         _metrics?.Increment(PluginCounter.PlaybackRateLimited);
                     }
 
-                    _logger.LogInformation("PlaybackInfo Odysee {ItemId} : {Error}", state.Target.Item.Id, code);
+                    _logger.LogInformation("Odysee PlaybackInfo {ItemId}: {Error}", state.Target.Item.Id, code);
                 }
             }
             else if (response.MediaSources?.Any(IsOdyseeSource) == true)
             {
-                // Défense en profondeur : une source Odysee ne sort jamais avec son adresse loopback ni son marqueur.
+                // Defense in depth: an Odysee source never leaves with its loopback address or its marker.
                 response.MediaSources = response.MediaSources.Select(m => IsOdyseeSource(m) ? Clean(Copy(m)) : m).ToList();
             }
         }
@@ -158,14 +158,14 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
     }
 
     /// <summary>
-    /// Réécriture pure (testable). Ne modifie jamais une instance reçue : chaque source est remplacée par sa copie.
+    /// Pure rewrite (testable). Never modifies a received instance: each source is replaced by its copy.
     /// </summary>
-    /// <param name="response">Réponse.</param>
-    /// <param name="error">Erreur imposée par le plugin (null : décision d'après les sources).</param>
-    /// <param name="mode">Mode d'orientation.</param>
-    /// <param name="itemId">Élément.</param>
-    /// <param name="publicBase">Adresse publique vue par le client (mode <see cref="PlaybackPathMode.PathApiKey"/>).</param>
-    /// <param name="token">Jeton du demandeur (mode <see cref="PlaybackPathMode.PathApiKey"/>), null si aucun utilisateur.</param>
+    /// <param name="response">Response.</param>
+    /// <param name="error">Error imposed by the plugin (null: decision based on the sources).</param>
+    /// <param name="mode">Steering mode.</param>
+    /// <param name="itemId">Item.</param>
+    /// <param name="publicBase">Public address seen by the client (<see cref="PlaybackPathMode.PathApiKey"/> mode).</param>
+    /// <param name="token">Requester's token (<see cref="PlaybackPathMode.PathApiKey"/> mode), null if no user.</param>
     public static void Rewrite(PlaybackInfoResponse response, PlaybackErrorCode? error, PlaybackPathMode mode, Guid itemId, string publicBase, string? token)
     {
         ArgumentNullException.ThrowIfNull(response);
@@ -173,7 +173,7 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
         var anyEligible = false;
         foreach (var source in sources)
         {
-            // Valeur calculée par le serveur (profil du client) AVANT toute réécriture (L0.2).
+            // Value computed by the server (client profile) BEFORE any rewriting (L0.2).
             var eligible = source.SupportsDirectPlay && error is null;
             Clean(source);
             if (eligible && mode == PlaybackPathMode.PathApiKey)
@@ -210,9 +210,9 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
         response.ErrorCode ??= error ?? (anyEligible ? null : PlaybackErrorCode.NoCompatibleStream);
     }
 
-    /// <summary>Copie profonde d'une source (sérialisation puis désérialisation, comme l'hôte).</summary>
+    /// <summary>Deep copy of a source (serialization then deserialization, like the host).</summary>
     /// <param name="source">Source.</param>
-    /// <returns>La copie.</returns>
+    /// <returns>The copy.</returns>
     public static MediaSourceInfo Copy(MediaSourceInfo source)
         => JsonSerializer.Deserialize<MediaSourceInfo>(JsonSerializer.SerializeToUtf8Bytes(source)) ?? new MediaSourceInfo();
 
@@ -249,22 +249,22 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
         if (requested is null && context.ActionArguments.TryGetValue("playbackInfoDto", out var dto)
             && dto?.GetType().GetProperty("UserId")?.GetValue(dto) is Guid bodyUser && !bodyUser.Equals(Guid.Empty))
         {
-            // PlaybackInfoDto est dans Jellyfin.Api (non publié sur NuGet) : lecture par réflexion.
+            // PlaybackInfoDto is in Jellyfin.Api (not published on NuGet): read by reflection.
             requested = bodyUser;
         }
 
-        // RS-M5 : identité du seul principal ; un userId désignant quelqu'un d'autre est traité en anonyme.
+        // RS-M5: identity of the principal only; a userId designating someone else is treated as anonymous.
         var userId = principal is { } p && (requested is null || requested.Value.Equals(p)) ? p : (Guid?)null;
         if (target.Unavailable)
         {
             return new PlaybackInfoState(target, userId) { Error = PlaybackErrorCode.NotAllowed };
         }
 
-        // Revue L7, F4 : l'élément doit être visible de l'utilisateur AVANT toute réservation de budget.
+        // Review L7, F4: the item must be visible to the user BEFORE any budget reservation.
         var user = userId is { } uid ? _userManager.GetUserById(uid) : null;
         if (userId is null || user is null || !_isVisible(target.Item, user))
         {
-            // Clé API, autre utilisateur ou élément invisible : aucun budget par utilisateur, mais un compteur global.
+            // API key, other user or invisible item: no per-user budget, but a global counter.
             return _limiter.TryCountAnonymousPlaybackInfo()
                 ? new PlaybackInfoState(target, null)
                 : new PlaybackInfoState(target, null) { Error = PlaybackErrorCode.RateLimitExceeded };
@@ -282,7 +282,7 @@ public sealed class PlaybackInfoFilter : IAsyncActionFilter, IAsyncAlwaysRunResu
             return new PlaybackInfoState(target, userId);
         }
 
-        _logger.LogWarning("Lecture Odysee limitée pour l'utilisateur {User} : {Admission}", userKey, admission);
+        _logger.LogWarning("Odysee playback limited for user {User}: {Admission}", userKey, admission);
         return new PlaybackInfoState(target, userId) { Error = PlaybackErrorCode.RateLimitExceeded };
     }
 
