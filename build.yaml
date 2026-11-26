@@ -17,7 +17,9 @@ changelog: |-
   - Subscriptions now lists one folder per hearted channel (sorted by name, up to 100), each with that channel's latest free videos.
   - Administrators can turn Odysee off for selected users (Dashboard > Plugins > Odysee > Users). Their private channel, history playlist and hearts are deleted; turning it back on gives a new, empty channel.
   - Language setting (English by default, or French) for the admin page, folder names, history playlist and "unavailable" labels.
-  - The PG-13 rating is removed: Odysee items are now unrated (mature-tagged content is still excluded). A profile that blocks unrated items will not see Odysee content.
+  - The PG-13 rating is removed: Odysee items, the Odysee channel and the history playlists are now unrated (mature-tagged content is still excluded). A profile that blocks unrated items will not see Odysee content.
+  - Switching the language back and forth renames the folders every time.
+  - A watched video that comes back in "Kept" (after removing a channel heart) returns to the history playlist within a minute.
   - Upgrade note: existing folder names, labels and the history playlist switch to English unless French is chosen.
 
   v0.2.0: private channels, favourite channels, subscriptions and ody: search.

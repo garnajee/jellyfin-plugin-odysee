@@ -13,7 +13,24 @@ Odysee calls: 27 `Catalog` calls in total, 0 `Search`, 0 `Stream`. 20 of them co
 alice's "Channels" folder (see 3, observation O1). No stream was read, not even `Range: bytes=0-1`; playback is
 unchanged since v0.2. This file contains no password or token. Ids are truncated.
 
-## Summary
+## Fixes after this validation (2026-11-26)
+
+Branch `feat/v0.3-ux`, commits `6a821a8`..`fca126e`. ZIP rebuilt with `CI=true VERSION=0.3.0 scripts/package.sh`
+(final SHA-256 `6da7a5b3…`), reinstalled the same way (DLL + `meta.json` replaced in `Odysee_0.3.0.0`, 0755/0644,
+`docker restart`). Final state: v0.3.0.0 `Active`, `Language=en`, `LanguageEpoch=2`, `ItemRatingVersion=2`,
+`DisabledUserIds` empty, users admin, alice, bob (the throwaway user `dave` was created then deleted). Odysee calls
+during these checks: at most 3 `Catalog` calls per server run (dave's first Trending listing, alice's Subscriptions
+re-listings), 0 `Search`, 0 `Stream`.
+
+| # | Fix | Verified in the container |
+|---|---|---|
+| D1 | `configPage.html`: string form `createElement('input', 'emby-checkbox')`; "Save users" disabled until the list is rendered (also during a save and after a failed reload); visible "Could not load users" message (en/fr) and `console.error`; users loaded even if the settings or statistics fail. Server guard already present (`UserIds` missing or null → 400, covered by `DisabledUsersTests`). Static test in `AdminControllerTests` (no options-object `createElement`, button starts disabled, message in both languages) | **Yes** (Playwright, admin login, Chromium 1254): 4 rows (admin, alice, bob, dave), `is="emby-checkbox"` and upgraded, all ticked. Unticking dave and saving showed the native confirmation, then dave `Disabled`, `HasChannel=false`, his slot 2 purged (6 items + history playlist). Re-ticking and saving re-enabled him without confirmation. 0 console error, 0 page error. With `GET /Odysee/Admin/Users` forced to 500 (route interception): message shown, 0 row, button disabled, a forced click posts nothing. `POST …/Users/Disabled` with `{}`, `{"UserIds":null}`, `{"ConfirmPurge":true}`: 400 each, nothing changed |
+| D2 | `LanguageEpoch` (plugin-managed, never taken from a request, +1 when the normalized language changes) is part of `DataVersion` (`8-<language>-<epoch>`) | **Yes**: alice's root listed at 07:44:36 (en), 07:44:39 (fr), 07:44:42 (en): renamed both ways each time, same 6 Ids. A forged `LanguageEpoch=999` in the POSTed configuration was ignored (epoch 0 → 1 → 2). `DisabledUserIds` preserved. 0 Odysee call |
+| D3 + R1 | `StoredItemMaintenance` rating cleanup version 2: also unrates the channel entity of every slot and the history playlists registered for the slots, saved with `UpdateToRepositoryAsync` (which also rewrites `playlist.xml`) | **Yes for the playlists**: log `Odysee channels and history playlists unrated: 2`; `08ef0c92` and `afd12e47` have `OfficialRating` and `InheritedParentalRatingValue` NULL in the database and no `ContentRating` in their `playlist.xml`. **Channel entities: unit test only**, the 32 entities were already NULL since the manual "Refresh channels" run, and an administrator cannot edit another user's private channel through the API (404). The orphan v0.2 playlist `c1c57a05` (R2, not registered for a slot, never matched by name) keeps `PG-13` |
+| O2 | Root cause: `ILibraryManager.ItemAdded`/`ItemUpdated` are never raised for channel items (`LibraryManager.cs` L2504-2512, L2732-2740, v12.4: `SourceType != Library` is skipped), so the history handlers on those events were dead code (removed). Two more causes found in the container: `IUserDataManager.GetUserData` reads only the rows held by the item object, empty on a recreated video (`UserDataManager.cs` L369-375), and the cached playlist object (`GetItemById`) kept the links the database had dropped when the videos were deleted, so the playlist looked up to date. Fixes: `HistoryResyncSignal` raised by `RetentionService` after each "Kept" listing (debounced pass, then a second pass 2 min later); `GetUserDataBatch`; playlist entries read through `IPlaylistManager.GetPlaylistForUser` (like `GET /Playlists/{id}/Items`), stale cached links removed with the others | **Yes**, final build: alice's history had 7 videos; heart removed at 08:09:50 → 2 left (the 5 videos of the sub-folder deleted, `404`); `Retention (removed)` at 08:10:23, resync requested, 7 watched at 08:10:33, playlist back to 7 entries (no duplicate) at 08:10:34, without any user-data save. The earlier builds failed this check, which led to the two extra fixes |
+| R3 | Purge: `DeleteFileLocation=true` only when the playlist folder sits directly in the host's playlists folder (`BasePluginFolder`, `CollectionType=playlists`) and holds nothing but `playlist.xml` (no symlink); otherwise unchanged | **Yes**: dave's folder `playlists/Odysee history1` was deleted with his playlist (`Deleting item path, Type: Playlist`); the other 4 folders are untouched. The older leftover `playlists/Odysee history` (bob's, purged by the previous build) is still on disk |
+| O1 | Not changed: the first listing of "Channels" still makes one `Catalog` call per channel folder for the thumbnails | Documented only |
+
 
 | # | Scenario | Verdict |
 |---|---|---|
@@ -255,7 +272,7 @@ sqlite3 -readonly "file:docker/test/config/data/data/jellyfin.db?mode=ro" \
 
 ## Residues
 
-1. **D1**, **D2**, **D3** above: not fixed.
+1. **D1**, **D2**, **D3**, **O2**, **R1** (registered playlists) and **R3**: fixed on 2026-11-26, see the table at the top.
 2. **R1**: the 3 "Odysee history" playlists (`c1c57a05`, `08ef0c92`, `afd12e47`) are still `PG-13` in the database.
    - Cause: the host sets a playlist's rating from its children (`PlaylistMetadataService`
      `EnableUpdatingOfficialRatingFromChildren`, L49). `BaseItem.UpdateRatingToItems` (L3021, v12.4) keeps the
@@ -268,7 +285,8 @@ sqlite3 -readonly "file:docker/test/config/data/data/jellyfin.db?mode=ro" \
    (`src/Jellyfin.Plugin.Odysee/Catalog/PrivateChannelMaintenance.cs` L126). That leaves
    `/config/data/data/playlists/Odysee history/playlist.xml` on disk, with the former owner's `OwnerUserId` and no
    items. The playlist did not come back after a restart. NOT VERIFIED: after a full library scan.
-5. Test state left behind: alice's heart on "Mental Outlaw" (Subscriptions has 1 sub-folder); `c4787034` marked
+5. Test state left behind (2026-11-26 update: alice's heart on "Mental Outlaw" was removed again by the O2 check, and
+   7 of her videos are watched): alice's heart on "Mental Outlaw" (Subscriptions has 1 sub-folder); `c4787034` marked
    played and kept; bob marked `b4cbe603` played (since purged); two manual "Refresh channels" runs; bob's folder
    Ids are new (two disable/re-enable cycles); alice's root folders are back to English (admin's were never listed in
    French).
