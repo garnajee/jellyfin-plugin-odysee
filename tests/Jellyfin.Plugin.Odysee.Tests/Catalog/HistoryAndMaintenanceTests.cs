@@ -32,8 +32,56 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     }
 
     // ----- historique -----
-    private HistoryPlaylistService History(FakeHistoryHost host, FakeSettings? settings = null)
-        => new(host, _slots.ChannelDirectory, Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<IUserDataManager>((_, _) => null), NullLogger<HistoryPlaylistService>.Instance, _time, settings);
+    private HistoryPlaylistService History(FakeHistoryHost host, FakeSettings? settings = null, TimeProvider? time = null, HistoryResyncSignal? resync = null)
+        => new(host, _slots.ChannelDirectory, Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<IUserDataManager>((_, _) => null), NullLogger<HistoryPlaylistService>.Instance, time ?? _time, settings, resync);
+
+    [Fact]
+    public async Task ResyncSignal_IsWired_OnStart_AndIgnoresSlotsWithoutScope()
+    {
+        var signal = new HistoryResyncSignal();
+        using var history = History(new FakeHistoryHost { Owner = PrivateFixture.Owner }, resync: signal);
+        await history.StartAsync(CancellationToken.None);
+        try
+        {
+            signal.Request(31); // free slot: ignored, never throws
+            signal.Request(-1);
+            Assert.Null(history.LastScheduled);
+            signal.Request(0);
+            Assert.NotNull(history.LastScheduled);
+            Assert.NotNull(history.LastLateScheduled);
+        }
+        finally
+        {
+            await history.StopAsync(CancellationToken.None);
+        }
+
+        signal.Request(0); // unsubscribed on stop: nothing scheduled any more
+    }
+
+    [Fact]
+    public async Task Resync_AddsARecreatedWatchedVideo_AfterTheDebounce_AndAgainAfterTheLatePass()
+    {
+        // O2 (v0.3.0 container validation): the watched video came back under "Kept" but stayed out of the history.
+        var first = Guid.NewGuid();
+        var recreated = Guid.NewGuid();
+        var host = new FakeHistoryHost { Owner = PrivateFixture.Owner, Watched = new[] { first } };
+        var time = new ManualTimeProvider();
+        using var history = History(host, time: time);
+        Assert.True(await history.SyncAsync(0, CancellationToken.None));
+
+        host.Watched = new[] { recreated, first }; // user data reattached to the recreated video
+        history.RequestResync(0);
+        await time.FireAsync(HistoryPlaylistService.Debounce);
+        await history.LastScheduled!;
+        Assert.Equal(new[] { recreated, first }, host.Entries);
+
+        host.Watched = new[] { first, recreated }; // user data reattached only later: caught by the late pass
+        await time.FireAsync(HistoryPlaylistService.LateResync);
+        await history.LastLateScheduled!;
+        await time.FireAsync(HistoryPlaylistService.Debounce);
+        await history.LastScheduled!;
+        Assert.Equal(new[] { first, recreated }, host.Entries);
+    }
 
     [Fact]
     public async Task History_IsNamedInTheConfiguredLanguage_AndRenamedInPlace_OnALanguageChange()
@@ -383,6 +431,61 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
 
         public void ForgetSlot(int slot)
         {
+        }
+    }
+
+    /// <summary>Clock whose timers fire only when the test fires them, by due time.</summary>
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private readonly List<(TimeSpan Due, TimerCallback Callback, object? State)> _timers = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            lock (_timers)
+            {
+                _timers.Add((dueTime, callback, state));
+            }
+
+            return new NoTimer();
+        }
+
+        /// <summary>Waits until a timer with this due time is created (5 s at most), then fires it.</summary>
+        public async Task FireAsync(TimeSpan due)
+        {
+            for (var i = 0; i < 500; i++)
+            {
+                (TimeSpan Due, TimerCallback Callback, object? State)? found = null;
+                lock (_timers)
+                {
+                    var index = _timers.FindIndex(t => t.Due == due);
+                    if (index >= 0)
+                    {
+                        found = _timers[index];
+                        _timers.RemoveAt(index);
+                    }
+                }
+
+                if (found is { } timer)
+                {
+                    timer.Callback(timer.State);
+                    return;
+                }
+
+                await Task.Delay(10);
+            }
+
+            throw new TimeoutException("No timer due in " + due);
+        }
+
+        private sealed class NoTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 }

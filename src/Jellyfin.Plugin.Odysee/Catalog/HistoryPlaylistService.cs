@@ -21,7 +21,8 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 /// through <see cref="IPlaylistManager"/> (VERIFIED spike v0.2 S6: visible only to the owner, persistent). It
 /// references, most recent first, all the videos of the user's private channel that they started or watched,
 /// whatever their origin (Trending, Recent, Search, Kept). Updated after
-/// <c>UserDataSaved</c> (debounced per slot) and rebuilt at startup then every 6 h.
+/// <c>UserDataSaved</c> (debounced per slot), after <see cref="HistoryResyncSignal"/> (a video recreated under "Kept":
+/// right away, then once more after <see cref="LateResync"/>) and rebuilt at startup then every 6 h.
 /// <para>
 /// <c>AddItemToPlaylistAsync</c> accepts the item of another user's channel (spike S6): only items of the slot's
 /// channel, authentic for its scope, are added.
@@ -38,16 +39,24 @@ public sealed class HistoryPlaylistService : BackgroundService
     /// <summary>Period of the full rebuild.</summary>
     public static readonly TimeSpan Period = TimeSpan.FromHours(6);
 
+    /// <summary>
+    /// Second resynchronization after a <see cref="HistoryResyncSignal"/>: the user data of a recreated video (same Id)
+    /// is reattached by the metadata refresh the host queues after creating it (<c>ChannelManager.cs</c> L1187-1190,
+    /// <c>MetadataService.SaveItemAsync</c> L312-318, v12.4), which may complete after the first, debounced pass.
+    /// </summary>
+    public static readonly TimeSpan LateResync = TimeSpan.FromMinutes(2);
+
     private readonly IHistoryHost _host;
     private readonly PrivateChannelDirectory _directory;
     private readonly IUserDataManager _userDataManager;
-    private readonly ILibraryManager? _libraryManager;
+    private readonly HistoryResyncSignal? _resync;
     private readonly ILogger<HistoryPlaylistService> _logger;
     private readonly TimeProvider _time;
     private readonly IOdyseeSettings? _settings;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
     private readonly int[] _pending = new int[Domain.ItemIdentity.MaxSlots];
+    private readonly int[] _latePending = new int[Domain.ItemIdentity.MaxSlots];
     private string? _language;
 
     /// <summary>
@@ -59,11 +68,11 @@ public sealed class HistoryPlaylistService : BackgroundService
     /// <param name="logger">Logger.</param>
     /// <param name="time">Clock.</param>
     /// <param name="settings">Settings.</param>
-    /// <param name="libraryManager">Library: a recreated (Kept) or refreshed (attached UserData) video
-    /// triggers the update again, because deleting an item removes it from playlists.</param>
-    public HistoryPlaylistService(IHistoryHost host, PrivateChannelDirectory directory, IUserDataManager userDataManager, ILogger<HistoryPlaylistService> logger, TimeProvider time, IOdyseeSettings? settings = null, ILibraryManager? libraryManager = null)
+    /// <param name="resync">Resynchronization requests: a video recreated under "Kept" triggers the update again, because
+    /// deleting an item removes it from playlists (the host raises no library event for channel items).</param>
+    public HistoryPlaylistService(IHistoryHost host, PrivateChannelDirectory directory, IUserDataManager userDataManager, ILogger<HistoryPlaylistService> logger, TimeProvider time, IOdyseeSettings? settings = null, HistoryResyncSignal? resync = null)
     {
-        _libraryManager = libraryManager;
+        _resync = resync;
         _host = host;
         _directory = directory;
         _userDataManager = userDataManager;
@@ -74,6 +83,9 @@ public sealed class HistoryPlaylistService : BackgroundService
 
     /// <summary>Gets the last scheduled update (tests).</summary>
     internal Task? LastScheduled { get; private set; }
+
+    /// <summary>Gets the last scheduled late resynchronization (tests).</summary>
+    internal Task? LastLateScheduled { get; private set; }
 
     /// <summary>
     /// Name of the playlist in the configured language (neutral: it appears in clear on disk).
@@ -95,10 +107,9 @@ public sealed class HistoryPlaylistService : BackgroundService
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved += OnUserDataSaved;
-        if (_libraryManager is not null)
+        if (_resync is not null)
         {
-            _libraryManager.ItemAdded += OnItemChanged;
-            _libraryManager.ItemUpdated += OnItemChanged;
+            _resync.Requested += OnResyncRequested;
         }
 
         _language = _settings?.Language;
@@ -110,10 +121,9 @@ public sealed class HistoryPlaylistService : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved -= OnUserDataSaved;
-        if (_libraryManager is not null)
+        if (_resync is not null)
         {
-            _libraryManager.ItemAdded -= OnItemChanged;
-            _libraryManager.ItemUpdated -= OnItemChanged;
+            _resync.Requested -= OnResyncRequested;
         }
 
         ConfigurationEvents.Applied -= OnConfigurationApplied;
@@ -147,6 +157,39 @@ public sealed class HistoryPlaylistService : BackgroundService
                 await Task.Delay(Debounce, _time, _stopping.Token).ConfigureAwait(false);
                 Interlocked.Exchange(ref _pending[slot], 0);
                 await SyncAsync(slot, _stopping.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Server shutdown.
+            }
+        });
+    }
+
+    /// <summary>
+    /// Resynchronizes a slot after its stored videos changed: debounced pass now, then a single later pass
+    /// (<see cref="LateResync"/>) once the host has reattached the user data of recreated videos.
+    /// </summary>
+    /// <param name="slot">Slot.</param>
+    internal void RequestResync(int slot)
+    {
+        if (slot < 0 || slot >= _pending.Length || _directory.Slots.Scope(slot) is null)
+        {
+            return;
+        }
+
+        Schedule(slot);
+        if (Interlocked.Exchange(ref _latePending[slot], 1) == 1)
+        {
+            return;
+        }
+
+        LastLateScheduled = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(LateResync, _time, _stopping.Token).ConfigureAwait(false);
+                Interlocked.Exchange(ref _latePending[slot], 0);
+                Schedule(slot);
             }
             catch (OperationCanceledException)
             {
@@ -267,20 +310,15 @@ public sealed class HistoryPlaylistService : BackgroundService
         }
     }
 
-    private void OnItemChanged(object? sender, ItemChangeEventArgs e)
+    private void OnResyncRequested(object? sender, HistoryResyncEventArgs e)
     {
         try
         {
-            if (e.Item is { IsFolder: false } item
-                && _directory.SlotOfChannel(item.ChannelId) is { } slot
-                && _directory.Slots.Scope(slot) is not null)
-            {
-                Schedule(slot);
-            }
+            RequestResync(e.Slot);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogWarning("Odysee history: event ignored ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Odysee history: resynchronization request ignored ({ErrorType})", ex.GetType().Name);
         }
     }
 

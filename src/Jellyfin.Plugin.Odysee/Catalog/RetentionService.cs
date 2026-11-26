@@ -46,6 +46,7 @@ public sealed class RetentionService : BackgroundService
     private readonly CancellationTokenSource _stopping = new();
     private readonly int[] _pending = new int[ItemIdentity.MaxSlots];
     private readonly IOdyseeSettings? _settings;
+    private readonly HistoryResyncSignal? _history;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionService"/> class.
@@ -61,6 +62,7 @@ public sealed class RetentionService : BackgroundService
     /// <param name="logger">Logger.</param>
     /// <param name="time">Clock.</param>
     /// <param name="settings">Settings (general switch).</param>
+    /// <param name="history">History resynchronization, requested after each "Kept" listing (recreated videos).</param>
     public RetentionService(
         RetentionRegistries registries,
         IRetentionHost host,
@@ -72,8 +74,9 @@ public sealed class RetentionService : BackgroundService
         RecentErrors errors,
         ILogger<RetentionService> logger,
         TimeProvider time,
-        IOdyseeSettings? settings = null)
-        : this(registries, host, identity, verifier, libraryManager, userDataManager, directory, errors, logger, time, null, settings)
+        IOdyseeSettings? settings = null,
+        HistoryResyncSignal? history = null)
+        : this(registries, host, identity, verifier, libraryManager, userDataManager, directory, errors, logger, time, null, settings, history)
     {
     }
 
@@ -89,8 +92,10 @@ public sealed class RetentionService : BackgroundService
         ILogger<RetentionService> logger,
         TimeProvider time,
         Func<TimeSpan, CancellationToken, Task>? delay,
-        IOdyseeSettings? settings = null)
+        IOdyseeSettings? settings = null,
+        HistoryResyncSignal? history = null)
     {
+        _history = history;
         _registries = registries;
         _host = host;
         _identity = identity;
@@ -226,6 +231,10 @@ public sealed class RetentionService : BackgroundService
             await _registries.For(slot).FlushAsync(cancellationToken).ConfigureAwait(false);
             var children = await _host.RefreshKeptAsync(slot, cancellationToken).ConfigureAwait(false);
             _logger.LogInformation("Retention ({Reason}): slot {Slot}, {Count} items", reason, slot, children);
+
+            // A recreated video (same Id) was removed from the history playlist when it was deleted, and the host raises
+            // no library event for channel items: the history is resynchronized explicitly (O2).
+            _history?.Request(slot);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

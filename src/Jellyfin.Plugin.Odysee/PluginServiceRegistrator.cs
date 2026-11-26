@@ -113,6 +113,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<RetentionRegistries>();
         serviceCollection.AddSingleton<IRetentionHost, RetentionHost>();
         serviceCollection.AddSingleton<RetentionCatalog>();
+        serviceCollection.AddSingleton<HistoryResyncSignal>();
         serviceCollection.AddHostedService<RetentionService>();
 
         // Channels, favorites and Subscriptions (v0.2.0 step B, ADR-002 §10): per-slot registry, Jellyfin heart read by

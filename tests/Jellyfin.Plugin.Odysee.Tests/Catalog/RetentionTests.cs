@@ -75,7 +75,7 @@ public sealed class RetentionTests : IDisposable
         return registry;
     }
 
-    private RetentionService NewService(Func<TimeSpan, CancellationToken, Task>? delay = null)
+    private RetentionService NewService(Func<TimeSpan, CancellationToken, Task>? delay = null, HistoryResyncSignal? history = null)
     {
         var service = new RetentionService(
             Set,
@@ -88,7 +88,9 @@ public sealed class RetentionTests : IDisposable
             _errors,
             NullLogger<RetentionService>.Instance,
             _time,
-            delay ?? ((_, _) => Task.CompletedTask));
+            delay ?? ((_, _) => Task.CompletedTask),
+            null,
+            history);
         _services.Add(service);
         return service;
     }
@@ -286,6 +288,23 @@ public sealed class RetentionTests : IDisposable
         _identity.IsAvailable = false;
         await service.RefreshAsync(0, "test", default);
         Assert.Empty(_host.Refreshes);
+    }
+
+    [Fact]
+    public async Task KeptListing_RequestsAHistoryResync_ForThatSlotOnly_AndNeverOnFailure()
+    {
+        // O2 (v0.3.0 container validation): a video recreated under "Kept" raises no library event (channel item).
+        var signal = new HistoryResyncSignal();
+        var requested = new List<int>();
+        signal.Requested += (_, e) => requested.Add(e.Slot);
+        var service = NewService(history: signal);
+
+        await service.RefreshAsync(0, "removed", default);
+        Assert.Equal(new[] { 0 }, requested);
+
+        _host.Fail = true;
+        await service.RefreshAsync(0, "removed", default);
+        Assert.Equal(new[] { 0 }, requested);
     }
 
     [Fact]
