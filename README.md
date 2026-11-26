@@ -3,7 +3,7 @@
 Browse, search and watch free [Odysee](https://odysee.com) videos from your Jellyfin 12 server, with Jellyfin's own resume and watch history. No transcoding, no full downloads.
 
 > [!NOTE]
-> **v0.3.0 — private per-user channels, per-channel subscriptions, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
+> **v0.4.0 — private per-user channels, optional Trending/Recent, channel-only search, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
 > are not validated yet, and per-user Odysee sign-in is not available. See [Limitations](#limitations).
 
 ## Contents
@@ -156,6 +156,7 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 | Catalogue, thumbnails, search, playback, admin page | ✅ Done (v0.1.0) |
 | Private per-user channels, history playlist, favourite channels, `ody:` search | ✅ Done (v0.2.0) |
 | Subscriptions per channel, per-user switch, English/French admin and folders | ✅ Done (v0.3.0) |
+| Optional Trending/Recent folders, channel-only search prefix | ✅ Done (v0.4.0) |
 | Optional Trending/Recent folders, channel-only search (`ody-chan:`) | 🚧 In progress (v0.4.0) |
 | Android / Android TV validation | ⏳ Pending hands-on tests |
 | Per-user Odysee sign-in | ⏳ Waiting for an OAuth client ID from Odysee |
