@@ -56,7 +56,8 @@ public interface IPrivateChannelMaintenanceHost
 
     /// <summary>
     /// Deletes the history playlist of a released slot (v0.3.0: the owner may still exist, e.g. a disabled user, so the
-    /// host does not delete it), like <c>PlaylistManager.RemovePlaylistsAsync</c> (L575-600, v12.4).
+    /// host does not delete it), like <c>PlaylistManager.RemovePlaylistsAsync</c> (L575-600, v12.4), and also its folder on
+    /// disk when that folder holds nothing but the playlist file (see <see cref="PrivateChannelMaintenanceHost.IsOwnPlaylistFolder"/>).
     /// </summary>
     /// <param name="playlistId">Playlist recorded for the slot.</param>
     /// <returns>True if a playlist was deleted.</returns>
@@ -123,8 +124,49 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
             return false;
         }
 
-        _libraryManager.DeleteItem(playlist, new DeleteOptions { DeleteFileLocation = false, DeleteFromExternalProvider = false }, playlist.GetParent(), false);
+        // R3 (v0.3.0 container validation): with DeleteFileLocation = false the former owner's "playlist.xml" stayed on
+        // disk. The host deletes the item path (the playlist folder, recursively) only with DeleteFileLocation = true
+        // (LibraryManager.DeleteItem L582-593, v12.4); it is asked to do so only for the playlist's own folder, inside the
+        // host's playlists folder (PlaylistsFolder : BasePluginFolder, CollectionType playlists, PlaylistsFolder.cs L16-30).
+        var parent = playlist.GetParent();
+        var deleteFolder = playlist.IsFileProtocol && parent is BasePluginFolder { CollectionType: Jellyfin.Data.Enums.CollectionType.playlists }
+            && IsOwnPlaylistFolder(playlist.Path, parent.Path);
+        _libraryManager.DeleteItem(playlist, new DeleteOptions { DeleteFileLocation = deleteFolder, DeleteFromExternalProvider = false }, parent, false);
         return true;
+    }
+
+    /// <summary>
+    /// Indicates whether a playlist path is a folder directly inside the playlists folder that contains nothing but
+    /// <c>playlist.xml</c>: only then may it be deleted with the playlist (never another playlist, never a user file).
+    /// </summary>
+    /// <param name="playlistPath">Path of the playlist item (a folder, <c>PlaylistManager.CreatePlaylist</c> L130-141, v12.4).</param>
+    /// <param name="playlistsFolderPath">Path of the host's playlists folder.</param>
+    /// <returns>True if the folder may be deleted.</returns>
+    internal static bool IsOwnPlaylistFolder(string? playlistPath, string? playlistsFolderPath)
+    {
+        if (string.IsNullOrWhiteSpace(playlistPath) || string.IsNullOrWhiteSpace(playlistsFolderPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(playlistPath));
+            var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(playlistsFolderPath));
+            if (!Directory.Exists(folder)
+                || !string.Equals(Path.GetDirectoryName(folder), root, StringComparison.Ordinal)
+                || new DirectoryInfo(folder).Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return false;
+            }
+
+            return Directory.EnumerateFileSystemEntries(folder)
+                .All(entry => File.Exists(entry) && string.Equals(Path.GetFileName(entry), "playlist.xml", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
     }
 
     /// <inheritdoc />

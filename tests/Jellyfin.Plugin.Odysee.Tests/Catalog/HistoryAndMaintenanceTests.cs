@@ -311,6 +311,46 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     }
 
     [Fact]
+    public void PurgedPlaylistFolder_IsDeletable_OnlyWhenItIsAPlaylistsSubfolder_HoldingOnlyPlaylistXml()
+    {
+        // R3 (v0.3.0 container validation): the purge left "playlists/Odysee history/playlist.xml" on disk.
+        var root = Path.Combine(Path.GetTempPath(), "ody-r3-" + Guid.NewGuid().ToString("N"));
+        var playlists = Path.Combine(root, "playlists");
+        var own = Path.Combine(playlists, "Odysee history1");
+        var extra = Path.Combine(playlists, "Mixed");
+        var nested = Path.Combine(playlists, "Nested");
+        var outside = Path.Combine(root, "elsewhere");
+        try
+        {
+            foreach (var dir in new[] { own, extra, Path.Combine(nested, "sub"), outside })
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            File.WriteAllText(Path.Combine(own, "playlist.xml"), "<Item/>");
+            File.WriteAllText(Path.Combine(extra, "playlist.xml"), "<Item/>");
+            File.WriteAllText(Path.Combine(extra, "notes.txt"), "user file");
+            File.WriteAllText(Path.Combine(outside, "playlist.xml"), "<Item/>");
+
+            Assert.True(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own, playlists));
+            Assert.True(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own + Path.DirectorySeparatorChar, playlists + Path.DirectorySeparatorChar));
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(extra, playlists)); // another file inside
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(nested, playlists)); // sub-folder inside
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(outside, playlists)); // not in the playlists folder
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(playlists, playlists)); // the playlists folder itself
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(Path.Combine(own, "playlist.xml"), playlists)); // a file
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(Path.Combine(playlists, "missing"), playlists));
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(Path.Combine(playlists, "..", "elsewhere"), playlists));
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(null, playlists));
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own, string.Empty));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Maintenance_ConnectsTheLeftoverProbe_OnStart()
     {
         var host = new FakeMaintenanceHost { Users = new[] { PrivateFixture.Owner } };
