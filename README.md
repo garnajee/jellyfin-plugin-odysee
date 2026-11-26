@@ -3,7 +3,7 @@
 Browse, search and watch free [Odysee](https://odysee.com) videos from your Jellyfin 12 server, with Jellyfin's own resume and watch history. No transcoding, no full downloads.
 
 > [!NOTE]
-> **v0.4.1 — channel search results now show in the Jellyfin search (as playlists); private per-user channels, optional Trending/Recent, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
+> **v0.4.2 — channel search results (with thumbnails) show in the Jellyfin search as playlists; compatible with the Meilisearch plugin; private per-user channels, optional Trending/Recent, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
 > are not validated yet, and per-user Odysee sign-in is not available. See [Limitations](#limitations).
 
 ## Contents
