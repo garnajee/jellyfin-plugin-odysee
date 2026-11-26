@@ -251,6 +251,31 @@ public class SearchLifecycleTests
     }
 
     [Fact]
+    public async Task Provider_IsExternal_SoAnotherExternalSearchPluginNeverDropsItsResults()
+    {
+        // v0.4.2 (Meilisearch compatibility): SearchManager v12.4 drops every internal result as soon as one external
+        // provider answers. Registered as external only (never both: it would be called twice).
+        var rig = new Rig();
+        Assert.IsAssignableFrom<IExternalSearchProvider>(rig.Provider);
+        Assert.False(typeof(IInternalSearchProvider).IsAssignableFrom(typeof(OdyseeSearchProvider)));
+        rig.Text.Ids = new[] { Rig.Id('b'), Rig.Id('a') };
+        rig.Principal.User = Alice;
+
+        var direct = await rig.Search(Alice, "linux");
+        var streamed = new List<SearchResult>();
+        await foreach (var result in ((IExternalSearchProvider)rig.Provider).SearchAsync(new SearchProviderQuery { SearchTerm = "ody: linux", UserId = Alice }, CancellationToken.None))
+        {
+            streamed.Add(result);
+        }
+
+        Assert.Equal(direct.Select(r => r.ItemId), streamed.Select(r => r.ItemId));
+
+        // Above the 0-100 scale of the other providers: merged by score and cut at the limit, the Odysee results of an
+        // explicitly prefixed search come first.
+        Assert.All(streamed, r => Assert.True(r.Score > 100f));
+    }
+
+    [Fact]
     public async Task Term_IsNeverInFolderIdCacheKeyOrLogs_EvenWhenOdyseeFails()
     {
         var rig = new Rig();
