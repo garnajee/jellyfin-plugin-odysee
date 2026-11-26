@@ -30,6 +30,18 @@ public interface IOdyseeSettings
 
     /// <summary>Gets the number of language changes so far (part of the listing cache key).</summary>
     int LanguageEpoch { get; }
+
+    /// <summary>Gets the channel-only Odysee search prefix (validated and compatible with <see cref="SearchPrefix"/>).</summary>
+    string ChannelSearchPrefix { get; }
+
+    /// <summary>Gets a value indicating whether the "Trending" folder is listed.</summary>
+    bool ShowTrending { get; }
+
+    /// <summary>Gets a value indicating whether the "Recent" folder is listed.</summary>
+    bool ShowRecent { get; }
+
+    /// <summary>Gets the number of changes of the folder visibility settings so far (part of the listing cache key).</summary>
+    int FolderEpoch { get; }
 }
 
 /// <summary>
@@ -70,12 +82,20 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
     public int LanguageEpoch => _configuration.Current.LanguageEpoch;
 
     /// <inheritdoc />
-    public string SearchPrefix
-    {
-        get
-        {
-            var prefix = _configuration.Current.SearchPrefix?.Trim();
-            return ConfigurationValidator.IsValidSearchPrefix(prefix) ? prefix! : ConfigurationValidator.DefaultSearchPrefix;
-        }
-    }
+    public int FolderEpoch => _configuration.Current.FolderEpoch;
+
+    /// <inheritdoc />
+    public bool ShowTrending => _configuration.Current.ShowTrending;
+
+    /// <inheritdoc />
+    public bool ShowRecent => _configuration.Current.ShowRecent;
+
+    /// <inheritdoc />
+    public string SearchPrefix => Prefixes.SearchPrefix;
+
+    /// <inheritdoc />
+    public string ChannelSearchPrefix => Prefixes.ChannelSearchPrefix;
+
+    private (string SearchPrefix, string ChannelSearchPrefix) Prefixes
+        => ConfigurationValidator.EffectivePrefixes(_configuration.Current.SearchPrefix, _configuration.Current.ChannelSearchPrefix);
 }

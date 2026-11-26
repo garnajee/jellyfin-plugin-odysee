@@ -563,6 +563,195 @@ public class SearchLifecycleTests
         Assert.Equal(1, rig.Text.Calls);
     }
 
+    // ----- channel-only search (v0.4.0, "ody-chan:") -----
+    private static async Task WaitForCompletion(Rig rig, int slot)
+    {
+        // The channel-only search returns at once: wait for its background materialization (completed entries only).
+        for (var i = 0; i < 500 && rig.Store.LiveSignature(slot).Length == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.NotEmpty(rig.Store.LiveSignature(slot));
+    }
+
+    private static OdyseeClaim Channel(string id, string title)
+        => new() { ClaimId = id, Name = "@" + title, ValueType = "channel", Value = new ClaimValue { Title = title } };
+
+    [Fact]
+    public async Task ChannelPrefix_SearchesChannelsOnly_OneLighthouseChannelCall_NoVideoAtAll()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') }; // would be a video: must never be searched
+        var channelId = Rig.Id('c');
+        rig.ChannelSearch.Ids = new[] { channelId };
+        var hydrated = new List<string>();
+        rig.Catalog.Respond = q =>
+        {
+            lock (hydrated)
+            {
+                hydrated.AddRange(q.ClaimIds);
+            }
+
+            return q.ClaimIds.Select(i => i == channelId ? Channel(i, "Linux") : Claims.Free(i)).ToList();
+        };
+
+        var results = await rig.SearchRaw(Alice, "ody-chan: linux");
+        await WaitForCompletion(rig, 0);
+
+        Assert.Empty(results); // the Web search never shows channel folders (spike v0.4): nothing returned
+        Assert.Equal(0, rig.Text.Calls); // no video search
+        Assert.Equal(1, rig.ChannelSearch.Calls); // one lighthouse claimType=channel call
+        Assert.Equal(new[] { channelId }, hydrated); // only the channel was hydrated, never a video
+        Assert.Empty(rig.Store.ClaimsForSlot(0)); // no video in the "Search" folder
+        Assert.Equal(channelId, Assert.Single(rig.Store.ChannelsForSlot(0)).ClaimId); // in "Found channels"
+        Assert.Equal("Linux", rig.Registries.For(0).Find(channelId)!.Title); // can receive the heart (Subscriptions)
+        Assert.Empty(rig.Host.Refreshed);
+        Assert.Equal(new[] { "0" }, rig.Host.Listed); // the "Search" folder of Alice's slot, re-read for "Found channels"
+        Assert.Equal(1, rig.Metrics.Snapshot().Counters[PluginCounter.SearchChannelsFound]);
+    }
+
+    [Fact]
+    public async Task ChannelPrefix_UnlistableChannels_AreLeftOut()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        var mature = Rig.Id('m');
+        rig.ChannelSearch.Ids = new[] { mature };
+        rig.Catalog.Respond = q => q.ClaimIds.Select(i => new OdyseeClaim
+        {
+            ClaimId = i,
+            Name = "@adult",
+            ValueType = "channel",
+            Value = new ClaimValue { Title = "Adult", Tags = new List<string> { "mature" } },
+        }).ToList();
+
+        Assert.Empty(await rig.SearchRaw(Alice, "ody-chan: adult"));
+        await WaitForCompletion(rig, 0);
+
+        Assert.Empty(rig.Store.ChannelsForSlot(0)); // ClaimAccessGuard.IsListableChannel
+        Assert.Empty(rig.Host.Listed);
+    }
+
+    [Fact]
+    public async Task GeneralAndChannelPrefixes_UseSeparateFolders_ForTheSameTerm()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') };
+        var channelId = Rig.Id('c');
+        rig.ChannelSearch.Ids = new[] { channelId };
+        rig.Catalog.Respond = q => q.ClaimIds.Select(i => i == channelId ? Channel(i, "Linux") : Claims.Free(i)).ToList();
+
+        Assert.Single(await rig.SearchRaw(Alice, "ody: linux")); // unchanged: videos (and channels in "Found channels")
+        Assert.Empty(await rig.SearchRaw(Alice, "ODY-CHAN:Linux"));
+        await WaitForCompletion(rig, 0);
+
+        Assert.Equal(2, rig.Store.Count); // never the general entry for a channel-only query
+        Assert.Equal(1, rig.Text.Calls);
+        Assert.Equal(1, rig.ChannelSearch.Calls); // the channel results of the same term are cached (5 min)
+        Assert.Single(rig.Store.ClaimsForSlot(0));
+        Assert.Single(rig.Store.ChannelsForSlot(0));
+    }
+
+    [Theory]
+    [InlineData("linux")]
+    [InlineData("chan: linux")]
+    [InlineData("ody-chan linux")]
+    [InlineData("ody-chan: li")]
+    [InlineData("odychan: linux")]
+    public async Task WithoutEitherPrefix_NoOdyseeCall(string term)
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.Text.Ids = new[] { Rig.Id('a') };
+        rig.ChannelSearch.Ids = new[] { Rig.Id('c') };
+
+        Assert.Empty(await rig.SearchRaw(Alice, term));
+
+        Assert.Equal(0, rig.Text.Calls);
+        Assert.Equal(0, rig.ChannelSearch.Calls);
+        Assert.Equal(0, rig.Store.Count);
+    }
+
+    [Fact]
+    public void ChannelPrefix_IsMatched_WithTheSameEligibility_AndNeverCountedAsAMiss()
+    {
+        var rig = new Rig();
+        Assert.Equal("ody-chan:", rig.Provider.MatchPrefix("ody-chan: linux", out var channelsOnly));
+        Assert.True(channelsOnly);
+        Assert.Equal("ody-chan:", rig.Provider.MatchPrefix("  ODY-CHAN :linux", out channelsOnly));
+        Assert.True(channelsOnly);
+        Assert.Equal("ody:", rig.Provider.MatchPrefix("ody: linux", out channelsOnly));
+        Assert.False(channelsOnly);
+        Assert.Null(rig.Provider.MatchPrefix("linux", out channelsOnly));
+        Assert.False(channelsOnly);
+
+        Assert.True(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody-chan: linux", UserId = Alice }, _ => false, "ody-chan:"));
+        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody-chan: linux", UserId = null }, _ => false, "ody-chan:"));
+        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody-chan: linux", UserId = Alice, IncludeItemTypes = new[] { Jellyfin.Data.Enums.BaseItemKind.Audio } }, _ => false, "ody-chan:"));
+        Assert.False(OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = "ody-chan: li", UserId = Alice }, _ => false, "ody-chan:"));
+
+        rig.Settings.OdyseeSearchEnabled = false;
+        Assert.False(rig.Provider.CanSearch(new SearchProviderQuery { SearchTerm = "ody-chan: linux", UserId = Alice }));
+        Assert.Equal(0, rig.Metrics.Snapshot().Counters[PluginCounter.SearchPrefixMiss]);
+
+        rig.Settings.OdyseeSearchEnabled = true;
+        rig.Settings.ChannelSearchPrefix = "c:";
+        Assert.False(rig.Provider.CanSearch(new SearchProviderQuery { SearchTerm = "ody-chan: linux", UserId = Alice }));
+        Assert.Equal(1, rig.Metrics.Snapshot().Counters[PluginCounter.SearchPrefixMiss]);
+        Assert.Equal("c:", rig.Provider.MatchPrefix("C: linux", out channelsOnly));
+        Assert.True(channelsOnly);
+    }
+
+    [Fact]
+    public async Task ChannelPrefix_FollowsTheSameRules_IdentityQuotaIsolationAndNoTermInLogs()
+    {
+        var rig = new Rig();
+        var channelId = Rig.Id('c');
+        rig.ChannelSearch.Ids = new[] { channelId };
+        rig.Catalog.Respond = q => q.ClaimIds.Select(i => Channel(i, "Linux")).ToList();
+
+        // No session identity (API key or other user): no entry, no call.
+        rig.Principal.User = null;
+        Assert.Empty(await rig.SearchRaw(Alice, "ody-chan: " + Secret));
+        rig.Principal.User = Bob;
+        Assert.Empty(await rig.SearchRaw(Alice, "ody-chan: " + Secret));
+        Assert.Equal(0, rig.ChannelSearch.Calls);
+        Assert.Equal(0, rig.Store.Count);
+
+        // Alice's channels never reach Bob's slot.
+        rig.Principal.User = Alice;
+        Assert.Empty(await rig.SearchRaw(Alice, "ody-chan: " + Secret));
+        await WaitForCompletion(rig, 0);
+        Assert.Single(rig.Store.ChannelsForSlot(0));
+        Assert.Empty(rig.Store.ChannelsForSlot(1));
+        Assert.Null(rig.Registries.For(1).Find(channelId));
+
+        // Shared quota of new terms (6 per user per 10 min): 5 more general terms, then the channel term is refused.
+        for (var i = 0; i < SearchFolderStore.NewTermsPerUser - 1; i++)
+        {
+            await rig.Search(Alice, "term" + i.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        Assert.Empty(await rig.SearchRaw(Alice, "ody-chan: another"));
+        Assert.Equal(1, rig.Metrics.Snapshot().Counters[PluginCounter.SearchQuotaRefused]);
+
+        Assert.All(rig.ProviderLog.Lines.Concat(rig.MaterializerLog.Lines), l => Assert.DoesNotContain(Secret, l.Text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ChannelPrefix_CancelledRequest_NeverThrows()
+    {
+        var rig = new Rig();
+        rig.Principal.User = Alice;
+        rig.ChannelSearch.Ids = new[] { Rig.Id('c') };
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        Assert.Empty(await rig.SearchRaw(Alice, "ody-chan: linux", cts.Token));
+    }
+
     [Fact]
     public async Task PrefixedSearch_FingerprintsTheStrippedTerm()
     {

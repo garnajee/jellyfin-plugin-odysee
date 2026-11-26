@@ -12,7 +12,7 @@ namespace Jellyfin.Plugin.Odysee.Search;
 /// <summary>
 /// Materialization of a search (ADR-002 §7 and §8): lighthouse + hydration + guard (via <see cref="FolderCatalog"/>),
 /// creation of missing items through the channel manager, refresh of each created item, then incremental publication
-/// of the Ids. Runs in the background without a request cancellation token; it, and it alone,
+/// of the Ids. A channel-only search (v0.4.0) runs the channel search alone and publishes nothing. Runs in the background without a request cancellation token; it, and it alone,
 /// ends the "in flight" entry. No stream or RSS call.
 /// </summary>
 public sealed class SearchMaterializer
@@ -62,6 +62,19 @@ public sealed class SearchMaterializer
         {
             // No request token: the work benefits subsequent calls; Odysee timeouts bound the duration.
             var scope = _host.ScopeOf(entry.Slot) ?? throw new InvalidOperationException("Slot not assigned.");
+            if (entry.ChannelsOnly)
+            {
+                // Channel prefix (v0.4.0): one lighthouse channel search, never a video search, no video in the folder.
+                var channelsOnly = await SearchChannelsAsync(entry).ConfigureAwait(false);
+                entry.Channels = channelsOnly;
+                if (channelsOnly.Count > 0)
+                {
+                    // The listing changes the slot's cache epoch: "Found channels" will be re-read on display.
+                    await _host.ListSearchFolderAsync(entry.Slot, CancellationToken.None).ConfigureAwait(false);
+                }
+
+                return;
+            }
 
             // Channels (lighthouse claimType=channel) in parallel with the videos; their failure does not affect the videos.
             var channelSearch = SearchChannelsAsync(entry);

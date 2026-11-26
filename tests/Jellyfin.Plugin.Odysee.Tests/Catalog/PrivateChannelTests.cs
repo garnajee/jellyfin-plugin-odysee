@@ -284,8 +284,71 @@ public sealed class PrivateChannelTests : IDisposable
 
         Assert.Equal(new[] { "Subscriptions", "Abonnements", "Subscriptions" }, names);
         Assert.Equal(3, versions.Distinct(StringComparer.Ordinal).Count()); // the third differs from the first
-        Assert.Equal("8-en-0", versions[0]);
-        Assert.Equal("8-en-2", versions[2]);
+        Assert.Equal("9-en-0-0", versions[0]);
+        Assert.Equal("9-en-2-0", versions[2]);
+    }
+
+    [Theory]
+    [InlineData(false, true, new[] { "Subscriptions", "Channels", "Recent", "Search", "Kept" })]
+    [InlineData(true, false, new[] { "Subscriptions", "Channels", "Trending", "Search", "Kept" })]
+    [InlineData(false, false, new[] { "Subscriptions", "Channels", "Search", "Kept" })]
+    public async Task HiddenTrendingOrRecent_IsNotListedAtTheRoot_AndTheOtherIdsAreUnchanged(bool trending, bool recent, string[] expected)
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var settings = new FakeSettings();
+        var channel = Channel(0, settings: settings);
+        var all = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
+
+        settings.ShowTrending = trending;
+        settings.ShowRecent = recent;
+        var root = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
+
+        Assert.Equal(expected, root.Items.Select(i => i.Name));
+        Assert.Equal(expected.Length, root.TotalRecordCount);
+        foreach (var item in root.Items)
+        {
+            Assert.Equal(all.Items.Single(i => i.Name == item.Name).Id, item.Id); // never a new Id
+        }
+    }
+
+    [Theory]
+    [InlineData("trending")]
+    [InlineData("recent")]
+    public async Task HiddenFolder_MakesNoOdyseeCall_AndListsNothing(string key)
+    {
+        // NoCatalog throws on any Odysee call: a stale copy of the hidden folder must not reach the catalog.
+        _slots.Store.GetOrAssign(Alice);
+        var identity = new FakeIdentity();
+        var settings = new FakeSettings { ShowTrending = false, ShowRecent = false };
+        var channel = Channel(0, identity: identity, settings: settings);
+        var folderId = identity.GetSlotFolderExternalId(_slots.Store.Scope(0)!, key);
+
+        var result = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice, FolderId = folderId }, CancellationToken.None);
+
+        Assert.Empty(result.Items);
+        Assert.Equal(0, result.TotalRecordCount);
+    }
+
+    [Fact]
+    public async Task ShownAgain_TheFolderComesBackWithTheSameId_AndEveryChangeGivesANewDataVersion()
+    {
+        _slots.Store.GetOrAssign(Alice);
+        var settings = new FakeSettings();
+        var channel = Channel(0, settings: settings);
+        var before = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
+        var versions = new List<string> { channel.DataVersion };
+
+        settings.ShowTrending = false;
+        settings.FolderEpoch++; // done by Plugin.KeepPluginManagedFields when the setting changes
+        versions.Add(channel.DataVersion);
+        settings.ShowTrending = true;
+        settings.FolderEpoch++;
+        versions.Add(channel.DataVersion);
+        var after = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
+
+        Assert.Equal(before.Items.Select(i => i.Id), after.Items.Select(i => i.Id));
+        Assert.Equal(3, versions.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal("9-en-0-2", versions[2]);
     }
 
     [Fact]

@@ -40,9 +40,15 @@
                 </div>
                 <div class="inputContainer">
                     <label class="inputLabel inputLabelUnfocused" for="odySearchPrefix" data-t="searchPrefix"></label>
-                    <input is="emby-input" type="text" id="odySearchPrefix" maxlength="8" pattern="[A-Za-z0-9:]{2,8}" />
+                    <input is="emby-input" type="text" id="odySearchPrefix" maxlength="12" pattern="[A-Za-z0-9:\-]{2,12}" />
                     <div class="fieldDescription" data-t="searchPrefixD"></div>
                 </div>
+                <div class="inputContainer">
+                    <label class="inputLabel inputLabelUnfocused" for="odyChannelPrefix" data-t="channelPrefix"></label>
+                    <input is="emby-input" type="text" id="odyChannelPrefix" maxlength="12" pattern="[A-Za-z0-9:\-]{2,12}" />
+                    <div class="fieldDescription" data-t="channelPrefixD"></div>
+                </div>
+                <div id="odyPrefixError" class="fieldDescription" style="display:none; color:#e8a000; font-weight:bold;"></div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyRestricted" /><span data-t="restricted"></span></label>
                     <div class="fieldDescription checkboxFieldDescription" data-t="restrictedD"></div>
@@ -56,6 +62,16 @@
                     <div class="fieldDescription" data-t="pathModeD"></div>
                 </div>
                 <div id="odyPathWarning" class="fieldDescription" style="display:none; color:#e8a000; font-weight:bold;" data-t="pathWarning"></div>
+
+                <h3 data-t="secFolders"></h3>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyShowTrending" /><span data-t="showTrending"></span></label>
+                    <div class="fieldDescription checkboxFieldDescription" data-t="showTrendingD"></div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyShowRecent" /><span data-t="showRecent"></span></label>
+                    <div class="fieldDescription checkboxFieldDescription" data-t="showRecentD"></div>
+                </div>
 
                 <h3 data-t="secCache"></h3>
                 <div class="inputContainer">
@@ -156,8 +172,13 @@
                     restricted: 'Show paid and members-only videos as unavailable', restrictedD: 'They are never playable. Off: they are left out of the lists instead.',
                     pathMode: 'Playback mode', pathModeD: 'Flags (default, verified on Jellyfin Web). PathApiKey is a fallback to try only if Android or Android TV refuse Flags.',
                     pathWarning: 'Warning: with PathApiKey the user access token appears in the media URL path, so it can end up in server, proxy and browser logs and history. Keep this server behind HTTPS, do not share logs, and prefer Flags.',
-                    searchOn: 'Odysee search from the Jellyfin search bar', searchOnD: 'Only terms that start with the prefix below search Odysee online (videos and channels), for example "ody: linux". Other terms never contact Odysee. Off: no Odysee search at all. Channels found appear in Odysee > Search > Channels found (the Web search does not show folders).',
-                    searchPrefix: 'Odysee search prefix', searchPrefixD: '2 to 8 characters: letters, digits and ":". Case-insensitive. Default: ody:',
+                    searchOn: 'Odysee search from the Jellyfin search bar', searchOnD: 'Only terms that start with one of the prefixes below search Odysee online: "ody: linux" looks for videos and channels, "ody-chan: linux" for channels only. Other terms never contact Odysee. Off: no Odysee search at all. Channels found appear in Odysee > Search > Found channels (the Web search does not show channels); add a heart to one to follow it in Subscriptions.',
+                    searchPrefix: 'Odysee search prefix (videos and channels)', searchPrefixD: '2 to 12 characters: letters, digits, ":" and "-". Case-insensitive. Default: ody:',
+                    channelPrefix: 'Odysee channel search prefix (channels only)', channelPrefixD: '2 to 12 characters: letters, digits, ":" and "-". Case-insensitive. Must differ from the prefix above, and neither may start with the other. Default: ody-chan:',
+                    prefixInvalid: 'Each search prefix must be 2 to 12 characters (letters, digits, ":" and "-") with at least one letter or digit.',
+                    prefixConflict: 'The two search prefixes must differ, and neither may start with the other.',
+                    secFolders: 'Folders', showTrending: 'Show the Trending folder', showTrendingD: 'Popular free videos on Odysee. Off: the folder disappears from every private channel and makes no Odysee call; videos already watched stay in Kept with their progress and history. Applied at the next browse.',
+                    showRecent: 'Show the Recent folder', showRecentD: 'Newest free videos on Odysee. Off: the folder disappears from every private channel and makes no Odysee call; videos already watched stay in Kept with their progress and history. Applied at the next browse.',
                     slots: 'Users with a private Odysee channel (2 to 32)', slotsD: 'Each user gets a private Odysee channel (history, resume, searches), invisible to other users. Applied immediately to new users; lowering it never removes an existing channel. Extra users get no Odysee channel.',
                     kSlots: 'Private channels (assigned / capacity)', kSlotsPurging: 'awaiting purge',
                     secCache: 'Cache', diskMb: 'Disk cache size (MB, 50 to 500)', diskMbD: 'Thumbnails and codec results only; never any video. Applied immediately; shrinking it evicts the oldest entries.',
@@ -199,8 +220,13 @@
                     restricted: 'Afficher les vidéos payantes et réservées aux membres comme indisponibles', restrictedD: 'Elles ne sont jamais lisibles. Désactivé : elles sont écartées des listes.',
                     pathMode: 'Mode de lecture', pathModeD: 'Flags (défaut, vérifié sur Jellyfin Web). PathApiKey est un repli à n\'essayer que si Android ou Android TV refusent Flags.',
                     pathWarning: 'Attention : avec PathApiKey, le jeton d\'accès de l\'utilisateur figure dans le chemin de l\'URL du média ; il peut donc se retrouver dans les journaux du serveur, d\'un proxy et du navigateur, et dans l\'historique. Gardez ce serveur derrière HTTPS, ne partagez pas les journaux et préférez Flags.',
-                    searchOn: 'Recherche Odysee depuis la barre de recherche de Jellyfin', searchOnD: 'Seuls les termes qui commencent par le préfixe ci-dessous interrogent Odysee en ligne (vidéos et chaînes), par exemple « ody: linux ». Les autres termes ne contactent jamais Odysee. Désactivée : aucune recherche Odysee. Les chaînes trouvées sont dans Odysee > Recherche > Chaînes trouvées (la recherche Web n\'affiche pas les dossiers).',
-                    searchPrefix: 'Préfixe de la recherche Odysee', searchPrefixD: '2 à 8 caractères : lettres, chiffres et « : ». Insensible à la casse. Par défaut : ody:',
+                    searchOn: 'Recherche Odysee depuis la barre de recherche de Jellyfin', searchOnD: 'Seuls les termes qui commencent par l\'un des préfixes ci-dessous interrogent Odysee en ligne : « ody: linux » cherche des vidéos et des chaînes, « ody-chan: linux » des chaînes seulement. Les autres termes ne contactent jamais Odysee. Désactivée : aucune recherche Odysee. Les chaînes trouvées sont dans Odysee > Recherche > Chaînes trouvées (la recherche Web n\'affiche pas les chaînes) ; ajoutez-leur un cœur pour les suivre dans Abonnements.',
+                    searchPrefix: 'Préfixe de la recherche Odysee (vidéos et chaînes)', searchPrefixD: '2 à 12 caractères : lettres, chiffres, « : » et « - ». Insensible à la casse. Par défaut : ody:',
+                    channelPrefix: 'Préfixe de la recherche de chaînes Odysee (chaînes seulement)', channelPrefixD: '2 à 12 caractères : lettres, chiffres, « : » et « - ». Insensible à la casse. Doit être différent du préfixe ci-dessus, et aucun des deux ne doit commencer par l\'autre. Par défaut : ody-chan:',
+                    prefixInvalid: 'Chaque préfixe de recherche doit compter 2 à 12 caractères (lettres, chiffres, « : » et « - ») dont au moins une lettre ou un chiffre.',
+                    prefixConflict: 'Les deux préfixes de recherche doivent être différents, et aucun des deux ne doit commencer par l\'autre.',
+                    secFolders: 'Dossiers', showTrending: 'Afficher le dossier Tendances', showTrendingD: 'Vidéos gratuites populaires sur Odysee. Désactivé : le dossier disparaît de tous les canaux privés et ne fait plus aucun appel à Odysee ; les vidéos déjà regardées restent dans Conservées avec leur reprise et leur historique. Appliqué à la prochaine navigation.',
+                    showRecent: 'Afficher le dossier Récents', showRecentD: 'Vidéos gratuites les plus récentes sur Odysee. Désactivé : le dossier disparaît de tous les canaux privés et ne fait plus aucun appel à Odysee ; les vidéos déjà regardées restent dans Conservées avec leur reprise et leur historique. Appliqué à la prochaine navigation.',
                     slots: 'Utilisateurs avec un canal Odysee privé (2 à 32)', slotsD: 'Chaque utilisateur reçoit un canal Odysee privé (historique, reprise, recherches), invisible des autres. Appliqué immédiatement aux nouveaux utilisateurs ; une réduction ne retire jamais un canal existant. Les utilisateurs en surnombre n\'ont pas de canal Odysee.',
                     kSlots: 'Canaux privés (affectés / capacité)', kSlotsPurging: 'en attente de purge',
                     secCache: 'Cache', diskMb: 'Taille du cache disque (Mo, 50 à 500)', diskMbD: 'Miniatures et résultats de codecs seulement, jamais de vidéo. Appliqué immédiatement ; une réduction évince les entrées les plus anciennes.',
@@ -293,6 +319,10 @@
                     el('odySlots').value = get(c, 'UserChannelSlots') || 12;
                     el('odySearchOn').checked = get(c, 'OdyseeSearchEnabled') !== false;
                     el('odySearchPrefix').value = get(c, 'SearchPrefix') || 'ody:';
+                    el('odyChannelPrefix').value = get(c, 'ChannelSearchPrefix') || 'ody-chan:';
+                    el('odyShowTrending').checked = get(c, 'ShowTrending') !== false;
+                    el('odyShowRecent').checked = get(c, 'ShowRecent') !== false;
+                    showPrefixError('');
                     el('odyDiskMb').value = get(c, 'DiskCacheMaxMegabytes') || 500;
                     el('odyThumbMin').value = get(c, 'ThumbnailCacheMinutes') || 15;
                     el('odyClaims').value = get(c, 'GlobalNewClaimsPerWindow') || 2;
@@ -305,7 +335,35 @@
                 });
             }
 
+            // Same rules as the server (ConfigurationValidator): 2 to 12 of [A-Za-z0-9:-], one letter or digit at least;
+            // the two prefixes differ and neither starts with the other (case-insensitive).
+            function validPrefix(value) { return /^[A-Za-z0-9:\-]{2,12}$/.test(value) && /[A-Za-z0-9]/.test(value); }
+            function prefixesConflict(a, b) {
+                var x = a.toLowerCase(), y = b.toLowerCase();
+                return x.indexOf(y) === 0 || y.indexOf(x) === 0;
+            }
+            function showPrefixError(message) {
+                var box = el('odyPrefixError');
+                box.textContent = message;
+                box.style.display = message ? 'block' : 'none';
+            }
+
             function saveConfig() {
+                var prefix = el('odySearchPrefix').value.trim();
+                var channelPrefix = el('odyChannelPrefix').value.trim();
+                if (!validPrefix(prefix) || !validPrefix(channelPrefix)) {
+                    showPrefixError(T.prefixInvalid);
+                    toast(T.prefixInvalid);
+                    return;
+                }
+
+                if (prefixesConflict(prefix, channelPrefix)) {
+                    showPrefixError(T.prefixConflict);
+                    toast(T.prefixConflict);
+                    return;
+                }
+
+                showPrefixError('');
                 Dashboard.showLoadingMsg();
                 // Read the whole configuration, change only our own fields, send it back (secrets and plugin-managed fields are kept).
                 ApiClient.getPluginConfiguration(pluginId).then(function (c) {
@@ -315,8 +373,10 @@
                     set(c, 'PlaybackPathMode', el('odyPathMode').value);
                     set(c, 'UserChannelSlots', intOf('odySlots', 2, 32, 12));
                     set(c, 'OdyseeSearchEnabled', el('odySearchOn').checked);
-                    var prefix = el('odySearchPrefix').value.trim();
-                    set(c, 'SearchPrefix', /^[A-Za-z0-9:]{2,8}$/.test(prefix) && /[A-Za-z0-9]/.test(prefix) ? prefix : 'ody:');
+                    set(c, 'SearchPrefix', prefix);
+                    set(c, 'ChannelSearchPrefix', channelPrefix);
+                    set(c, 'ShowTrending', el('odyShowTrending').checked);
+                    set(c, 'ShowRecent', el('odyShowRecent').checked);
                     set(c, 'DiskCacheMaxMegabytes', intOf('odyDiskMb', 50, 500, 500));
                     set(c, 'ThumbnailCacheMinutes', intOf('odyThumbMin', 1, 60, 15));
                     set(c, 'GlobalNewClaimsPerWindow', intOf('odyClaims', 1, 10, 2));

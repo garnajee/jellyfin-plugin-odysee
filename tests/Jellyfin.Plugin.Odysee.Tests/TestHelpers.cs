@@ -79,6 +79,14 @@ internal sealed class FakeSettings : IOdyseeSettings
     public string Language { get; set; } = "en";
 
     public int LanguageEpoch { get; set; }
+
+    public string ChannelSearchPrefix { get; set; } = "ody-chan:";
+
+    public bool ShowTrending { get; set; } = true;
+
+    public bool ShowRecent { get; set; } = true;
+
+    public int FolderEpoch { get; set; }
 }
 
 /// <summary>In-memory key store, with deterministic keys (bytes 0..31 shifted by the name).</summary>

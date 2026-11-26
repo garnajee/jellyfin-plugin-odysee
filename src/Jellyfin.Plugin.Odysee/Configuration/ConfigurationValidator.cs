@@ -39,6 +39,15 @@ public static class ConfigurationValidator
     /// <summary>Default Odysee search prefix.</summary>
     public const string DefaultSearchPrefix = "ody:";
 
+    /// <summary>Default channel-only Odysee search prefix (v0.4.0).</summary>
+    public const string DefaultChannelSearchPrefix = "ody-chan:";
+
+    /// <summary>Minimum length of a search prefix.</summary>
+    public const int MinSearchPrefixLength = 2;
+
+    /// <summary>Maximum length of a search prefix.</summary>
+    public const int MaxSearchPrefixLength = 12;
+
     /// <summary>Maximum number of users for whom the plugin can be disabled.</summary>
     public const int MaxDisabledUsers = 256;
 
@@ -61,15 +70,56 @@ public static class ConfigurationValidator
     }
 
     /// <summary>
-    /// Indicates whether a search prefix is valid: 2 to 8 characters among ASCII letters, digits and <c>:</c>, with at
-    /// least one letter or digit.
+    /// Indicates whether a search prefix is valid: 2 to 12 characters among ASCII letters, digits, <c>:</c> and
+    /// <c>-</c>, with at least one letter or digit.
     /// </summary>
     /// <param name="prefix">Prefix.</param>
     /// <returns>True if valid.</returns>
     public static bool IsValidSearchPrefix(string? prefix)
-        => prefix is { Length: >= 2 and <= 8 }
-           && prefix.All(c => char.IsAsciiLetterOrDigit(c) || c == ':')
+        => prefix is { Length: >= MinSearchPrefixLength and <= MaxSearchPrefixLength }
+           && prefix.All(c => char.IsAsciiLetterOrDigit(c) || c == ':' || c == '-')
            && prefix.Any(char.IsAsciiLetterOrDigit);
+
+    /// <summary>
+    /// Indicates whether two search prefixes can be used together: they differ and neither starts with the other
+    /// (case-insensitive), so a term matches at most one of them.
+    /// </summary>
+    /// <param name="searchPrefix">General search prefix.</param>
+    /// <param name="channelSearchPrefix">Channel-only search prefix.</param>
+    /// <returns>True if compatible.</returns>
+    public static bool ArePrefixesCompatible(string searchPrefix, string channelSearchPrefix)
+    {
+        ArgumentNullException.ThrowIfNull(searchPrefix);
+        ArgumentNullException.ThrowIfNull(channelSearchPrefix);
+        return !searchPrefix.StartsWith(channelSearchPrefix, StringComparison.OrdinalIgnoreCase)
+            && !channelSearchPrefix.StartsWith(searchPrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Effective pair of search prefixes for configured values: each invalid prefix falls back to its default; when the
+    /// pair is not compatible, the channel prefix falls back to its default, then (if still not compatible) both do.
+    /// </summary>
+    /// <param name="searchPrefix">Configured general prefix.</param>
+    /// <param name="channelSearchPrefix">Configured channel-only prefix.</param>
+    /// <returns>A valid and compatible pair.</returns>
+    public static (string SearchPrefix, string ChannelSearchPrefix) EffectivePrefixes(string? searchPrefix, string? channelSearchPrefix)
+    {
+        var search = searchPrefix?.Trim();
+        var channel = channelSearchPrefix?.Trim();
+        search = IsValidSearchPrefix(search) ? search! : DefaultSearchPrefix;
+        channel = IsValidSearchPrefix(channel) ? channel! : DefaultChannelSearchPrefix;
+        if (!ArePrefixesCompatible(search, channel))
+        {
+            channel = DefaultChannelSearchPrefix;
+        }
+
+        if (!ArePrefixesCompatible(search, channel))
+        {
+            search = DefaultSearchPrefix;
+        }
+
+        return (search, channel);
+    }
 
     /// <summary>
     /// Clamps each value into its bounds and sets the schema version.
@@ -101,16 +151,19 @@ public static class ConfigurationValidator
         Bound(configuration.RelayLeaseMaxMinutes, 15, 720, v => configuration.RelayLeaseMaxMinutes = v, nameof(PluginConfiguration.RelayLeaseMaxMinutes), corrected);
         Bound(configuration.UserChannelSlots, MinUserChannelSlots, Domain.ItemIdentity.MaxSlots, v => configuration.UserChannelSlots = v, nameof(PluginConfiguration.UserChannelSlots), corrected);
 
-        var prefix = configuration.SearchPrefix?.Trim();
-        if (IsValidSearchPrefix(prefix))
+        var (searchPrefix, channelPrefix) = EffectivePrefixes(configuration.SearchPrefix, configuration.ChannelSearchPrefix);
+        if (!string.Equals(searchPrefix, configuration.SearchPrefix?.Trim(), StringComparison.Ordinal))
         {
-            configuration.SearchPrefix = prefix!;
-        }
-        else
-        {
-            configuration.SearchPrefix = DefaultSearchPrefix;
             corrected.Add(nameof(PluginConfiguration.SearchPrefix));
         }
+
+        if (!string.Equals(channelPrefix, configuration.ChannelSearchPrefix?.Trim(), StringComparison.Ordinal))
+        {
+            corrected.Add(nameof(PluginConfiguration.ChannelSearchPrefix));
+        }
+
+        configuration.SearchPrefix = searchPrefix;
+        configuration.ChannelSearchPrefix = channelPrefix;
 
         var language = NormalizeLanguage(configuration.Language);
         if (!string.Equals(language, configuration.Language, StringComparison.Ordinal))

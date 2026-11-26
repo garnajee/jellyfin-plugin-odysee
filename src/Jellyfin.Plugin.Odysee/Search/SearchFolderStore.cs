@@ -19,9 +19,10 @@ public sealed class SearchEntry
     private readonly object _gate = new();
     private readonly SortedDictionary<int, Guid> _published = new();
 
-    internal SearchEntry(string fingerprint, string nonce, Guid userId, string term, string termKey, DateTimeOffset now, int slot = 0)
+    internal SearchEntry(string fingerprint, string nonce, Guid userId, string term, string termKey, DateTimeOffset now, int slot = 0, bool channelsOnly = false)
     {
         Slot = slot;
+        ChannelsOnly = channelsOnly;
         Fingerprint = fingerprint;
         Nonce = nonce;
         UserId = userId;
@@ -34,7 +35,13 @@ public sealed class SearchEntry
     /// <summary>Gets the slot of the user's private channel (the "Search" folder where results live).</summary>
     public int Slot { get; }
 
-    /// <summary>Gets the HMAC fingerprint (user, term).</summary>
+    /// <summary>
+    /// Gets a value indicating whether the search looks for channels only (channel prefix, v0.4.0): no video search,
+    /// no video in the folder.
+    /// </summary>
+    public bool ChannelsOnly { get; }
+
+    /// <summary>Gets the HMAC fingerprint (user, term, mode).</summary>
     public string Fingerprint { get; }
 
     /// <summary>Gets the creation nonce (generation suffix, ADR-002 §3 bis).</summary>
@@ -130,6 +137,7 @@ public sealed class SearchFolderStore : ISearchClaimSource
     public static readonly TimeSpan FolderLifetime = TimeSpan.FromHours(1);
 
     private const string FolderDomain = "odysee:search-folder:";
+    private const string ChannelFolderDomain = "odysee:search-folder-channels:";
     private const string TermDomain = "odysee:search-term:";
     private const int FingerprintLength = 26;
     private const string Base32Alphabet = "abcdefghijklmnopqrstuvwxyz234567";
@@ -171,8 +179,10 @@ public sealed class SearchFolderStore : ISearchClaimSource
     /// <param name="normalizedTerm">Normalized term.</param>
     /// <param name="folderFingerprint">Folder fingerprint (26 base32 characters).</param>
     /// <param name="termKey">Fingerprint of the term alone.</param>
+    /// <param name="channelsOnly">Channel-only search: its own folder fingerprint (never shared with the general search
+    /// of the same term); the term fingerprint (Odysee cache key) is the same.</param>
     /// <returns>False if the search key is unavailable.</returns>
-    public bool TryFingerprint(Guid userId, string normalizedTerm, out string folderFingerprint, out string termKey)
+    public bool TryFingerprint(Guid userId, string normalizedTerm, out string folderFingerprint, out string termKey, bool channelsOnly = false)
     {
         ArgumentNullException.ThrowIfNull(normalizedTerm);
         folderFingerprint = string.Empty;
@@ -186,7 +196,7 @@ public sealed class SearchFolderStore : ISearchClaimSource
         var key = memory.Span;
         var term = Encoding.UTF8.GetBytes(normalizedTerm);
         var user = Encoding.UTF8.GetBytes(userId.ToString("N", CultureInfo.InvariantCulture));
-        var folderMessage = Encoding.UTF8.GetBytes(FolderDomain).Concat(user).Append((byte)0).Concat(term).ToArray();
+        var folderMessage = Encoding.UTF8.GetBytes(channelsOnly ? ChannelFolderDomain : FolderDomain).Concat(user).Append((byte)0).Concat(term).ToArray();
         folderFingerprint = Base32(HMACSHA256.HashData(key, folderMessage))[..FingerprintLength];
         termKey = Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(TermDomain).Concat(term).ToArray()))[..32];
         return true;
@@ -197,10 +207,11 @@ public sealed class SearchFolderStore : ISearchClaimSource
     /// <param name="normalizedTerm">Normalized term (fingerprint key).</param>
     /// <param name="lookupTerm">Term to search for (original case, for URLs).</param>
     /// <param name="slot">Slot of the user's private channel.</param>
+    /// <param name="channelsOnly">Channel-only search (same quotas as the general search).</param>
     /// <returns>The result.</returns>
-    public SearchAcquisition Acquire(Guid userId, string normalizedTerm, string lookupTerm, int slot = 0)
+    public SearchAcquisition Acquire(Guid userId, string normalizedTerm, string lookupTerm, int slot = 0, bool channelsOnly = false)
     {
-        if (!TryFingerprint(userId, normalizedTerm, out var fingerprint, out var termKey))
+        if (!TryFingerprint(userId, normalizedTerm, out var fingerprint, out var termKey, channelsOnly))
         {
             return new SearchAcquisition(null, false, false);
         }
@@ -236,7 +247,7 @@ public sealed class SearchFolderStore : ISearchClaimSource
                 _retired[existing.ExternalId] = now + FolderLifetime;
             }
 
-            var entry = new SearchEntry(fingerprint, NewNonce(), userId, lookupTerm, termKey, now, slot);
+            var entry = new SearchEntry(fingerprint, NewNonce(), userId, lookupTerm, termKey, now, slot, channelsOnly);
             _entries[fingerprint] = entry;
             EvictLocked(userId, entry);
             return new SearchAcquisition(entry, true, false);

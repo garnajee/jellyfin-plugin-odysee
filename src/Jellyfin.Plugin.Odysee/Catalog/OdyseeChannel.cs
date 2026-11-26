@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.Odysee.Configuration;
@@ -18,7 +19,7 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 /// <summary>
 /// PRIVATE Odysee channel of a slot (ADR-002 §9): the plugin registers <see cref="ItemIdentity.MaxSlots"/>
 /// instances, each visible only to the user assigned to its slot (<see cref="IsEnabledFor"/>, filter of
-/// <c>ChannelManager.GetChannelsInternalAsync</c> L219-237, v12.4). Root: Subscriptions, Channels, Trending, Recent,
+/// <c>ChannelManager.GetChannelsInternalAsync</c> L219-237, v12.4). Root: Subscriptions, Channels, Trending and Recent (each can be hidden, v0.4.0),
 /// Search, Kept. All external Ids (fixed folders included) are HMACs of the slot scope
 /// (slot + assignment generation): not computable, never inherited by a new occupant.
 /// <para>
@@ -109,10 +110,14 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     /// (<c>ChannelManager.cs</c> L1044-1051, v12.4), Ids unchanged. The epoch matters when going back to a language
     /// used less than 3 h ago: with the language alone, the host would find the old listing file still fresh, return
     /// it without calling the plugin (L806-822) and never rename the folders (container validation, D2).
+    /// "9-&lt;language&gt;-&lt;epoch&gt;-&lt;folder epoch&gt;" (v0.4.0): the folder epoch changes whenever "Trending" or "Recent"
+    /// is shown or hidden, so the root is listed again at once (the host deletes a hidden folder, Ids unchanged).
     /// "7": no more rating (v0.3.0, A4 revoked). "6": channels,
     /// subscriptions, channel name in the description (v0.2.0 step B). "5": private channels (v0.2.0). "4": dynamic source (batch L7). "3-": cleaned fields (batch L4). "2-": keyed external Ids.
     /// </remarks>
-    public string DataVersion => "8-" + _settings.Language + "-" + _settings.LanguageEpoch.ToString(CultureInfo.InvariantCulture);
+    public string DataVersion => "9-" + _settings.Language
+        + "-" + _settings.LanguageEpoch.ToString(CultureInfo.InvariantCulture)
+        + "-" + _settings.FolderEpoch.ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
@@ -230,6 +235,10 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         var folder = Resolve(scope, query.FolderId);
         switch (folder)
         {
+            case PrivateFolder.Trending or PrivateFolder.Recent when !IsListed(folder.Value):
+                // Hidden by the administrator (v0.4.0): no Odysee call. The host deleted the folder when the root was
+                // listed again; a request reaching a stale copy gets an empty list.
+                return new ChannelItemResult { Items = Array.Empty<ChannelItemInfo>(), TotalRecordCount = 0 };
             case PrivateFolder.Trending:
                 claims = await _catalog.GetTrendingAsync(OdyseeConstants.FolderItemCount, cancellationToken).ConfigureAwait(false);
                 break;
@@ -316,6 +325,19 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
         return null;
     }
 
+    /// <summary>
+    /// Indicates whether a fixed folder is listed at the root (v0.4.0: "Trending" and "Recent" can be hidden). A hidden
+    /// folder disappears from the root, so the host deletes it with its videos; watched ones come back under "Kept".
+    /// </summary>
+    /// <param name="folder">Folder.</param>
+    /// <returns>True if listed.</returns>
+    private bool IsListed(PrivateFolder folder) => folder switch
+    {
+        PrivateFolder.Trending => _settings.ShowTrending,
+        PrivateFolder.Recent => _settings.ShowRecent,
+        _ => true,
+    };
+
     private static ChannelItemResult Folders(List<ChannelItemInfo>? items)
         => items is null
             ? new ChannelItemResult { Items = Array.Empty<ChannelItemInfo>(), TotalRecordCount = 0 }
@@ -324,7 +346,7 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
     private ChannelItemResult RootFolders(string scope)
     {
         var items = new List<ChannelItemInfo>();
-        foreach (var folder in Enum.GetValues<PrivateFolder>())
+        foreach (var folder in Enum.GetValues<PrivateFolder>().Where(IsListed))
         {
             items.Add(new ChannelItemInfo
             {
