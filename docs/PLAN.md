@@ -161,6 +161,15 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
   search, and its channels appear in Search > Found channels.
 - Container validation: `docs/phase3/v04-container-validation.md`.
 
+## v0.4.2 — channel thumbnails in the search, Meilisearch compatibility (2026-11-26, branch `fix/channel-images-meilisearch`)
+
+- Done: channel playlists (`ody-chan:`) get the channel thumbnail before the search answers (`ChannelPlaylistImages`
+  through `IProviderManager.SaveImage` + `UpdateToRepositoryAsync`, `ChannelThumbnailSource`: resizer 300x300, safe
+  fetcher, disk cache, URL from the channel search only). Saved in the playlist folder (`folder.*`/`poster.*`), deleted
+  with it (`IsOwnPlaylistFolder` allowlist). Verified on screen (`.work/captures-v042/`).
+- Done: `OdyseeSearchProvider` is an `IExternalSearchProvider` (score 150 - i x 0.01), so the Meilisearch plugin
+  (1.12.1.7) no longer drops the Odysee results. Verdict and evidence: `docs/phase3/v042-meilisearch-compat.md`.
+
 ## Note sur les agents
 
 Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).
