@@ -6,7 +6,7 @@ namespace Jellyfin.Plugin.Odysee.Catalog;
 /// Asks <see cref="HistoryPlaylistService"/> to resynchronize the history playlist of a slot after its stored videos
 /// changed without any host event. Odysee videos are channel items: <c>ILibraryManager.ItemAdded</c> and
 /// <c>ItemUpdated</c> skip every item whose <c>SourceType</c> is not <c>Library</c> (<c>LibraryManager.cs</c> L2504-2512
-/// and L2733-2741, v12.4), so a video recreated under "Kept" raises nothing (container validation, O2).
+/// and L2732-2740, v12.4), so a video recreated under "Kept" raises nothing (container validation, O2).
 /// </summary>
 public sealed class HistoryResyncSignal
 {
