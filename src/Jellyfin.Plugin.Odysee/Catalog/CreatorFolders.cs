@@ -27,6 +27,20 @@ public interface IChannelFavoritesHost
     /// <param name="folderExternalId">External Id of the folder.</param>
     /// <returns>The value, or null if the folder (or the user) does not exist in the database.</returns>
     bool? IsFavorite(int slot, Guid owner, string folderExternalId);
+
+    /// <summary>
+    /// Copies a heart saved on the folder of a channel onto its channel playlist, or the other way round (v0.4.1), so
+    /// that both carry the same heart. A heart set on the playlist creates the channel folder first if needed (no Odysee
+    /// call), so the subscription outlives the playlist (deleted 1 h after its last use).
+    /// </summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="owner">Owner.</param>
+    /// <param name="folderExternalId">External Id of the channel folder.</param>
+    /// <param name="fromPlaylist">True if the heart was saved on the channel playlist.</param>
+    /// <param name="favorite">Saved heart.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the other item was updated.</returns>
+    Task<bool> MirrorFavoriteAsync(int slot, Guid owner, string folderExternalId, bool fromPlaylist, bool favorite, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -173,6 +187,24 @@ public sealed class CreatorFolders
     }
 
     /// <summary>
+    /// Channel playlists to show for the channels found by a channel-only search (v0.4.1): same name and external Id as
+    /// their folder under "Found channels".
+    /// </summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <param name="found">Channels found, in relevance order.</param>
+    /// <returns>The requests.</returns>
+    public IReadOnlyList<ChannelPlaylistRequest> PlaylistRequests(int slot, string scope, IReadOnlyList<ChannelCandidate> found)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        var registry = _registries.For(slot);
+        return found
+            .Select(c => (c.ClaimId, Folder: ToFolder(CreatorFolderId(scope, c.ClaimId), c.ClaimId, registry.Find(c.ClaimId)?.Title ?? c.RawTitle)))
+            .Select(c => new ChannelPlaylistRequest(c.ClaimId, c.Folder.Name, c.Folder.Id))
+            .ToList();
+    }
+
+    /// <summary>
     /// Item of the "Found channels" sub-folder (always present in "Search", even when empty: never evicted).
     /// </summary>
     /// <param name="scope">Scope.</param>
@@ -298,6 +330,18 @@ public sealed class CreatorFolders
     }
 
     /// <summary>
+    /// Indicates whether an external Id is that of the authentic folder of a channel in the slot (never a
+    /// « Subscriptions » sub-folder).
+    /// </summary>
+    /// <param name="scope">Current scope.</param>
+    /// <param name="channelClaimId">claim_id read from <c>ProviderIds</c>.</param>
+    /// <param name="externalId">External Id of the item.</param>
+    /// <returns>True if authentic.</returns>
+    public bool IsCreatorFolder(string scope, string? channelClaimId, string? externalId)
+        => ClaimAccessGuard.IsClaimId(channelClaimId) && !string.IsNullOrEmpty(externalId)
+            && string.Equals(externalId, CreatorFolderId(scope, channelClaimId!), StringComparison.Ordinal);
+
+    /// <summary>
     /// Mirrors a heart saved by Jellyfin on an authentic channel folder of the slot.
     /// </summary>
     /// <param name="slot">Slot.</param>
@@ -309,8 +353,7 @@ public sealed class CreatorFolders
     /// <returns>True if the mirror changed ("Subscriptions" must be re-read).</returns>
     public bool OnFavoriteSaved(int slot, string scope, string? channelClaimId, string? externalId, string? name, bool favorite)
     {
-        if (!ClaimAccessGuard.IsClaimId(channelClaimId) || string.IsNullOrEmpty(externalId)
-            || !string.Equals(externalId, CreatorFolderId(scope, channelClaimId!), StringComparison.Ordinal))
+        if (!IsCreatorFolder(scope, channelClaimId, externalId))
         {
             return false;
         }

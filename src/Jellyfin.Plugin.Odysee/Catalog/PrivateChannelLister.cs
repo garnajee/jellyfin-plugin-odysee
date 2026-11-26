@@ -76,6 +76,33 @@ public sealed class PrivateChannelLister
         => ChannelManager.GetChannelsInternalAsync(new ChannelQuery());
 
     /// <summary>
+    /// Lists the videos of a channel found by a search (v0.4.1, channel playlists): the channel folder is created first
+    /// if needed by listing "Search" then its "Found channels" sub-folder (no Odysee call), then the channel folder is
+    /// listed through the channel manager (one Odysee call, <see cref="CreatorFolders.GetCreatorVideosAsync"/>).
+    /// </summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="foundFolderExternalId">External Id of "Found channels".</param>
+    /// <param name="folderExternalId">External Id of the channel folder.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The Ids of the channel's videos, in listing order.</returns>
+    public async Task<IReadOnlyList<Guid>> ListChannelVideosAsync(int slot, string foundFolderExternalId, string folderExternalId, CancellationToken cancellationToken)
+    {
+        if (_libraryManager.GetItemById(_directory.FolderId(slot, folderExternalId)) is not Folder)
+        {
+            // New cache epoch: the host's 3 h listing cache could still hold a "Found channels" listing without it.
+            _directory.Slots.BumpCacheEpoch(slot);
+            if (_libraryManager.GetItemById(_directory.FolderId(slot, foundFolderExternalId)) is not Folder)
+            {
+                await ListFolderAsync(slot, PrivateFolder.Search, cancellationToken).ConfigureAwait(false);
+            }
+
+            await ListChildrenAsync(slot, _directory.FolderId(slot, foundFolderExternalId), cancellationToken).ConfigureAwait(false);
+        }
+
+        return await ListChildrenAsync(slot, _directory.FolderId(slot, folderExternalId), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Lists a fixed folder of an assigned slot (creates the root if needed).
     /// </summary>
     /// <param name="slot">Slot.</param>
@@ -112,6 +139,22 @@ public sealed class PrivateChannelLister
         if (_libraryManager.GetItemById(folderId) is not Folder target)
         {
             throw new InvalidOperationException("Odysee folder not found after listing the root.");
+        }
+
+        var result = await ChannelManager.GetChannelItemsInternal(
+            new InternalItemsQuery { ChannelIds = new[] { channel.Id }, ParentId = target.Id },
+            new Progress<double>(),
+            cancellationToken).ConfigureAwait(false);
+        return result.Items.Where(i => !i.IsFolder).Select(i => i.Id).ToArray();
+    }
+
+    private async Task<IReadOnlyList<Guid>> ListChildrenAsync(int slot, Guid folderId, CancellationToken cancellationToken)
+    {
+        var channel = ChannelManager.GetChannel(_directory.ChannelId(slot).ToString("N", CultureInfo.InvariantCulture))
+            ?? throw new InvalidOperationException("Private Odysee channel not found.");
+        if (_libraryManager.GetItemById(folderId) is not Folder target)
+        {
+            throw new InvalidOperationException("Odysee folder not found.");
         }
 
         var result = await ChannelManager.GetChannelItemsInternal(

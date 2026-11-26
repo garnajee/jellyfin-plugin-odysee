@@ -26,6 +26,7 @@ public sealed class SearchMaterializer
     private readonly ILogger<SearchMaterializer> _logger;
     private readonly ChannelCatalog? _channels;
     private readonly CreatorFolders? _creators;
+    private readonly ChannelPlaylists? _playlists;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchMaterializer"/> class.
@@ -37,8 +38,11 @@ public sealed class SearchMaterializer
     /// <param name="logger">Logger.</param>
     /// <param name="channels">Channel search (null: videos only).</param>
     /// <param name="creators">Registry of the slots' channels (null: channels not registered).</param>
-    public SearchMaterializer(FolderCatalog catalog, ISearchHost host, IItemIdentityProvider identity, PluginMetrics metrics, ILogger<SearchMaterializer> logger, ChannelCatalog? channels = null, CreatorFolders? creators = null)
+    /// <param name="playlists">Channel playlists of the channel-only searches (null: none, the channels are only under
+    /// Search > Found channels).</param>
+    public SearchMaterializer(FolderCatalog catalog, ISearchHost host, IItemIdentityProvider identity, PluginMetrics metrics, ILogger<SearchMaterializer> logger, ChannelCatalog? channels = null, CreatorFolders? creators = null, ChannelPlaylists? playlists = null)
     {
+        _playlists = playlists;
         _channels = channels;
         _creators = creators;
         _catalog = catalog;
@@ -71,6 +75,7 @@ public sealed class SearchMaterializer
                 {
                     // The listing changes the slot's cache epoch: "Found channels" will be re-read on display.
                     await _host.ListSearchFolderAsync(entry.Slot, CancellationToken.None).ConfigureAwait(false);
+                    await PublishChannelPlaylistsAsync(entry, scope, channelsOnly).ConfigureAwait(false);
                 }
 
                 return;
@@ -141,6 +146,36 @@ public sealed class SearchMaterializer
         finally
         {
             entry.Done.TrySetResult();
+        }
+    }
+
+    /// <summary>
+    /// Channel-only search (v0.4.1): one private playlist per channel found, created empty (no Odysee call), published
+    /// in relevance order so that the global search returns them (Jellyfin Web 12.4 shows playlists, never channel
+    /// folders: spike v0.4.1). A failure keeps the channels under Search > Found channels.
+    /// </summary>
+    /// <param name="entry">Entry.</param>
+    /// <param name="scope">Slot scope.</param>
+    /// <param name="found">Channels found.</param>
+    /// <returns>A task.</returns>
+    private async Task PublishChannelPlaylistsAsync(SearchEntry entry, string scope, IReadOnlyList<ChannelCandidate> found)
+    {
+        if (_playlists is null || _creators is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var ids = await _playlists.EnsureAsync(entry.Slot, entry.UserId, _creators.FoundFolderId(scope), _creators.PlaylistRequests(entry.Slot, scope, found), CancellationToken.None).ConfigureAwait(false);
+            for (var i = 0; i < ids.Count; i++)
+            {
+                entry.Publish(i, ids[i]);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug("Creating the channel playlists failed ({Type}) [{Fingerprint}]", ex.GetType().Name, Short(entry));
         }
     }
 

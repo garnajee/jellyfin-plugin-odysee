@@ -115,11 +115,39 @@ public class SearchLifecycleTests
         public bool IsVisibleTo(Guid userId) => ThrowOnVisible ? throw new InvalidOperationException("boom " + Secret) : !Hidden.Contains(userId);
     }
 
+    private sealed class FakeChannelPlaylistHost : IChannelPlaylistHost
+    {
+        public ConcurrentQueue<(Guid Id, string Name)> Created { get; } = new();
+
+        public int Listed { get; private set; }
+
+        public Task<Guid> CreateAsync(Guid owner, string name)
+        {
+            var id = Guid.NewGuid();
+            Created.Enqueue((id, name));
+            return Task.FromResult(id);
+        }
+
+        public ChannelPlaylistState GetState(Guid playlistId, Guid owner, int slot) => ChannelPlaylistState.Owned;
+
+        public bool Delete(Guid playlistId) => true;
+
+        public Task<IReadOnlyList<Guid>> ListChannelVideosAsync(int slot, string foundFolderExternalId, string folderExternalId, CancellationToken cancellationToken)
+        {
+            Listed++;
+            return Task.FromResult<IReadOnlyList<Guid>>(Array.Empty<Guid>());
+        }
+
+        public Task AddAsync(Guid playlistId, Guid owner, int slot, IReadOnlyList<Guid> items) => Task.CompletedTask;
+    }
+
     private sealed class NoFavorites : IChannelFavoritesHost
     {
         public Guid? OwnerOf(int slot) => null;
 
         public bool? IsFavorite(int slot, Guid owner, string folderExternalId) => null;
+
+        public Task<bool> MirrorFavoriteAsync(int slot, Guid owner, string folderExternalId, bool fromPlaylist, bool favorite, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 
     private sealed class FakePrincipal : ISearchPrincipalAccessor
@@ -167,8 +195,21 @@ public class SearchLifecycleTests
 
         public ChannelRegistries Registries { get; } = new(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "odysee-rig-" + Guid.NewGuid().ToString("N")), NullLogger<ChannelRegistry>.Instance);
 
-        public Rig(TimeSpan? wait = null)
+        public TestSlots? Slots { get; private set; }
+
+        public FakeChannelPlaylistHost PlaylistHost { get; } = new();
+
+        public ChannelPlaylists? Playlists { get; private set; }
+
+        public Rig(TimeSpan? wait = null, bool withPlaylists = false)
         {
+            if (withPlaylists)
+            {
+                Slots = new TestSlots(capacity: 2);
+                Assert.Equal(0, Slots.Store.GetOrAssign(Alice)); // same slot as FakeHost.SlotOf(Alice)
+                Playlists = new ChannelPlaylists(Slots.Store, new Lazy<IChannelPlaylistHost>(() => PlaylistHost), null, NullLogger<ChannelPlaylists>.Instance, Time);
+            }
+
             Cache = new BoundedMemoryCache(timeProvider: Time);
             Store = new SearchFolderStore(Keys, Time);
             Host = new FakeHost(Store);
@@ -176,7 +217,7 @@ public class SearchLifecycleTests
             var folder = new FolderCatalog(Catalog, Text, Cache, new FakeSettings(), thumbs, Time);
             var channels = new ChannelCatalog(Catalog, ChannelSearch, Cache, thumbs);
             var creators = new CreatorFolders(Registries, folder, channels, new FakeIdentity(), new NoFavorites(), Store, Time);
-            var materializer = new SearchMaterializer(folder, Host, new FakeIdentity(), Metrics, MaterializerLog, channels, creators);
+            var materializer = new SearchMaterializer(folder, Host, new FakeIdentity(), Metrics, MaterializerLog, channels, creators, Playlists);
             Provider = new OdyseeSearchProvider(Store, materializer, Host, Principal, new FakeIdentity(), null!, Metrics, ProviderLog, Time, wait ?? TimeSpan.FromSeconds(5), Settings);
         }
 
@@ -653,6 +694,60 @@ public class SearchLifecycleTests
         Assert.Equal(1, rig.ChannelSearch.Calls); // the channel results of the same term are cached (5 min)
         Assert.Single(rig.Store.ClaimsForSlot(0));
         Assert.Single(rig.Store.ChannelsForSlot(0));
+    }
+
+    private static readonly Jellyfin.Data.Enums.BaseItemKind[] WebSearchTypes =
+    {
+        // Default query of the Jellyfin Web 12.4 search page (search chunk, recorded in the v0.4.1 spike).
+        Jellyfin.Data.Enums.BaseItemKind.Movie, Jellyfin.Data.Enums.BaseItemKind.Series, Jellyfin.Data.Enums.BaseItemKind.Episode,
+        Jellyfin.Data.Enums.BaseItemKind.Playlist, Jellyfin.Data.Enums.BaseItemKind.MusicAlbum, Jellyfin.Data.Enums.BaseItemKind.Audio,
+        Jellyfin.Data.Enums.BaseItemKind.TvChannel, Jellyfin.Data.Enums.BaseItemKind.PhotoAlbum, Jellyfin.Data.Enums.BaseItemKind.Photo,
+        Jellyfin.Data.Enums.BaseItemKind.AudioBook, Jellyfin.Data.Enums.BaseItemKind.Book, Jellyfin.Data.Enums.BaseItemKind.BoxSet,
+    };
+
+    [Fact]
+    public async Task ChannelPrefix_ReturnsOnePrivatePlaylistPerChannel_InRelevanceOrder_WithoutFillingThem()
+    {
+        var rig = new Rig(withPlaylists: true);
+        rig.Principal.User = Alice;
+        var first = Rig.Id('c');
+        var second = Rig.Id('d');
+        rig.ChannelSearch.Ids = new[] { first, second };
+        rig.Catalog.Respond = q => q.ClaimIds.Select(i => Channel(i, i == first ? "Linux One" : "Linux Two")).ToList();
+
+        var results = await rig.Provider.SearchAsync(new SearchProviderQuery { SearchTerm = "ody-chan: linux", UserId = Alice, IncludeItemTypes = WebSearchTypes }, CancellationToken.None);
+
+        var created = rig.PlaylistHost.Created.ToArray();
+        Assert.Equal(new[] { "Linux One", "Linux Two" }, created.Select(c => c.Name)); // channel titles
+        Assert.Equal(created.Select(c => c.Id), results.Select(r => r.ItemId));         // relevance order
+        Assert.True(results[0].Score > results[1].Score);
+        Assert.Equal(0, rig.PlaylistHost.Listed);                                       // filled only when opened
+        Assert.Equal(0, rig.Text.Calls);                                                // never a video search
+        Assert.All(created, c => Assert.Equal(0, rig.Slots!.Store.SlotOfPlaylist(c.Id)));
+        Assert.Equal(2, rig.Store.ChannelsForSlot(0).Count);                            // still under Found channels
+        rig.Slots!.Dispose();
+    }
+
+    [Fact]
+    public void ChannelPrefix_AnswersOnlyTheRequestsThatShowPlaylists_AndVideoPrefixIsUnchanged()
+    {
+        bool Eligible(string term, Jellyfin.Data.Enums.BaseItemKind[] types, Jellyfin.Data.Enums.MediaType[] media)
+        {
+            var rig = new Rig();
+            var prefix = rig.Provider.MatchPrefix(term, out var channelsOnly)!;
+            return OdyseeSearchProvider.IsEligible(new SearchProviderQuery { SearchTerm = term, UserId = Alice, IncludeItemTypes = types, MediaTypes = media }, _ => false, prefix, channelsOnly);
+        }
+
+        var none = Array.Empty<Jellyfin.Data.Enums.BaseItemKind>();
+        var video = new[] { Jellyfin.Data.Enums.MediaType.Video };
+
+        // Jellyfin Web 12.4: the default query (types, no media type) and the "Videos" query (no type, media type Video).
+        Assert.True(Eligible("ody-chan: linux", WebSearchTypes, Array.Empty<Jellyfin.Data.Enums.MediaType>()));
+        Assert.False(Eligible("ody-chan: linux", none, video));                         // would show the playlists twice
+        Assert.False(Eligible("ody-chan: linux", none, Array.Empty<Jellyfin.Data.Enums.MediaType>()));      // not explicitly playlists
+        Assert.False(Eligible("ody-chan: linux", new[] { Jellyfin.Data.Enums.BaseItemKind.Video }, Array.Empty<Jellyfin.Data.Enums.MediaType>()));
+        Assert.True(Eligible("ody: linux", none, video));
+        Assert.False(Eligible("ody: linux", WebSearchTypes, Array.Empty<Jellyfin.Data.Enums.MediaType>()));
     }
 
     [Theory]

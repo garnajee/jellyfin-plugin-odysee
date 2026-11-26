@@ -81,6 +81,7 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     private readonly Func<Guid, bool> _isDisabled;
     private readonly object _lock = new();
     private readonly ConcurrentDictionary<Guid, string> _fingerprints = new();
+    private readonly ConcurrentDictionary<Guid, int> _channelPlaylists = new();
     private readonly long[] _epochs = new long[ItemIdentity.MaxSlots];
     private Entry[]? _slots;
     private byte[]? _key;
@@ -443,7 +444,8 @@ public sealed class UserSlotStore : IPrivateChannelStatus
     }
 
     /// <summary>
-    /// Slot whose history playlist has this Id.
+    /// Slot whose history playlist, or one of whose channel playlists (v0.4.1, <see cref="ChannelPlaylists"/>),
+    /// has this Id. Used by the private channel isolation, like the channel's own items.
     /// </summary>
     /// <param name="playlistId">Id of an item.</param>
     /// <returns>The slot, or null.</returns>
@@ -457,9 +459,35 @@ public sealed class UserSlotStore : IPrivateChannelStatus
         lock (_lock)
         {
             var index = Array.FindIndex(Slots(), e => e.Playlist == playlistId);
-            return index < 0 ? null : index;
+            if (index >= 0)
+            {
+                return index;
+            }
+        }
+
+        return _channelPlaylists.TryGetValue(playlistId, out var slot) ? slot : null;
+    }
+
+    /// <summary>
+    /// Remembers (memory only) the slot of a channel playlist created by the plugin (v0.4.1).
+    /// </summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <param name="slot">Slot.</param>
+    public void TrackChannelPlaylist(Guid playlistId, int slot)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(slot);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(slot, ItemIdentity.MaxSlots);
+        if (playlistId != Guid.Empty)
+        {
+            _channelPlaylists[playlistId] = slot;
         }
     }
+
+    /// <summary>
+    /// Forgets a channel playlist (deleted, or handed over to the user).
+    /// </summary>
+    /// <param name="playlistId">Playlist.</param>
+    public void ForgetChannelPlaylist(Guid playlistId) => _channelPlaylists.TryRemove(playlistId, out _);
 
     /// <summary>
     /// Remembers the history playlist of an assigned slot.
