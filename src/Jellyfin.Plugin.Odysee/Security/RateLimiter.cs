@@ -5,79 +5,79 @@ using System.Threading;
 
 namespace Jellyfin.Plugin.Odysee.Security;
 
-/// <summary>Réglages du budget de lecture (ADR-003 §8, RS-H1). Valeurs par défaut de l'ADR, à mesurer au lot L12.</summary>
+/// <summary>Settings of the read budget (ADR-003 §8, RS-H1). Default values of the ADR, to be measured in batch L12.</summary>
 public sealed class RateLimiterOptions
 {
-    /// <summary>Gets or sets le nombre de claims distincts résolus par la voie RSS sur la fenêtre (foyer, une IP).</summary>
-    /// <remarks>Source : <c>docs/odysee/api-inventory.md</c> §4.2 (429 au-delà de 2 claims distincts par 120 s).</remarks>
+    /// <summary>Gets or sets the number of distinct claims resolved through the RSS path over the window (household, one IP).</summary>
+    /// <remarks>Source: <c>docs/odysee/api-inventory.md</c> §4.2 (429 beyond 2 distinct claims per 120 s).</remarks>
     public int GlobalNewClaimsPerWindow { get; set; } = 2;
 
-    /// <summary>Gets or sets la fenêtre glissante du budget global et des seaux.</summary>
+    /// <summary>Gets or sets the sliding window of the global budget and of the buckets.</summary>
     public TimeSpan Window { get; set; } = TimeSpan.FromSeconds(120);
 
-    /// <summary>Gets or sets la durée d'une réservation sans requête de flux avant restitution.</summary>
+    /// <summary>Gets or sets the duration of a reservation without a stream request before it is returned.</summary>
     public TimeSpan ReservationHold { get; set; } = TimeSpan.FromSeconds(30);
 
-    /// <summary>Gets or sets la durée pendant laquelle un claim lu reste « engagé » (re-résolutions gratuites).</summary>
+    /// <summary>Gets or sets the duration during which a read claim stays "committed" (free re-resolutions).</summary>
     public TimeSpan EngagedFor { get; set; } = TimeSpan.FromMinutes(30);
 
-    /// <summary>Gets or sets le nombre de <c>PlaybackInfo</c> Odysee par utilisateur et par minute.</summary>
+    /// <summary>Gets or sets the number of Odysee <c>PlaybackInfo</c> per user and per minute.</summary>
     public int PlaybackInfoPerUserPerMinute { get; set; } = 30;
 
-    /// <summary>Gets or sets le nombre de relais simultanés par utilisateur.</summary>
+    /// <summary>Gets or sets the number of simultaneous relays per user.</summary>
     public int MaxRelaysPerUser { get; set; } = 2;
 
-    /// <summary>Gets or sets le plafond global de relais simultanés.</summary>
+    /// <summary>Gets or sets the global cap of simultaneous relays.</summary>
     public int MaxRelaysGlobal { get; set; } = 4;
 
-    /// <summary>Gets or sets le nombre de requêtes de flux par (utilisateur, claim) et par minute.</summary>
+    /// <summary>Gets or sets the number of stream requests per (user, claim) and per minute.</summary>
     public int StreamRequestsPerUserClaimPerMinute { get; set; } = 120;
 
-    /// <summary>Gets or sets le plafond global de résolutions RSS par fenêtre, claims actifs compris (revue L7, F2).</summary>
+    /// <summary>Gets or sets the global cap of RSS resolutions per window, active claims included (review L7, F2).</summary>
     public int GlobalRssResolutionsPerWindow { get; set; } = 6;
 
-    /// <summary>Gets or sets le nombre maximal de claims engagés simultanément par utilisateur (revue L7, F2).</summary>
+    /// <summary>Gets or sets the maximum number of claims committed simultaneously per user (review L7, F2).</summary>
     public int MaxEngagedClaimsPerUser { get; set; } = 3;
 
-    /// <summary>Gets or sets la durée du cache négatif d'un claim dont la résolution a échoué (revue L7, F2).</summary>
+    /// <summary>Gets or sets the duration of the negative cache of a claim whose resolution failed (review L7, F2).</summary>
     public TimeSpan NegativeCacheDuration { get; set; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Gets or sets la mémoire d'une sonde sans 206 : pas de source lisible ni de 302 pendant ce délai (revue L7, F1).</summary>
+    /// <summary>Gets or sets the memory of a probe without a 206: no readable source nor 302 during this delay (review L7, F1).</summary>
     public TimeSpan ProbeFailureMemory { get; set; } = TimeSpan.FromMinutes(10);
 
-    /// <summary>Gets or sets le nombre de <c>PlaybackInfo</c> par minute pour les appels sans utilisateur (clé API, autre utilisateur, élément invisible).</summary>
+    /// <summary>Gets or sets the number of <c>PlaybackInfo</c> per minute for calls without a user (API key, another user, invisible item).</summary>
     public int PlaybackInfoAnonymousPerMinute { get; set; } = 60;
 
-    /// <summary>Gets or sets la durée de vie maximale d'un relais : un bail plus ancien est rendu au prochain accès (revue L7, F5).</summary>
+    /// <summary>Gets or sets the maximum lifetime of a relay: an older lease is returned at the next access (review L7, F5).</summary>
     public TimeSpan RelayLeaseMaxAge { get; set; } = TimeSpan.FromHours(4);
 
-    /// <summary>Gets la taille du seau par utilisateur : max(1, global − 1).</summary>
+    /// <summary>Gets the size of the per-user bucket: max(1, global - 1).</summary>
     public int UserBucket => Math.Max(1, GlobalNewClaimsPerWindow - 1);
 }
 
-/// <summary>Issue d'une demande de réservation.</summary>
+/// <summary>Outcome of a reservation request.</summary>
 public enum Admission
 {
-    /// <summary>Créneau réservé dans le seau de l'utilisateur et dans le budget global.</summary>
+    /// <summary>Slot reserved in the user's bucket and in the global budget.</summary>
     Admitted,
 
-    /// <summary>Claim déjà actif (réservé, résolu ou engagé) : rien n'est décompté.</summary>
+    /// <summary>Claim already active (reserved, resolved or committed): nothing is counted.</summary>
     AlreadyActive,
 
-    /// <summary>Seau de l'utilisateur plein.</summary>
+    /// <summary>User's bucket full.</summary>
     RefusedUser,
 
-    /// <summary>Budget global du foyer épuisé.</summary>
+    /// <summary>Household global budget exhausted.</summary>
     RefusedGlobal,
 
-    /// <summary>Budget gelé après un 429 d'Odysee (Retry-After).</summary>
+    /// <summary>Budget frozen after a 429 from Odysee (Retry-After).</summary>
     Frozen,
 }
 
 /// <summary>
-/// Budget de lecture partagé équitablement (ADR-003 §8, RS-H1). Une entrée = un claim admis ou résolu ; elle compte
-/// pendant la fenêtre si elle est confirmée (flux reçu ou résolution RSS faite), sinon pendant la seule durée de
-/// réservation (30 s), après quoi elle est rendue d'elle-même. Les clés d'utilisateur sont opaques (empreintes).
+/// Fairly shared read budget (ADR-003 §8, RS-H1). An entry = one admitted or resolved claim; it counts
+/// during the window if it is confirmed (stream received or RSS resolution done), otherwise only for the duration of the
+/// reservation (30 s), after which it is returned on its own. The user keys are opaque (fingerprints).
 /// </summary>
 public sealed class RateLimiter
 {
@@ -99,18 +99,18 @@ public sealed class RateLimiter
     /// <summary>
     /// Initializes a new instance of the <see cref="RateLimiter"/> class.
     /// </summary>
-    /// <param name="options">Réglages (null = valeurs par défaut).</param>
-    /// <param name="time">Horloge (null = système).</param>
+    /// <param name="options">Settings (null = default values).</param>
+    /// <param name="time">Clock (null = system).</param>
     public RateLimiter(RateLimiterOptions? options = null, TimeProvider? time = null)
     {
         _options = options ?? new RateLimiterOptions();
         _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>Gets les réglages.</summary>
+    /// <summary>Gets the settings.</summary>
     public RateLimiterOptions Options => _options;
 
-    /// <summary>Gets a value indicating whether le budget est gelé (429 d'Odysee).</summary>
+    /// <summary>Gets a value indicating whether the budget is frozen (429 from Odysee).</summary>
     public bool IsFrozen
     {
         get
@@ -122,7 +122,7 @@ public sealed class RateLimiter
         }
     }
 
-    /// <summary>Gets a value indicating whether le plafond global de résolutions RSS de la fenêtre est atteint.</summary>
+    /// <summary>Gets a value indicating whether the global cap of RSS resolutions of the window is reached.</summary>
     public bool IsRssCapped
     {
         get
@@ -134,7 +134,7 @@ public sealed class RateLimiter
         }
     }
 
-    /// <summary>Gets le nombre de relais actifs.</summary>
+    /// <summary>Gets the number of active relays.</summary>
     public int ActiveRelays
     {
         get
@@ -147,11 +147,11 @@ public sealed class RateLimiter
     }
 
     /// <summary>
-    /// Réserve un créneau pour un claim (filtre avant <c>PlaybackInfo</c> ou <c>StreamGuardFilter</c>).
+    /// Reserves a slot for a claim (filter before <c>PlaybackInfo</c> or <c>StreamGuardFilter</c>).
     /// </summary>
-    /// <param name="userKey">Clé opaque de l'utilisateur.</param>
+    /// <param name="userKey">Opaque key of the user.</param>
     /// <param name="claimId">Claim.</param>
-    /// <returns>L'issue.</returns>
+    /// <returns>The outcome.</returns>
     public Admission TryReserve(string userKey, string claimId)
     {
         ArgumentException.ThrowIfNullOrEmpty(userKey);
@@ -191,10 +191,10 @@ public sealed class RateLimiter
     }
 
     /// <summary>
-    /// Une requête de flux de cet utilisateur pour ce claim est arrivée : la réservation n'est plus restituable et le
-    /// claim devient engagé.
+    /// A stream request from this user for this claim has arrived: the reservation is no longer returnable and the
+    /// claim becomes committed.
     /// </summary>
-    /// <param name="userKey">Clé opaque de l'utilisateur.</param>
+    /// <param name="userKey">Opaque key of the user.</param>
     /// <param name="claimId">Claim.</param>
     public void Confirm(string userKey, string claimId)
     {
@@ -210,7 +210,7 @@ public sealed class RateLimiter
                 }
             }
 
-            // Plafond par utilisateur : au-delà, le claim n'est pas engagé (pas de re-résolution gratuite après la fenêtre).
+            // Per-user cap: beyond it, the claim is not committed (no free re-resolution after the window).
             if (!_engagedByUser.TryGetValue(userKey, out var mine))
             {
                 mine = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal);
@@ -231,11 +231,11 @@ public sealed class RateLimiter
     }
 
     /// <summary>
-    /// Indique si une résolution RSS est permise pour ce claim : réservation en cours, claim résolu dans la fenêtre ou
-    /// engagé, et budget non gelé (règle de réservation, ADR-003 §2).
+    /// Indicates whether an RSS resolution is allowed for this claim: reservation in progress, claim resolved within the window or
+    /// committed, and budget not frozen (reservation rule, ADR-003 §2).
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>Vrai si la résolution est permise.</returns>
+    /// <returns>True if the resolution is allowed.</returns>
     public bool CanResolve(string claimId)
     {
         lock (_lock)
@@ -247,8 +247,8 @@ public sealed class RateLimiter
     }
 
     /// <summary>
-    /// Enregistre une résolution RSS faite (coût engagé chez Odysee) : la réservation n'est plus restituable ; une
-    /// re-résolution d'un claim engagé hors fenêtre est inscrite sans être décomptée d'aucun seau.
+    /// Records a completed RSS resolution (cost incurred at Odysee): the reservation is no longer returnable; a
+    /// re-resolution of a committed claim outside the window is recorded without being counted against any bucket.
     /// </summary>
     /// <param name="claimId">Claim.</param>
     public void RecordResolution(string claimId)
@@ -275,8 +275,8 @@ public sealed class RateLimiter
         }
     }
 
-    /// <summary>Gèle le budget jusqu'à l'instant donné (429 d'Odysee, Retry-After).</summary>
-    /// <param name="until">Fin du gel.</param>
+    /// <summary>Freezes the budget until the given instant (429 from Odysee, Retry-After).</summary>
+    /// <param name="until">End of the freeze.</param>
     public void Freeze(DateTimeOffset until)
     {
         lock (_lock)
@@ -288,27 +288,27 @@ public sealed class RateLimiter
         }
     }
 
-    /// <summary>Compte un <c>PlaybackInfo</c> sans utilisateur authentifié identifiable (compteur global).</summary>
-    /// <returns>Faux si la limite est atteinte.</returns>
+    /// <summary>Counts a <c>PlaybackInfo</c> without an identifiable authenticated user (global counter).</summary>
+    /// <returns>False if the limit is reached.</returns>
     public bool TryCountAnonymousPlaybackInfo()
         => TryCount(_playbackInfo, "\0anonymous", _options.PlaybackInfoAnonymousPerMinute, "anonymous");
 
-    /// <summary>Compte un <c>PlaybackInfo</c> (limite par utilisateur et par minute).</summary>
-    /// <param name="userKey">Clé opaque de l'utilisateur.</param>
-    /// <returns>Faux si la limite est atteinte.</returns>
+    /// <summary>Counts a <c>PlaybackInfo</c> (limit per user and per minute).</summary>
+    /// <param name="userKey">Opaque key of the user.</param>
+    /// <returns>False if the limit is reached.</returns>
     public bool TryCountPlaybackInfo(string userKey)
         => TryCount(_playbackInfo, userKey, _options.PlaybackInfoPerUserPerMinute, userKey);
 
-    /// <summary>Compte une requête de flux (limite par utilisateur et claim, et par minute).</summary>
-    /// <param name="userKey">Clé opaque de l'utilisateur.</param>
+    /// <summary>Counts a stream request (limit per user and claim, and per minute).</summary>
+    /// <param name="userKey">Opaque key of the user.</param>
     /// <param name="claimId">Claim.</param>
-    /// <returns>Faux si la limite est atteinte.</returns>
+    /// <returns>False if the limit is reached.</returns>
     public bool TryCountStreamRequest(string userKey, string claimId)
         => TryCount(_streamRequests, userKey + "|" + claimId, _options.StreamRequestsPerUserClaimPerMinute, userKey);
 
-    /// <summary>Prend un jeton de relais (2 par utilisateur, plafond global), rendu à la fin de la réponse.</summary>
-    /// <param name="userKey">Clé opaque de l'utilisateur.</param>
-    /// <returns>Le bail, ou null si la limite est atteinte.</returns>
+    /// <summary>Takes a relay token (2 per user, global cap), returned at the end of the response.</summary>
+    /// <param name="userKey">Opaque key of the user.</param>
+    /// <returns>The lease, or null if the limit is reached.</returns>
     public IDisposable? TryAcquireRelay(string userKey)
     {
         lock (_lock)
@@ -330,11 +330,11 @@ public sealed class RateLimiter
     }
 
     /// <summary>
-    /// Rend les baux de relais plus anciens que <see cref="RateLimiterOptions.RelayLeaseMaxAge"/> : une connexion qui ne
-    /// se termine jamais ne peut pas occuper un relais indéfiniment (revue L7, F5). Même échange atomique que
-    /// <see cref="RelayLease.Dispose"/> : jamais de double restitution.
+    /// Returns the relay leases older than <see cref="RateLimiterOptions.RelayLeaseMaxAge"/>: a connection that never
+    /// ends cannot occupy a relay indefinitely (review L7, F5). Same atomic exchange as
+    /// <see cref="RelayLease.Dispose"/>: never a double return.
     /// </summary>
-    /// <returns>Le nombre de baux rendus.</returns>
+    /// <returns>The number of leases returned.</returns>
     public int ReapExpiredRelays()
     {
         lock (_lock)
@@ -358,8 +358,8 @@ public sealed class RateLimiter
         return reaped;
     }
 
-    /// <summary>Refus par clé d'utilisateur (empreinte), pour les statistiques (ADR-003 §8).</summary>
-    /// <returns>Instantané.</returns>
+    /// <summary>Refusals per user key (fingerprint), for the statistics (ADR-003 §8).</summary>
+    /// <returns>Snapshot.</returns>
     public IReadOnlyDictionary<string, long> RefusalsByUser()
     {
         lock (_lock)
@@ -415,7 +415,7 @@ public sealed class RateLimiter
             queue.Enqueue(now);
             if (map.Count > 1024)
             {
-                // Borne mémoire : on oublie les clés sans requête récente.
+                // Memory bound: keys without a recent request are forgotten.
                 foreach (var stale in map.Where(p => p.Value.Count == 0 || now - p.Value.Last() >= TimeSpan.FromMinutes(1)).Select(p => p.Key).ToList())
                 {
                     map.Remove(stale);
@@ -505,7 +505,7 @@ public sealed class RateLimiter
 
         public DateTimeOffset AcquiredAt { get; }
 
-        /// <summary>Rend le bail (appelé sous le verrou du limiteur). Faux s'il était déjà rendu.</summary>
+        /// <summary>Returns the lease (called under the limiter's lock). False if it was already returned.</summary>
         public bool Expire()
         {
             var owner = Interlocked.Exchange(ref _owner, null);

@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// Sémaphore global : au plus <see cref="OdyseeConstants.MaxConcurrentRequests"/> requêtes Odysee simultanées.
+/// Global semaphore: at most <see cref="OdyseeConstants.MaxConcurrentRequests"/> simultaneous Odysee requests.
 /// </summary>
 public sealed class OdyseeRequestThrottle : IDisposable
 {
@@ -16,21 +16,21 @@ public sealed class OdyseeRequestThrottle : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeRequestThrottle"/> class.
     /// </summary>
-    /// <param name="maxConcurrent">Nombre maximal de requêtes simultanées.</param>
+    /// <param name="maxConcurrent">Maximum number of simultaneous requests.</param>
     public OdyseeRequestThrottle(int maxConcurrent = OdyseeConstants.MaxConcurrentRequests)
     {
         _semaphore = new SemaphoreSlim(maxConcurrent, maxConcurrent);
     }
 
-    /// <summary>Gets le nombre de places libres (tests).</summary>
+    /// <summary>Gets the number of free slots (tests).</summary>
     public int CurrentCount => _semaphore.CurrentCount;
 
-    /// <summary>Attend une place.</summary>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Tâche.</returns>
+    /// <summary>Waits for a slot.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Task.</returns>
     public Task WaitAsync(CancellationToken cancellationToken) => _semaphore.WaitAsync(cancellationToken);
 
-    /// <summary>Libère une place.</summary>
+    /// <summary>Releases a slot.</summary>
     public void Release() => _semaphore.Release();
 
     /// <inheritdoc />
@@ -38,7 +38,7 @@ public sealed class OdyseeRequestThrottle : IDisposable
 }
 
 /// <summary>
-/// Gestionnaire HTTP appliquant <see cref="OdyseeRequestThrottle"/> à chaque requête des clients nommés Odysee.
+/// HTTP handler applying <see cref="OdyseeRequestThrottle"/> to every request of the named Odysee clients.
 /// </summary>
 public sealed class OdyseeThrottleHandler : DelegatingHandler
 {
@@ -47,7 +47,7 @@ public sealed class OdyseeThrottleHandler : DelegatingHandler
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeThrottleHandler"/> class.
     /// </summary>
-    /// <param name="throttle">Sémaphore partagé.</param>
+    /// <param name="throttle">Shared semaphore.</param>
     public OdyseeThrottleHandler(OdyseeRequestThrottle throttle)
     {
         _throttle = throttle;
@@ -59,9 +59,9 @@ public sealed class OdyseeThrottleHandler : DelegatingHandler
         await _throttle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Seul l'envoi (jusqu'aux en-têtes) est protégé par le sémaphore : avec ResponseContentRead, HttpClient met le
-            // corps en mémoire tampon APRÈS le retour de ce gestionnaire, donc hors du sémaphore. Le corps est borné par
-            // MaxResponseContentBufferSize (OdyseeConstants.MaxResponseBytes), pas par le sémaphore.
+            // Only the send (up to the headers) is protected by the semaphore: with ResponseContentRead, HttpClient buffers
+            // the body AFTER this handler returns, hence outside the semaphore. The body is bounded by
+            // MaxResponseContentBufferSize (OdyseeConstants.MaxResponseBytes), not by the semaphore.
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
         finally

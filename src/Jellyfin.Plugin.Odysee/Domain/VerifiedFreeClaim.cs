@@ -3,14 +3,14 @@ using System;
 namespace Jellyfin.Plugin.Odysee.Domain;
 
 /// <summary>
-/// Claim dont la gratuité et l'accès public ont été vérifiés par <see cref="ClaimAccessGuard"/>.
-/// C'est le seul type accepté par la voie de flux (ADR-001 §2) : sans lui, aucune URL RSS ni aucun appel de flux.
+/// Claim whose freeness and public access were verified by <see cref="ClaimAccessGuard"/>.
+/// It is the only type accepted by the stream path (ADR-001 §2): without it, no RSS URL and no stream call.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>Constructeur interne, appelé uniquement par <see cref="ClaimAccessGuard"/> (vérifié par un test d'IL).</item>
-/// <item>Classe scellée et non <c>record</c> : aucune copie modifiée possible par <c>with</c>.</item>
-/// <item>Valeurs copiées au moment de la vérification : modifier ensuite le claim source ne change rien.</item>
+/// <item>Internal constructor, called only by <see cref="ClaimAccessGuard"/> (checked by an IL test).</item>
+/// <item>Sealed class and not a <c>record</c>: no modified copy is possible through <c>with</c>.</item>
+/// <item>Values copied at verification time: modifying the source claim afterwards changes nothing.</item>
 /// </list>
 /// </remarks>
 public sealed class VerifiedFreeClaim
@@ -23,19 +23,19 @@ public sealed class VerifiedFreeClaim
         VerifiedAt = verifiedAt;
     }
 
-    /// <summary>Gets l'identifiant du claim (40 caractères hexadécimaux minuscules).</summary>
+    /// <summary>Gets the claim identifier (40 lowercase hexadecimal characters).</summary>
     public string ClaimId { get; }
 
-    /// <summary>Gets le nom du claim (validé : ni <c>.</c>, ni <c>..</c>, ni séparateur de chemin).</summary>
+    /// <summary>Gets the claim name (validated: neither <c>.</c>, nor <c>..</c>, nor a path separator).</summary>
     public string Name { get; }
 
-    /// <summary>Gets le <c>sd_hash</c> complet (96 caractères hexadécimaux).</summary>
+    /// <summary>Gets the full <c>sd_hash</c> (96 hexadecimal characters).</summary>
     public string SdHash { get; }
 
-    /// <summary>Gets les 6 premiers caractères du <c>sd_hash</c>, en minuscules (nom de fichier du flux).</summary>
+    /// <summary>Gets the first 6 characters of the <c>sd_hash</c>, lowercase (stream file name).</summary>
     public string SdHashPrefix => SdHash[..6].ToLowerInvariant();
 
-    /// <summary>Gets l'instant de la vérification (horloge injectée).</summary>
+    /// <summary>Gets the instant of the verification (injected clock).</summary>
     public DateTimeOffset VerifiedAt { get; }
 
     /// <inheritdoc />

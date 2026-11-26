@@ -4,22 +4,22 @@ using Microsoft.AspNetCore.Http;
 
 namespace Jellyfin.Plugin.Odysee.Search;
 
-/// <summary>Identité de la requête en cours, lue dans le principal seul (RS-M5).</summary>
+/// <summary>Identity of the current request, read from the principal only (RS-M5).</summary>
 public interface ISearchPrincipalAccessor
 {
     /// <summary>
-    /// Lit l'Id utilisateur du claim <c>Jellyfin-UserId</c> du principal.
+    /// Reads the user Id from the principal's <c>Jellyfin-UserId</c> claim.
     /// </summary>
-    /// <returns>L'Id, ou null (aucun contexte HTTP, clé API, claim absent ou illisible).</returns>
+    /// <returns>The Id, or null (no HTTP context, API key, claim absent or unreadable).</returns>
     Guid? GetPrincipalUserId();
 
-    /// <summary>Comme <see cref="GetPrincipalUserId"/>, avec la raison de l'absence (journal de diagnostic, sans donnée personnelle).</summary>
-    /// <param name="reason">Raison : session, pas d'accessor, pas de contexte, claim absent, ou claim illisible.</param>
-    /// <returns>L'Id, ou null.</returns>
+    /// <summary>Like <see cref="GetPrincipalUserId"/>, with the reason for the absence (diagnostic log, no personal data).</summary>
+    /// <param name="reason">Reason: session, no accessor, no context, claim absent, or unreadable claim.</param>
+    /// <returns>The Id, or null.</returns>
     Guid? Resolve(out string reason);
 }
 
-/// <summary>Implémentation sur <see cref="IHttpContextAccessor"/> (L0.11 : visibilité depuis le fournisseur à vérifier en conteneur).</summary>
+/// <summary>Implementation on <see cref="IHttpContextAccessor"/> (L0.11: visibility from the provider to be verified in a container).</summary>
 public sealed class SearchPrincipalAccessor : ISearchPrincipalAccessor
 {
     private readonly IHttpContextAccessor? _accessor;
@@ -27,7 +27,7 @@ public sealed class SearchPrincipalAccessor : ISearchPrincipalAccessor
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchPrincipalAccessor"/> class.
     /// </summary>
-    /// <param name="accessor">Accès au contexte HTTP (enregistré par l'hôte) ; null : recherche anonyme.</param>
+    /// <param name="accessor">HTTP context access (registered by the host); null: anonymous search.</param>
     public SearchPrincipalAccessor(IHttpContextAccessor? accessor = null) => _accessor = accessor;
 
     /// <inheritdoc />
@@ -38,13 +38,13 @@ public sealed class SearchPrincipalAccessor : ISearchPrincipalAccessor
     {
         if (_accessor is null)
         {
-            reason = "pas d'accessor";
+            reason = "no accessor";
             return null;
         }
 
         if (_accessor.HttpContext is not { } context)
         {
-            reason = "pas de contexte";
+            reason = "no context";
             return null;
         }
 
@@ -61,8 +61,8 @@ public sealed class SearchPrincipalAccessor : ISearchPrincipalAccessor
             return id;
         }
 
-        // Clé API : Jellyfin pose un Jellyfin-UserId vide (constaté en conteneur, L5) : anonyme.
-        reason = Guid.TryParse(value, CultureInfo.InvariantCulture, out _) ? "clé API" : "claim illisible";
+        // API key: Jellyfin sets an empty Jellyfin-UserId (observed in a container, L5): anonymous.
+        reason = Guid.TryParse(value, CultureInfo.InvariantCulture, out _) ? "API key" : "unreadable claim";
         return null;
     }
 }

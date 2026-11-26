@@ -19,7 +19,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
-/// <summary>ADR-002 §9 couche (d) : un Id d'un canal privé étranger reçoit la réponse d'un Id inconnu.</summary>
+/// <summary>ADR-002 §9 layer (d): an Id of a foreign private channel gets the response of an unknown Id.</summary>
 public sealed class PrivateChannelAccessFilterTests : IDisposable
 {
     private static readonly Guid VideoId = Guid.NewGuid();
@@ -34,7 +34,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
         _fixture = new PrivateFixture(library);
         var video = new Video { Id = VideoId, ChannelId = _fixture.ChannelId };
         var folder = new Folder { Id = FolderId, ChannelId = _fixture.ChannelId };
-        var other = new Video { Id = OtherVideoId, ChannelId = Guid.NewGuid() }; // autre plugin ou bibliothèque
+        var other = new Video { Id = OtherVideoId, ChannelId = Guid.NewGuid() }; // other plugin or library
         ((Proxy)(object)library).Handler = (method, args) => method.Name switch
         {
             "GetNewItemId" => ItemIdentity.ComputeNewItemId((string)args![0]!, ((Type)args[1]!).FullName!),
@@ -58,7 +58,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
                 ["channelId"] = _fixture.ChannelId,
                 ["ids"] = new[] { OtherVideoId, VideoId },
                 ["folderId"] = FolderId.ToString("N"),
-                ["userId"] = VideoId, // jamais un Id d'élément : ignoré
+                ["userId"] = VideoId, // never an item Id: ignored
             };
 
             Assert.Equal(5, _filter.Sanitize(arguments, user));
@@ -68,7 +68,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
             var ids = (Guid[])arguments["ids"]!;
             Assert.Equal(OtherVideoId, ids[0]);
             Assert.NotEqual(VideoId, ids[1]);
-            Assert.NotEqual(Guid.Empty, ids[1]); // jamais un tableau vide (« pas de filtre »)
+            Assert.NotEqual(Guid.Empty, ids[1]); // never an empty array ("no filter")
             Assert.NotEqual(FolderId.ToString("N"), arguments["folderId"]);
             Assert.Equal(VideoId, arguments["userId"]);
         }
@@ -85,17 +85,17 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
         Assert.NotEqual(VideoId, body.ItemId);
         Assert.NotEqual(VideoId, body.Ids[0]);
         Assert.Equal(OtherVideoId, body.Ids[1]);
-        Assert.Equal(VideoId, body.UserId); // jamais un Id d'élément
-        Assert.Equal(VideoId.ToString("N"), body.Name); // ni *Id ni *Ids
+        Assert.Equal(VideoId, body.UserId); // never an item Id
+        Assert.Equal(VideoId.ToString("N"), body.Name); // neither *Id nor *Ids
         Assert.NotEqual(VideoId, list[0]);
     }
 
     [Fact]
     public void Bodies_AreWalkedWhateverTheirArgumentName_AndEveryGuidPropertyIsInspected()
     {
-        // « openLiveStreamDto » contient « livestream » : seul un Guid feuille nommé ainsi serait ignoré, jamais le corps.
+        // "openLiveStreamDto" contains "livestream": only a leaf Guid named so would be ignored, never the body.
         var live = new FakeBody { ItemId = VideoId };
-        // Forme de Jellyfin.Api…SyncPlayDtos.PlayRequestDto (assemblage de l'hôte, hors paquets NuGet).
+        // Shape of Jellyfin.Api...SyncPlayDtos.PlayRequestDto (host assembly, outside the NuGet packages).
         var play = new PlayQueueBody { PlayingQueue = Array.AsReadOnly(new[] { VideoId, OtherVideoId }) };
         var progress = new MediaBrowser.Model.Session.PlaybackProgressInfo
         {
@@ -132,7 +132,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
         var arguments = new Dictionary<string, object?> { ["deep"] = deep, ["shallow"] = shallow, ["newPolicy"] = policy };
 
         Assert.Equal(1, _filter.Sanitize(arguments, PrivateFixture.Other));
-        Assert.Equal(VideoId, deep.Child!.Child!.Child!.ItemId); // au-delà de 3 niveaux : jamais parcouru
+        Assert.Equal(VideoId, deep.Child!.Child!.Child!.ItemId); // beyond 3 levels: never walked
         Assert.NotEqual(VideoId, shallow.Child!.Child!.ItemId);
         Assert.Equal(_fixture.ChannelId, policy.EnabledChannels[0]);
     }
@@ -180,7 +180,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
             called = true;
             return Task.FromResult(new ActionExecutedContext(context, new List<IFilterMetadata>(), null!));
         });
-        Assert.True(called); // l'action de l'hôte répond elle-même « Id inconnu »
+        Assert.True(called); // the host action itself answers "unknown Id"
         Assert.Null(context.Result);
         Assert.NotEqual(VideoId, context.ActionArguments["itemId"]);
     }
@@ -201,7 +201,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
 
         Assert.Equal(VideoId, await Run("GET", "Items/{itemId}/Images/{imageType}", anonymous: true));
         Assert.Equal(VideoId, await Run("HEAD", "Items/{itemId}/Images/{imageType}/{imageIndex}", anonymous: true));
-        Assert.Equal(VideoId, await Run("GET", "Items/{itemId}/Images/{imageType}", anonymous: false)); // sans [AllowAnonymous] explicite
+        Assert.Equal(VideoId, await Run("GET", "Items/{itemId}/Images/{imageType}", anonymous: false)); // without an explicit [AllowAnonymous]
         Assert.NotEqual(VideoId, await Run("GET", "Items/{itemId}/Images", anonymous: false)); // ImageInfo.Path
         Assert.NotEqual(VideoId, await Run("POST", "Items/{itemId}/Images/{imageType}", anonymous: false));
         Assert.NotEqual(VideoId, await Run("DELETE", "Items/{itemId}/Images/{imageType}", anonymous: false));
@@ -238,7 +238,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
         var hostState = new MediaBrowser.Model.Session.PlayerStateInfo { MediaSourceId = VideoId.ToString("N"), PositionTicks = 42 };
         MediaBrowser.Model.Dto.SessionInfoDto Session() => new()
         {
-            NowPlayingItem = new BaseItemDto { Id = VideoId, ChannelId = _fixture.ChannelId, Name = "Titre privé" },
+            NowPlayingItem = new BaseItemDto { Id = VideoId, ChannelId = _fixture.ChannelId, Name = "Private title" },
             NowViewingItem = new BaseItemDto { Id = FolderId, ChannelId = _fixture.ChannelId },
             PlaylistItemId = "playlistItem0",
             PlayState = hostState,
@@ -253,7 +253,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
             Assert.Null(session.NowViewingItem);
             Assert.Null(session.PlaylistItemId);
             Assert.Null(session.PlayState!.MediaSourceId);
-            Assert.NotSame(hostState, session.PlayState); // jamais l'état de la session vivante de l'hôte
+            Assert.NotSame(hostState, session.PlayState); // never the state of the host's live session
             Assert.Equal(VideoId.ToString("N"), hostState.MediaSourceId);
             Assert.Equal(OtherVideoId, Assert.Single(session.NowPlayingQueue!).Id);
         }
@@ -300,7 +300,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
         public IReadOnlyList<Guid> PlayingQueue { get; set; } = Array.Empty<Guid>();
     }
 
-    /// <summary>Corps imbriqué (espace de noms Jellyfin.*).</summary>
+    /// <summary>Nested body (Jellyfin.* namespace).</summary>
     internal sealed class NestedBody
     {
         public Guid ItemId { get; set; }
@@ -310,7 +310,7 @@ public sealed class PrivateChannelAccessFilterTests : IDisposable
         public NestedBody? Child { get; set; }
     }
 
-    /// <summary>Corps de requête de l'hôte (espace de noms Jellyfin.*).</summary>
+    /// <summary>Host request body (Jellyfin.* namespace).</summary>
     internal sealed class FakeBody
     {
         public Guid ItemId { get; set; }

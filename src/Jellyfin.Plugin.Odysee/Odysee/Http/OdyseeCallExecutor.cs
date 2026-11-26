@@ -9,13 +9,13 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// Exécute un appel Odysee d'une capacité : un seul réessai (lecture idempotente, erreur transitoire), disjoncteur,
-/// diagnostics (ADR-001 §5). Une instance par capacité.
+/// Executes an Odysee call for a capability: a single retry (idempotent read, transient error), circuit breaker,
+/// diagnostics (ADR-001 §5). One instance per capability.
 /// </summary>
 /// <remarks>
-/// Disjoncteur : après <see cref="FailureThreshold"/> échecs consécutifs, ouvert <see cref="OpenDuration"/>, puis UNE
-/// requête d'essai ; les autres appelants reçoivent <see cref="OdyseeApiErrorKind.CircuitOpen"/> pendant l'essai.
-/// L'annulation de l'appelant est relancée telle quelle : ni enveloppée, ni réessayée, ni comptée.
+/// Circuit breaker: after <see cref="FailureThreshold"/> consecutive failures, open for <see cref="OpenDuration"/>, then ONE
+/// probe request; the other callers receive <see cref="OdyseeApiErrorKind.CircuitOpen"/> during the probe.
+/// The caller's cancellation is rethrown as is: neither wrapped, nor retried, nor counted.
 /// </remarks>
 internal sealed class OdyseeCallExecutor
 {
@@ -53,7 +53,7 @@ internal sealed class OdyseeCallExecutor
         _retryDelay = retryDelay ?? (token => Task.Delay(RandomNumberGenerator.GetInt32(200, 801), token));
     }
 
-    /// <summary>Gets a value indicating whether le disjoncteur est ouvert (tests).</summary>
+    /// <summary>Gets a value indicating whether the circuit breaker is open (tests).</summary>
     internal bool IsOpen
     {
         get
@@ -74,7 +74,7 @@ internal sealed class OdyseeCallExecutor
         }
         catch (OdyseeApiException ex)
         {
-            // Appel non tenté : visible dans les diagnostics et le journal (au plus 1 Warning par minute).
+            // Call not attempted: visible in the diagnostics and the log (at most 1 Warning per minute).
             Rejected(operation, ex);
             throw;
         }
@@ -92,7 +92,7 @@ internal sealed class OdyseeCallExecutor
             }
             catch (OdyseeApiException ex) when (retryable && ex.IsTransient)
             {
-                // Erreur transitoire d'une lecture idempotente : réessai unique ci-dessous.
+                // Transient error of an idempotent read: single retry below.
             }
             catch (OdyseeApiException ex)
             {
@@ -101,7 +101,7 @@ internal sealed class OdyseeCallExecutor
                 throw;
             }
 
-            // Réessai unique, après un délai aléatoire (200 à 800 ms par défaut).
+            // Single retry, after a random delay (200 to 800 ms by default).
             await _retryDelay(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -121,7 +121,7 @@ internal sealed class OdyseeCallExecutor
         {
             if (!finished)
             {
-                // Annulation de l'appelant : l'essai ne dit rien sur la santé d'Odysee.
+                // Caller cancellation: the probe says nothing about Odysee's health.
                 ReleaseProbe(isProbe);
             }
         }
@@ -183,7 +183,7 @@ internal sealed class OdyseeCallExecutor
         {
             if (exception.Kind == OdyseeApiErrorKind.RateLimited)
             {
-                // 429 : geler la capacité jusqu'à now + Retry-After (120 s par défaut), sans requête réseau d'ici là.
+                // 429: freeze the capability until now + Retry-After (120 s by default), with no network request until then.
                 var freezeUntil = now + (exception.RetryAfter ?? OdyseeHttpErrors.DefaultRetryAfter);
                 if (_openUntil is null || freezeUntil > _openUntil)
                 {
@@ -200,7 +200,7 @@ internal sealed class OdyseeCallExecutor
             }
             else if (isProbe)
             {
-                // Odysee a répondu (refus applicatif) : il est joignable, le disjoncteur se referme.
+                // Odysee answered (application-level refusal): it is reachable, the circuit breaker closes.
                 _consecutiveFailures = 0;
                 _openUntil = null;
             }
@@ -221,8 +221,8 @@ internal sealed class OdyseeCallExecutor
         _recentErrors?.Record(_capability, OdyseeHttpErrors.KindLabel(exception), operation, exception.Message);
         if (shouldWarn)
         {
-            // Au plus un Warning par minute et par capacité (ADR-001 §6) ; ni exception ni détail : libellés seuls.
-            _logger.LogWarning("Appel Odysee en échec ({Capability}) : {Kind}", _capability, OdyseeHttpErrors.KindLabel(exception));
+            // At most one Warning per minute and per capability (ADR-001 §6); no exception, no detail: labels only.
+            _logger.LogWarning("Odysee call failed ({Capability}): {Kind}", _capability, OdyseeHttpErrors.KindLabel(exception));
         }
     }
 
@@ -242,7 +242,7 @@ internal sealed class OdyseeCallExecutor
         _recentErrors?.Record(_capability, OdyseeHttpErrors.KindLabel(exception), operation, exception.Message);
         if (shouldWarn)
         {
-            _logger.LogWarning("Appel Odysee non tenté ({Capability}) : {Kind}", _capability, OdyseeHttpErrors.KindLabel(exception));
+            _logger.LogWarning("Odysee call not attempted ({Capability}): {Kind}", _capability, OdyseeHttpErrors.KindLabel(exception));
         }
     }
 

@@ -3,13 +3,13 @@ using System;
 namespace Jellyfin.Plugin.Odysee.Caching;
 
 /// <summary>
-/// Convention de clés partagée entre le catalogue (qui apprend l'URL de miniature d'un claim en le listant) et le
-/// fournisseur d'images (qui la relit), au-dessus du cache mémoire borné (ADR-005 §1, §4). Sert uniquement d'URL
-/// à passer au redimensionneur Odysee : jamais remise à Jellyfin, jamais téléchargée directement.
+/// Key convention shared between the catalog (which learns a claim's thumbnail URL while listing it) and the
+/// image provider (which reads it back), on top of the bounded memory cache (ADR-005 §1, §4). Only used as a URL
+/// to pass to the Odysee resizer: never handed to Jellyfin, never downloaded directly.
 /// </summary>
 public sealed class ThumbnailUrlCache
 {
-    /// <summary>Durée de conservation d'une URL de miniature (comme les claims hydratés, ADR-005 §4).</summary>
+    /// <summary>How long a thumbnail URL is kept (same as hydrated claims, ADR-005 §4).</summary>
     public static readonly TimeSpan TimeToLive = TimeSpan.FromMinutes(5);
 
     private const int MaxUrlLength = 2048;
@@ -18,17 +18,17 @@ public sealed class ThumbnailUrlCache
     /// <summary>
     /// Initializes a new instance of the <see cref="ThumbnailUrlCache"/> class.
     /// </summary>
-    /// <param name="cache">Cache mémoire borné du plugin.</param>
+    /// <param name="cache">The plugin's bounded memory cache.</param>
     public ThumbnailUrlCache(BoundedMemoryCache cache)
     {
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
     }
 
     /// <summary>
-    /// Mémorise l'URL de miniature d'un claim (ignorée si vide ou démesurée).
+    /// Remembers a claim's thumbnail URL (ignored if empty or oversized).
     /// </summary>
-    /// <param name="claimId">Identifiant du claim.</param>
-    /// <param name="url">URL de miniature publiée par l'éditeur.</param>
+    /// <param name="claimId">Claim identifier.</param>
+    /// <param name="url">Thumbnail URL published by the publisher.</param>
     public void Remember(string claimId, string? url)
     {
         if (string.IsNullOrEmpty(claimId) || string.IsNullOrWhiteSpace(url) || url.Length > MaxUrlLength)
@@ -40,11 +40,11 @@ public sealed class ThumbnailUrlCache
     }
 
     /// <summary>
-    /// Relit l'URL de miniature d'un claim.
+    /// Reads back a claim's thumbnail URL.
     /// </summary>
-    /// <param name="claimId">Identifiant du claim.</param>
-    /// <param name="url">URL si connue.</param>
-    /// <returns>Vrai si l'URL est connue et non expirée.</returns>
+    /// <param name="claimId">Claim identifier.</param>
+    /// <param name="url">URL if known.</param>
+    /// <returns>True if the URL is known and not expired.</returns>
     public bool TryGet(string claimId, out string? url)
     {
         url = null;

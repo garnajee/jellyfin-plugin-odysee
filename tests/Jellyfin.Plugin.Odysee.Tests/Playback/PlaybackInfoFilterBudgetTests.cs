@@ -20,7 +20,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
-/// <summary>Revue L7, F4 : visibilité vérifiée avant toute réservation de budget ; compteur global sans utilisateur.</summary>
+/// <summary>Review L7, F4: visibility checked before any budget reservation; global counter without a user.</summary>
 public class PlaybackInfoFilterBudgetTests
 {
     private static readonly Guid _itemId = Guid.Parse("f616ce4b-60d8-8763-9b5d-a5cc1338cef7");
@@ -34,7 +34,7 @@ public class PlaybackInfoFilterBudgetTests
         var context = Context(_userId.ToString("N"));
         await filter.OnActionExecutionAsync(context, () => Next(context));
 
-        // Budget global de 1 claim : s'il avait été réservé, un autre claim serait refusé.
+        // Global budget of 1 claim: had it been reserved, another claim would be refused.
         Assert.Equal(Admission.Admitted, limiter.TryReserve("someone", _other));
         Assert.Null(StateError(context));
     }
@@ -49,8 +49,8 @@ public class PlaybackInfoFilterBudgetTests
     }
 
     [Theory]
-    [InlineData("00000000000000000000000000000000")] // clé API
-    [InlineData("99999999999999999999999999999999")] // autre utilisateur que le principal : traité en anonyme
+    [InlineData("00000000000000000000000000000000")] // API key
+    [InlineData("99999999999999999999999999999999")] // user other than the principal: treated as anonymous
     public async Task ApiKeyOrInvisibleCallers_ShareAGlobalCounter_ThenAreRateLimited(string principal)
     {
         var (filter, limiter, _) = Create(visible: false, anonymousLimit: 2);
@@ -63,7 +63,7 @@ public class PlaybackInfoFilterBudgetTests
         }
 
         Assert.Equal(PlaybackErrorCode.RateLimitExceeded, last);
-        Assert.Equal(Admission.Admitted, limiter.TryReserve("someone", _other)); // toujours aucune réservation
+        Assert.Equal(Admission.Admitted, limiter.TryReserve("someone", _other)); // still no reservation
     }
 
     private static PlaybackErrorCode? StateError(ActionExecutingContext context)

@@ -5,119 +5,119 @@ using System.Threading;
 
 namespace Jellyfin.Plugin.Odysee.Diagnostics;
 
-/// <summary>Capacité Odysee sollicitée (ADR-001 §2, ADR-006 §3).</summary>
+/// <summary>Odysee capability in use (ADR-001 §2, ADR-006 §3).</summary>
 public enum OdyseeCapability
 {
-    /// <summary>Catalogue (<c>claim_search</c>, <c>resolve</c>).</summary>
+    /// <summary>Catalog (<c>claim_search</c>, <c>resolve</c>).</summary>
     Catalog,
 
-    /// <summary>Recherche plein texte (lighthouse).</summary>
+    /// <summary>Full-text search (lighthouse).</summary>
     Search,
 
-    /// <summary>Flux (voie RSS, sonde MP4).</summary>
+    /// <summary>Stream (RSS path, MP4 probe).</summary>
     Stream,
 
-    /// <summary>Miniatures.</summary>
+    /// <summary>Thumbnails.</summary>
     Thumbnails,
 
-    /// <summary>Authentification (phase 5).</summary>
+    /// <summary>Authentication (phase 5).</summary>
     Auth,
 }
 
-/// <summary>Compteurs simples (ADR-006 §3). Les valeurs sont remises à zéro au redémarrage.</summary>
+/// <summary>Simple counters (ADR-006 §3). Values are reset to zero on restart.</summary>
 public enum PluginCounter
 {
-    /// <summary>Résolutions RSS (preuve que le listage ne touche pas la voie RSS).</summary>
+    /// <summary>RSS resolutions (proof that listing does not touch the RSS path).</summary>
     RssResolutions,
 
-    /// <summary>URL signées servies depuis le cache.</summary>
+    /// <summary>Signed URLs served from the cache.</summary>
     RssResolutionsFromCache,
 
-    /// <summary>Claims refusés par la garde financière.</summary>
+    /// <summary>Claims refused by the financial guard.</summary>
     GuardRefusals,
 
-    /// <summary>Requêtes refusées 401/403 sur les routes du plugin.</summary>
+    /// <summary>Requests refused with 401/403 on the plugin routes.</summary>
     AccessDenied,
 
-    /// <summary>Routes de transcodage, remux ou HLS refusées.</summary>
+    /// <summary>Transcode, remux or HLS routes refused.</summary>
     TranscodeRoutesRefused,
 
-    /// <summary>Réponses 429 reçues d'Odysee.</summary>
+    /// <summary>429 responses received from Odysee.</summary>
     UpstreamRateLimited,
 
-    /// <summary>Miniatures refusées par la politique anti-SSRF.</summary>
+    /// <summary>Thumbnails refused by the anti-SSRF policy.</summary>
     ThumbnailsRefusedBySsrfPolicy,
 
-    /// <summary>Recherches rendues avant la fin de la matérialisation (délai ou abandon du client).</summary>
+    /// <summary>Searches rendered before materialization finished (timeout or client abort).</summary>
     SearchServedPartially,
 
-    /// <summary>Recherches refusées par le quota de nouveaux termes (ADR-002 §7).</summary>
+    /// <summary>Searches refused by the new-terms quota (ADR-002 §7).</summary>
     SearchQuotaRefused,
 
-    /// <summary>Matérialisations de recherche en échec.</summary>
+    /// <summary>Failed search materializations.</summary>
     SearchMaterializationFailures,
 
-    /// <summary>Requêtes refusées par le point loopback (marqueur, ticket, connexion, en-têtes, Host).</summary>
+    /// <summary>Requests refused by the loopback endpoint (marker, ticket, connection, headers, Host).</summary>
     RelayRefused,
 
-    /// <summary>Redirections servies par le point loopback.</summary>
+    /// <summary>Redirects served by the loopback endpoint.</summary>
     RelayRedirects,
 
-    /// <summary>Lectures refusées par le budget (<c>RateLimitExceeded</c> ou 429 au filtre de flux).</summary>
+    /// <summary>Reads refused by the budget (<c>RateLimitExceeded</c> or 429 at the stream filter).</summary>
     PlaybackRateLimited,
 
-    /// <summary>Cibles de redirection signées refusées (forme, hôte, DNS non public ; RS-M9).</summary>
+    /// <summary>Signed redirect targets refused (shape, host, non-public DNS; RS-M9).</summary>
     RedirectTargetsRejected,
 
-    /// <summary>Sondes MP4 réussies.</summary>
+    /// <summary>Successful MP4 probes.</summary>
     CodecProbes,
 
-    /// <summary>Sondes MP4 en échec (repli h264/aac non vérifié).</summary>
+    /// <summary>Failed MP4 probes (unverified h264/aac fallback).</summary>
     CodecProbeFailures,
 
-    /// <summary>Sources construites avec le repli h264/aac non vérifié.</summary>
+    /// <summary>Sources built with the unverified h264/aac fallback.</summary>
     CodecUnverified,
 
-    /// <summary>Lectures refusées parce que le codec n'a pas pu être vérifié (option d'administration, ADR-003 §5).</summary>
+    /// <summary>Reads refused because the codec could not be verified (administration option, ADR-003 §5).</summary>
     CodecRefusedUnverified,
 
     /// <summary>
-    /// Requêtes de recherche globale ignorées faute de préfixe <c>ody:</c> (aucun appel Odysee ; v0.2.0 étape B). Le
-    /// client Web lance ~7 requêtes par saisie : ce compteur compte des requêtes, pas des saisies.
+    /// Global search requests ignored for lack of the <c>ody:</c> prefix (no Odysee call; v0.2.0 step B). The
+    /// Web client issues ~7 requests per keystroke batch: this counter counts requests, not inputs.
     /// </summary>
     SearchPrefixMiss,
 
-    /// <summary>Chaînes trouvées par la recherche <c>ody:</c> et retenues par la garde.</summary>
+    /// <summary>Channels found by the <c>ody:</c> search and retained by the guard.</summary>
     SearchChannelsFound,
 }
 
-/// <summary>Instantané immuable des statistiques.</summary>
-/// <param name="StartedAt">Instant de démarrage (remise à zéro).</param>
-/// <param name="Counters">Compteurs.</param>
-/// <param name="Calls">Appels Odysee par capacité.</param>
-/// <param name="Failures">Échecs Odysee par capacité.</param>
+/// <summary>Immutable snapshot of the statistics.</summary>
+/// <param name="StartedAt">Start instant (reset to zero).</param>
+/// <param name="Counters">Counters.</param>
+/// <param name="Calls">Odysee calls per capability.</param>
+/// <param name="Failures">Odysee failures per capability.</param>
 public sealed record MetricsSnapshot(
     DateTimeOffset StartedAt,
     IReadOnlyDictionary<PluginCounter, long> Counters,
     IReadOnlyDictionary<OdyseeCapability, long> Calls,
     IReadOnlyDictionary<OdyseeCapability, long> Failures);
 
-/// <summary>Temps de réponse d'une capacité sur la dernière heure glissante (ADR-006 §3).</summary>
-/// <param name="Count">Nombre de mesures retenues.</param>
-/// <param name="P50Milliseconds">Médiane, en ms.</param>
-/// <param name="P95Milliseconds">95e centile, en ms.</param>
+/// <summary>Response time of a capability over the last sliding hour (ADR-006 §3).</summary>
+/// <param name="Count">Number of retained measurements.</param>
+/// <param name="P50Milliseconds">Median, in ms.</param>
+/// <param name="P95Milliseconds">95th percentile, in ms.</param>
 public sealed record LatencySnapshot(int Count, double P50Milliseconds, double P95Milliseconds);
 
 /// <summary>
-/// Statistiques en mémoire, à compteurs atomiques (ADR-006 §3). Aucune donnée privée : uniquement des nombres.
-/// Les temps de réponse p50/p95 viennent d'un anneau de 256 mesures par capacité, sur 1 h glissante.
+/// In-memory statistics with atomic counters (ADR-006 §3). No private data: numbers only.
+/// The p50/p95 response times come from a ring of 256 measurements per capability, over a sliding 1 h window.
 /// </summary>
 public sealed class PluginMetrics
 {
-    /// <summary>Nombre de mesures de temps de réponse conservées par capacité.</summary>
+    /// <summary>Number of response-time measurements kept per capability.</summary>
     public const int LatencySamples = 256;
 
-    /// <summary>Fenêtre glissante des temps de réponse.</summary>
+    /// <summary>Sliding window of the response times.</summary>
     public static readonly TimeSpan LatencyWindow = TimeSpan.FromHours(1);
 
     private readonly long[] _counters = new long[Enum.GetValues<PluginCounter>().Length];
@@ -133,7 +133,7 @@ public sealed class PluginMetrics
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginMetrics"/> class.
     /// </summary>
-    /// <param name="timeProvider">Horloge (null = système).</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
     public PluginMetrics(TimeProvider? timeProvider = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -146,17 +146,17 @@ public sealed class PluginMetrics
     }
 
     /// <summary>
-    /// Incrémente un compteur.
+    /// Increments a counter.
     /// </summary>
-    /// <param name="counter">Compteur.</param>
+    /// <param name="counter">Counter.</param>
     public void Increment(PluginCounter counter) => Interlocked.Increment(ref _counters[Index(counter)]);
 
     /// <summary>
-    /// Enregistre un appel Odysee.
+    /// Records an Odysee call.
     /// </summary>
-    /// <param name="capability">Capacité.</param>
-    /// <param name="success">Vrai si l'appel a réussi.</param>
-    /// <param name="elapsed">Durée de l'appel (null = non mesurée).</param>
+    /// <param name="capability">Capability.</param>
+    /// <param name="success">True if the call succeeded.</param>
+    /// <param name="elapsed">Duration of the call (null = not measured).</param>
     public void RecordCall(OdyseeCapability capability, bool success, TimeSpan? elapsed = null)
     {
         var index = Index(capability);
@@ -178,9 +178,9 @@ public sealed class PluginMetrics
     }
 
     /// <summary>
-    /// Prend un instantané.
+    /// Takes a snapshot.
     /// </summary>
-    /// <returns>L'instantané.</returns>
+    /// <returns>The snapshot.</returns>
     public MetricsSnapshot Snapshot()
     {
         var counters = new Dictionary<PluginCounter, long>();
@@ -201,10 +201,10 @@ public sealed class PluginMetrics
     }
 
     /// <summary>
-    /// Médiane et 95e centile des temps de réponse de la dernière heure.
+    /// Median and 95th percentile of the response times over the last hour.
     /// </summary>
-    /// <param name="capability">Capacité.</param>
-    /// <returns>Les centiles, ou null si aucune mesure n'est retenue.</returns>
+    /// <param name="capability">Capability.</param>
+    /// <returns>The percentiles, or null if no measurement is retained.</returns>
     public LatencySnapshot? Latency(OdyseeCapability capability)
     {
         var index = Index(capability);

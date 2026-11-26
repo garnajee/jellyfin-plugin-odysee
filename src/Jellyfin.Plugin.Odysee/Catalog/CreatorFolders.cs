@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
 using MediaBrowser.Controller.Channels;
 using MediaBrowser.Model.Channels;
@@ -10,38 +11,35 @@ using MediaBrowser.Model.Channels;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Opérations de l'hôte pour les favoris (cœur Jellyfin) des dossiers de chaînes : le plugin ne crée AUCUN système de
-/// favoris parallèle, il lit <c>IUserDataManager</c>.
+/// Host operations for the favorites (Jellyfin heart) of channel folders: the plugin creates NO parallel favorites
+/// system, it reads <c>IUserDataManager</c>.
 /// </summary>
 public interface IChannelFavoritesHost
 {
-    /// <summary>Propriétaire d'un emplacement (tâches de l'hôte sans utilisateur).</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'utilisateur, ou null.</returns>
+    /// <summary>Owner of a slot (host tasks without a user).</summary>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The user, or null.</returns>
     Guid? OwnerOf(int slot);
 
-    /// <summary>Cœur Jellyfin d'un dossier de chaîne du canal d'un emplacement.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="owner">Propriétaire.</param>
-    /// <param name="folderExternalId">Id externe du dossier.</param>
-    /// <returns>La valeur, ou null si le dossier (ou l'utilisateur) n'existe pas en base.</returns>
+    /// <summary>Jellyfin heart of a channel folder in the channel of a slot.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="owner">Owner.</param>
+    /// <param name="folderExternalId">External Id of the folder.</param>
+    /// <returns>The value, or null if the folder (or the user) does not exist in the database.</returns>
     bool? IsFavorite(int slot, Guid owner, string folderExternalId);
 }
 
 /// <summary>
-/// Dossiers « Chaînes », « Abonnements », dossier d'une chaîne et sous-dossier « Chaînes trouvées » d'un canal privé
-/// (v0.2.0 étape B, ADR-002 §10). Une chaîne est un dossier ordinaire (<see cref="ChannelFolderType.Container"/>, jamais
-/// <c>MusicArtist</c> : spike S5), d'Id externe <c>HMAC(clé d'identité, portée, "channel:" + claim_id)</c>, nommé par
-/// son titre nettoyé, avec le claim_id dans <c>ProviderIds[OdyseeChannel]</c>. Son contenu : ses dernières vidéos
-/// gratuites (<see cref="FolderCatalog.GetChannelVideosAsync"/>).
+/// "Channels" and "Subscriptions" folders, channel folder and "Found channels" sub-folder of a private channel
+/// (v0.2.0 step B, ADR-002 §10). A channel is an ordinary folder (<see cref="ChannelFolderType.Container"/>, never
+/// <c>MusicArtist</c>: spike S5), with external Id <c>HMAC(identity key, scope, "channel:" + claim_id)</c>, named by
+/// its cleaned title, with the claim_id in <c>ProviderIds[OdyseeChannel]</c>. Its content: its latest free videos
+/// (<see cref="FolderCatalog.GetChannelVideosAsync"/>).
 /// </summary>
 public sealed class CreatorFolders
 {
-    /// <summary>Nom affiché du sous-dossier des chaînes trouvées par la recherche.</summary>
-    public const string FoundChannelsFolderName = "Chaînes trouvées";
-
-    /// <summary>Nom affiché d'une chaîne sans titre lisible.</summary>
-    public const string UntitledChannelName = "Chaîne Odysee";
+    /// <summary>Maximum number of channel sub-folders in « Subscriptions » (sorted by name, then bounded).</summary>
+    public const int MaxSubscriptionFolders = FolderCatalog.MaxSubscribedChannels;
 
     private readonly ChannelRegistries _registries;
     private readonly FolderCatalog _catalog;
@@ -50,17 +48,19 @@ public sealed class CreatorFolders
     private readonly IChannelFavoritesHost _favorites;
     private readonly ISearchClaimSource _searches;
     private readonly TimeProvider _time;
+    private readonly IOdyseeSettings? _settings;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CreatorFolders"/> class.
     /// </summary>
-    /// <param name="registries">Registres des chaînes.</param>
-    /// <param name="catalog">Catalogue des vidéos.</param>
-    /// <param name="channels">Catalogue des chaînes.</param>
-    /// <param name="identity">Identité des éléments.</param>
-    /// <param name="favorites">Favoris Jellyfin.</param>
-    /// <param name="searches">Recherches vivantes (chaînes trouvées).</param>
-    /// <param name="time">Horloge.</param>
+    /// <param name="registries">Channel registries.</param>
+    /// <param name="catalog">Video catalog.</param>
+    /// <param name="channels">Channel catalog.</param>
+    /// <param name="identity">Item identity.</param>
+    /// <param name="favorites">Jellyfin favorites.</param>
+    /// <param name="searches">Live searches (found channels).</param>
+    /// <param name="time">Clock.</param>
+    /// <param name="settings">Settings (language of the folder names; null: English).</param>
     public CreatorFolders(
         ChannelRegistries registries,
         FolderCatalog catalog,
@@ -68,8 +68,10 @@ public sealed class CreatorFolders
         IItemIdentityProvider identity,
         IChannelFavoritesHost favorites,
         ISearchClaimSource searches,
-        TimeProvider time)
+        TimeProvider time,
+        IOdyseeSettings? settings = null)
     {
+        _settings = settings;
         _registries = registries;
         _catalog = catalog;
         _channels = channels;
@@ -80,26 +82,35 @@ public sealed class CreatorFolders
     }
 
     /// <summary>
-    /// Id externe du dossier d'une chaîne dans une portée.
+    /// External Id of the folder of a channel in a scope.
     /// </summary>
-    /// <param name="scope">Portée de l'emplacement.</param>
-    /// <param name="channelClaimId">claim_id de la chaîne.</param>
-    /// <returns>L'Id externe.</returns>
+    /// <param name="scope">Slot scope.</param>
+    /// <param name="channelClaimId">claim_id of the channel.</param>
+    /// <returns>The external Id.</returns>
     public string CreatorFolderId(string scope, string channelClaimId)
         => _identity.GetSlotFolderExternalId(scope, ItemIdentity.CreatorFolderKey(channelClaimId));
 
     /// <summary>
-    /// Id externe du sous-dossier « Chaînes trouvées ».
+    /// External Id of the sub-folder of a hearted channel in « Subscriptions » (distinct from its folder in « Channels »).
     /// </summary>
-    /// <param name="scope">Portée.</param>
-    /// <returns>L'Id externe.</returns>
+    /// <param name="scope">Slot scope.</param>
+    /// <param name="channelClaimId">Channel claim_id.</param>
+    /// <returns>The external Id.</returns>
+    public string SubscriptionFolderId(string scope, string channelClaimId)
+        => _identity.GetSlotFolderExternalId(scope, ItemIdentity.SubscriptionFolderKey(channelClaimId));
+
+    /// <summary>
+    /// External Id of the "Found channels" sub-folder.
+    /// </summary>
+    /// <param name="scope">Scope.</param>
+    /// <returns>The external Id.</returns>
     public string FoundFolderId(string scope) => _identity.GetSlotFolderExternalId(scope, ItemIdentity.FoundChannelsFolderKey);
 
     /// <summary>
-    /// Enregistre les chaînes signataires de vidéos listées dans le canal d'un emplacement.
+    /// Records the signing channels of videos listed in the channel of a slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="entries">Entrées listées.</param>
+    /// <param name="slot">Slot.</param>
+    /// <param name="entries">Listed entries.</param>
     public void Observe(int slot, IReadOnlyList<CatalogEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -117,10 +128,10 @@ public sealed class CreatorFolders
     }
 
     /// <summary>
-    /// Enregistre des chaînes trouvées par une recherche.
+    /// Records channels found by a search.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="found">Chaînes retenues par la garde.</param>
+    /// <param name="slot">Slot.</param>
+    /// <param name="found">Channels retained by the guard.</param>
     public void ObserveChannels(int slot, IEnumerable<ChannelCandidate> found)
     {
         ArgumentNullException.ThrowIfNull(found);
@@ -132,55 +143,55 @@ public sealed class CreatorFolders
         }
     }
 
-    /// <summary>Persiste le registre d'un emplacement.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <summary>Persists the registry of a slot.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public Task FlushAsync(int slot, CancellationToken cancellationToken) => _registries.For(slot).FlushAsync(cancellationToken);
 
     /// <summary>
-    /// Contenu du dossier « Chaînes » : registre seul, aucun appel Odysee.
+    /// Content of the "Channels" folder: registry only, no Odysee call.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée.</param>
-    /// <returns>Les dossiers de chaînes.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <returns>The channel folders.</returns>
     public List<ChannelItemInfo> ListCreators(int slot, string scope)
-        => _registries.For(slot).Channels.Select(c => ToFolder(scope, c.ClaimId, c.Title)).ToList();
+        => _registries.For(slot).Channels.Select(c => ToFolder(CreatorFolderId(scope, c.ClaimId), c.ClaimId, c.Title)).ToList();
 
     /// <summary>
-    /// Contenu du sous-dossier « Chaînes trouvées » : chaînes des recherches vivantes de l'emplacement (mémoire seulement).
+    /// Content of the "Found channels" sub-folder: channels of the live searches of the slot (memory only).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée.</param>
-    /// <returns>Les dossiers de chaînes.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <returns>The channel folders.</returns>
     public List<ChannelItemInfo> ListFound(int slot, string scope)
     {
         var registry = _registries.For(slot);
         return _searches.ChannelsForSlot(slot)
-            .Select(c => ToFolder(scope, c.ClaimId, registry.Find(c.ClaimId)?.Title ?? c.RawTitle))
+            .Select(c => ToFolder(CreatorFolderId(scope, c.ClaimId), c.ClaimId, registry.Find(c.ClaimId)?.Title ?? c.RawTitle))
             .ToList();
     }
 
     /// <summary>
-    /// Élément du sous-dossier « Chaînes trouvées » (toujours présent dans « Recherche », même vide : jamais d'éviction).
+    /// Item of the "Found channels" sub-folder (always present in "Search", even when empty: never evicted).
     /// </summary>
-    /// <param name="scope">Portée.</param>
-    /// <returns>Le dossier.</returns>
+    /// <param name="scope">Scope.</param>
+    /// <returns>The folder.</returns>
     public ChannelItemInfo FoundFolder(string scope) => new()
     {
         Id = FoundFolderId(scope),
-        Name = FoundChannelsFolderName,
+        Name = PluginText.Get(_settings?.Language, TextKey.FoundChannels),
         Type = ChannelItemType.Folder,
         FolderType = ChannelFolderType.Container,
     };
 
     /// <summary>
-    /// Retrouve la chaîne d'un Id externe de dossier (registre et recherches vivantes de l'emplacement seulement).
+    /// Finds the channel of a folder external Id (registry and live searches of the slot only).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée.</param>
-    /// <param name="folderId">Id externe demandé.</param>
-    /// <returns>Le claim_id de la chaîne, ou null.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <param name="folderId">Requested external Id.</param>
+    /// <returns>The channel claim_id, or null.</returns>
     public string? ResolveCreator(int slot, string scope, string folderId)
     {
         if (string.IsNullOrEmpty(folderId))
@@ -203,29 +214,29 @@ public sealed class CreatorFolders
     }
 
     /// <summary>
-    /// Dernières vidéos gratuites d'une chaîne.
+    /// Latest free videos of a channel.
     /// </summary>
-    /// <param name="channelClaimId">claim_id de la chaîne.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Les claims gardés.</returns>
+    /// <param name="channelClaimId">claim_id of the channel.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The retained claims.</returns>
     public Task<IReadOnlyList<CatalogEntry>> GetCreatorVideosAsync(string channelClaimId, CancellationToken cancellationToken)
         => _catalog.GetChannelVideosAsync(new[] { channelClaimId }, OdyseeConstants.FolderItemCount, cancellationToken);
 
     /// <summary>
-    /// Propriétaire d'un emplacement (listages de l'hôte sans utilisateur).
+    /// Owner of a slot (host listings without a user).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'utilisateur, ou null.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The user, or null.</returns>
     public Guid? OwnerOf(int slot) => _favorites.OwnerOf(slot);
 
     /// <summary>
-    /// Rafraîchit le reflet des cœurs Jellyfin du propriétaire sur les chaînes connues (un dossier absent de la base
-    /// garde sa dernière valeur connue), puis rend les favorites.
+    /// Refreshes the mirror of the owner's Jellyfin hearts on the known channels (a folder absent from the database
+    /// keeps its last known value), then returns the favorites.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée.</param>
-    /// <param name="owner">Propriétaire.</param>
-    /// <returns>Les claim_id des chaînes favorites, triés.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <param name="owner">Owner.</param>
+    /// <returns>The claim_ids of the favorite channels, sorted.</returns>
     public IReadOnlyList<string> SyncFavorites(int slot, string scope, Guid owner)
     {
         var registry = _registries.For(slot);
@@ -241,32 +252,61 @@ public sealed class CreatorFolders
     }
 
     /// <summary>
-    /// Contenu de « Abonnements » : dernières vidéos des chaînes favorites du propriétaire (au plus
-    /// <see cref="FolderCatalog.SubscriptionItemCount"/>).
+    /// Content of « Subscriptions » (v0.3.0): one sub-folder per channel hearted by the owner (Jellyfin heart on the
+    /// channel folder, read through the host), sorted by name, at most <see cref="MaxSubscriptionFolders"/>. No Odysee
+    /// call: each sub-folder lists its own videos when opened.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée.</param>
-    /// <param name="owner">Propriétaire.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Les claims gardés, le plus récent d'abord.</returns>
-    public Task<IReadOnlyList<CatalogEntry>> GetSubscriptionsAsync(int slot, string scope, Guid owner, CancellationToken cancellationToken)
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <param name="owner">Owner.</param>
+    /// <returns>The sub-folders.</returns>
+    public List<ChannelItemInfo> ListSubscriptions(int slot, string scope, Guid owner)
     {
-        var favorites = SyncFavorites(slot, scope, owner);
-        return favorites.Count == 0
-            ? Task.FromResult<IReadOnlyList<CatalogEntry>>(Array.Empty<CatalogEntry>())
-            : _catalog.GetChannelVideosAsync(favorites, FolderCatalog.SubscriptionItemCount, cancellationToken);
+        var registry = _registries.For(slot);
+        return SyncFavorites(slot, scope, owner)
+            .Select(id => ToFolder(SubscriptionFolderId(scope, id), id, registry.Find(id)?.Title))
+            .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => f.Id, StringComparer.Ordinal)
+            .Take(MaxSubscriptionFolders)
+            .ToList();
     }
 
     /// <summary>
-    /// Reflète un cœur enregistré par Jellyfin sur un dossier de chaîne authentique de l'emplacement.
+    /// Finds the hearted channel of a « Subscriptions » sub-folder Id (current reflection of the hearts of the slot only:
+    /// a channel whose heart was removed no longer resolves).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée courante.</param>
-    /// <param name="channelClaimId">claim_id lu dans <c>ProviderIds</c>.</param>
-    /// <param name="externalId">Id externe de l'élément.</param>
-    /// <param name="name">Nom affiché du dossier (titre déjà nettoyé), si la chaîne a quitté le registre.</param>
-    /// <param name="favorite">Cœur.</param>
-    /// <returns>Vrai si le reflet a changé (« Abonnements » doit être relu).</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Scope.</param>
+    /// <param name="folderId">Requested external Id.</param>
+    /// <returns>The channel claim_id, or null.</returns>
+    public string? ResolveSubscription(int slot, string scope, string folderId)
+    {
+        if (string.IsNullOrEmpty(folderId))
+        {
+            return null;
+        }
+
+        foreach (var id in _registries.For(slot).Favorites)
+        {
+            if (string.Equals(folderId, SubscriptionFolderId(scope, id), StringComparison.Ordinal))
+            {
+                return id;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Mirrors a heart saved by Jellyfin on an authentic channel folder of the slot.
+    /// </summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Current scope.</param>
+    /// <param name="channelClaimId">claim_id read from <c>ProviderIds</c>.</param>
+    /// <param name="externalId">External Id of the item.</param>
+    /// <param name="name">Display name of the folder (already cleaned title), if the channel left the registry.</param>
+    /// <param name="favorite">Heart.</param>
+    /// <returns>True if the mirror changed ("Subscriptions" must be re-read).</returns>
     public bool OnFavoriteSaved(int slot, string scope, string? channelClaimId, string? externalId, string? name, bool favorite)
     {
         if (!ClaimAccessGuard.IsClaimId(channelClaimId) || string.IsNullOrEmpty(externalId)
@@ -284,17 +324,17 @@ public sealed class CreatorFolders
         return registry.SetFavorite(channelClaimId!, favorite);
     }
 
-    private ChannelItemInfo ToFolder(string scope, string claimId, string? title)
+    private ChannelItemInfo ToFolder(string externalId, string claimId, string? title)
     {
         var name = TextSanitizer.SanitizeLine(title, ChannelRegistry.MaxTitleLength);
         return new ChannelItemInfo
         {
-            Id = CreatorFolderId(scope, claimId),
-            Name = name.Length > 0 ? name : UntitledChannelName,
+            Id = externalId,
+            Name = name.Length > 0 ? name : PluginText.Get(_settings?.Language, TextKey.UntitledChannel),
             Type = ChannelItemType.Folder,
             FolderType = ChannelFolderType.Container,
 
-            // ImageUrl jamais renseignée (ADR-005 §1) : miniature servie par OdyseeImageProvider après vérification.
+            // ImageUrl never set (ADR-005 §1): thumbnail served by OdyseeImageProvider after verification.
             ProviderIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [OdyseeConstants.ChannelProviderKey] = claimId },
         };
     }

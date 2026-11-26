@@ -5,74 +5,81 @@ using System.Linq;
 namespace Jellyfin.Plugin.Odysee.Configuration;
 
 /// <summary>
-/// Validation et bornage de la configuration (ADR-006 §2 : une valeur invalide est ramenée dans ses bornes).
+/// Validation and bounding of the configuration (ADR-006 §2: an invalid value is clamped back into its bounds).
 /// </summary>
 public static class ConfigurationValidator
 {
-    /// <summary>Longueur maximale acceptée d'une classification.</summary>
-    public const int MaxOfficialRatingLength = 32;
-
-    /// <summary>Taille de cache disque par défaut (Mo).</summary>
+    /// <summary>Default disk cache size (MB).</summary>
     public const int DefaultDiskCacheMegabytes = 500;
 
-    /// <summary>Durée de cache des miniatures par défaut (minutes).</summary>
+    /// <summary>Default thumbnail cache duration (minutes).</summary>
     public const int DefaultThumbnailMinutes = 15;
 
-    /// <summary>Budget de claims distincts par fenêtre, par défaut.</summary>
+    /// <summary>Default budget of distinct claims per window.</summary>
     public const int DefaultGlobalNewClaims = 2;
 
-    /// <summary>Fenêtre du budget par défaut (secondes).</summary>
+    /// <summary>Default budget window (seconds).</summary>
     public const int DefaultWindowSeconds = 120;
 
-    /// <summary>Plafond global de relais par défaut.</summary>
+    /// <summary>Default global relay cap.</summary>
     public const int DefaultMaxRelays = 4;
 
-    /// <summary>Plafond global de résolutions RSS par défaut.</summary>
+    /// <summary>Default global RSS resolution cap.</summary>
     public const int DefaultRssResolutions = 6;
 
-    /// <summary>Durée de vie maximale d'un relais par défaut (minutes).</summary>
+    /// <summary>Default maximum lifetime of a relay (minutes).</summary>
     public const int DefaultRelayLeaseMinutes = 240;
 
-    /// <summary>Nombre d'emplacements de canaux privés par défaut.</summary>
+    /// <summary>Default number of private channel slots.</summary>
     public const int DefaultUserChannelSlots = 12;
 
-    /// <summary>Nombre minimal d'emplacements de canaux privés.</summary>
+    /// <summary>Minimum number of private channel slots.</summary>
     public const int MinUserChannelSlots = 2;
 
-    /// <summary>Préfixe de recherche Odysee par défaut.</summary>
+    /// <summary>Default Odysee search prefix.</summary>
     public const string DefaultSearchPrefix = "ody:";
 
+    /// <summary>Maximum number of users for whom the plugin can be disabled.</summary>
+    public const int MaxDisabledUsers = 256;
+
+    /// <summary>Default language of the plugin texts and admin page.</summary>
+    public const string DefaultLanguage = "en";
+
+    /// <summary>Gets the supported languages (equal to <c>Domain.PluginText.Languages</c>, checked by a test: the
+    /// Configuration layer depends on no other layer).</summary>
+    public static IReadOnlyList<string> SupportedLanguages { get; } = new[] { "en", "fr" };
+
     /// <summary>
-    /// Indique si un préfixe de recherche est valide : 2 à 8 caractères parmi lettres ASCII, chiffres et <c>:</c>, au
-    /// moins une lettre ou un chiffre.
+    /// Supported language for a configured value (case-insensitive; unknown or empty: English).
     /// </summary>
-    /// <param name="prefix">Préfixe.</param>
-    /// <returns>Vrai si valide.</returns>
+    /// <param name="language">Configured value.</param>
+    /// <returns>A supported language.</returns>
+    public static string NormalizeLanguage(string? language)
+    {
+        var value = language?.Trim().ToLowerInvariant();
+        return value is not null && SupportedLanguages.Contains(value, StringComparer.Ordinal) ? value : DefaultLanguage;
+    }
+
+    /// <summary>
+    /// Indicates whether a search prefix is valid: 2 to 8 characters among ASCII letters, digits and <c>:</c>, with at
+    /// least one letter or digit.
+    /// </summary>
+    /// <param name="prefix">Prefix.</param>
+    /// <returns>True if valid.</returns>
     public static bool IsValidSearchPrefix(string? prefix)
         => prefix is { Length: >= 2 and <= 8 }
            && prefix.All(c => char.IsAsciiLetterOrDigit(c) || c == ':')
            && prefix.Any(char.IsAsciiLetterOrDigit);
 
     /// <summary>
-    /// Ramène chaque valeur dans ses bornes et fixe la version du schéma.
+    /// Clamps each value into its bounds and sets the schema version.
     /// </summary>
-    /// <param name="configuration">Configuration à corriger sur place.</param>
-    /// <returns>Noms des réglages corrigés (pour un avertissement sans valeur).</returns>
+    /// <param name="configuration">Configuration to correct in place.</param>
+    /// <returns>Names of the corrected settings (for a warning without values).</returns>
     public static IReadOnlyList<string> Normalize(PluginConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
         var corrected = new List<string>();
-
-        var rating = configuration.OfficialRating?.Trim();
-        if (string.IsNullOrEmpty(rating) || rating.Length > MaxOfficialRatingLength || ContainsControl(rating))
-        {
-            configuration.OfficialRating = PluginConfiguration.DefaultOfficialRating;
-            corrected.Add(nameof(PluginConfiguration.OfficialRating));
-        }
-        else
-        {
-            configuration.OfficialRating = rating;
-        }
 
         var mode = configuration.PlaybackPathMode?.Trim();
         if (string.Equals(mode, "Flags", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "PathApiKey", StringComparison.OrdinalIgnoreCase))
@@ -105,7 +112,25 @@ public static class ConfigurationValidator
             corrected.Add(nameof(PluginConfiguration.SearchPrefix));
         }
 
-        // Le plafond de résolutions RSS (claims engagés compris) ne peut pas être inférieur au budget de nouveaux claims.
+        var language = NormalizeLanguage(configuration.Language);
+        if (!string.Equals(language, configuration.Language, StringComparison.Ordinal))
+        {
+            if (!string.Equals(language, configuration.Language?.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                corrected.Add(nameof(PluginConfiguration.Language));
+            }
+
+            configuration.Language = language;
+        }
+
+        var disabled = (configuration.DisabledUserIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().Take(MaxDisabledUsers).ToArray();
+        if (configuration.DisabledUserIds is null || disabled.Length != configuration.DisabledUserIds.Length)
+        {
+            configuration.DisabledUserIds = disabled;
+            corrected.Add(nameof(PluginConfiguration.DisabledUserIds));
+        }
+
+        // The RSS resolution cap (committed claims included) cannot be lower than the new claims budget.
         if (configuration.GlobalRssResolutionsPerWindow < configuration.GlobalNewClaimsPerWindow)
         {
             configuration.GlobalRssResolutionsPerWindow = configuration.GlobalNewClaimsPerWindow;
@@ -123,25 +148,12 @@ public static class ConfigurationValidator
 
     private static void Bound(int value, int min, int max, Action<int> set, string name, List<string> corrected)
     {
-        // Hors bornes : ramené à la borne la plus proche (600 Mo -> 500, 0 min -> 1).
+        // Out of bounds: clamped to the nearest bound (600 MB -> 500, 0 min -> 1).
         var bounded = Math.Clamp(value, min, max);
         if (bounded != value)
         {
             set(bounded);
             corrected.Add(name);
         }
-    }
-
-    private static bool ContainsControl(string value)
-    {
-        foreach (var c in value)
-        {
-            if (char.IsControl(c))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

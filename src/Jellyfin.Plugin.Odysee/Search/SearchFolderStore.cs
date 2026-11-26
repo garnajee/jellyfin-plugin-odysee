@@ -11,8 +11,8 @@ using Jellyfin.Plugin.Odysee.Security;
 namespace Jellyfin.Plugin.Odysee.Search;
 
 /// <summary>
-/// Dossier de recherche en mémoire (ADR-002 §7) : le terme n'existe QUE ici (jamais en base, sur disque, dans une clé
-/// de cache ni dans un journal).
+/// In-memory search folder (ADR-002 §7): the term exists ONLY here (never in the database, on disk, in a cache key
+/// or in a log).
 /// </summary>
 public sealed class SearchEntry
 {
@@ -31,50 +31,50 @@ public sealed class SearchEntry
         LastUsed = now;
     }
 
-    /// <summary>Gets l'emplacement du canal privé de l'utilisateur (dossier « Recherche » où vivent les résultats).</summary>
+    /// <summary>Gets the slot of the user's private channel (the "Search" folder where results live).</summary>
     public int Slot { get; }
 
-    /// <summary>Gets l'empreinte HMAC (utilisateur, terme).</summary>
+    /// <summary>Gets the HMAC fingerprint (user, term).</summary>
     public string Fingerprint { get; }
 
-    /// <summary>Gets l'aléa de création (suffixe de génération, ADR-002 §3 bis).</summary>
+    /// <summary>Gets the creation nonce (generation suffix, ADR-002 §3 bis).</summary>
     public string Nonce { get; }
 
-    /// <summary>Gets l'utilisateur (<see cref="Guid.Empty"/> pour l'anonyme).</summary>
+    /// <summary>Gets the user (<see cref="Guid.Empty"/> for anonymous).</summary>
     public Guid UserId { get; }
 
-    /// <summary>Gets le terme, mémoire seulement.</summary>
+    /// <summary>Gets the term, memory only.</summary>
     public string Term { get; }
 
-    /// <summary>Gets l'empreinte du terme, commune aux utilisateurs (clé du cache Odysee).</summary>
+    /// <summary>Gets the fingerprint of the term, common to all users (Odysee cache key).</summary>
     public string TermKey { get; }
 
-    /// <summary>Gets l'identifiant de l'entrée : <c>search:&lt;empreinte&gt;:&lt;aléa&gt;</c> (mémoire seulement, jamais en base).</summary>
+    /// <summary>Gets the entry identifier: <c>search:&lt;fingerprint&gt;:&lt;nonce&gt;</c> (memory only, never in the database).</summary>
     public string ExternalId => ItemIdentityPrefix + Fingerprint + ":" + Nonce;
 
-    /// <summary>Gets l'instant de création.</summary>
+    /// <summary>Gets the creation time.</summary>
     public DateTimeOffset CreatedAt { get; }
 
-    /// <summary>Gets or sets le dernier usage (modifié sous le verrou du magasin).</summary>
+    /// <summary>Gets or sets the last use (modified under the store lock).</summary>
     internal DateTimeOffset LastUsed { get; set; }
 
-    /// <summary>Gets or sets les claims retenus pour le dossier, lus par le canal.</summary>
+    /// <summary>Gets or sets the claims retained for the folder, read by the channel.</summary>
     public IReadOnlyList<CatalogEntry> Claims { get; set; } = Array.Empty<CatalogEntry>();
 
-    /// <summary>Gets or sets les chaînes trouvées (gardées), lues par le sous-dossier « Chaînes trouvées ».</summary>
+    /// <summary>Gets or sets the channels found (kept), read by the "Found channels" sub-folder.</summary>
     public IReadOnlyList<ChannelCandidate> Channels { get; set; } = Array.Empty<ChannelCandidate>();
 
-    /// <summary>Gets the completion source de la matérialisation (retirée par la matérialisation elle-même).</summary>
+    /// <summary>Gets the completion source of the materialization (removed by the materialization itself).</summary>
     internal TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Gets a value indicating whether la matérialisation est terminée.</summary>
+    /// <summary>Gets a value indicating whether the materialization is complete.</summary>
     public bool IsCompleted => Done.Task.IsCompleted;
 
     private static string ItemIdentityPrefix => Domain.ItemIdentity.SearchFolderPrefix;
 
-    /// <summary>Publie un Id disponible, à son rang de pertinence.</summary>
-    /// <param name="rank">Rang (0 = le plus pertinent).</param>
-    /// <param name="id">Id Jellyfin.</param>
+    /// <summary>Publishes an available Id, at its relevance rank.</summary>
+    /// <param name="rank">Rank (0 = the most relevant).</param>
+    /// <param name="id">Jellyfin Id.</param>
     public void Publish(int rank, Guid id)
     {
         lock (_gate)
@@ -83,8 +83,8 @@ public sealed class SearchEntry
         }
     }
 
-    /// <summary>Instantané des Id disponibles, dans l'ordre de pertinence.</summary>
-    /// <returns>Les Id.</returns>
+    /// <summary>Snapshot of the available Ids, in relevance order.</summary>
+    /// <returns>The Ids.</returns>
     public IReadOnlyList<Guid> Snapshot()
     {
         lock (_gate)
@@ -94,39 +94,39 @@ public sealed class SearchEntry
     }
 }
 
-/// <summary>Résultat d'une demande de dossier.</summary>
-/// <param name="Entry">Dossier (null si refusé sans dossier utilisable).</param>
-/// <param name="Created">Vrai si l'appelant doit lancer la matérialisation.</param>
-/// <param name="Refused">Vrai si le quota de nouveaux termes est dépassé (RS-H1).</param>
+/// <summary>Result of a folder request.</summary>
+/// <param name="Entry">Folder (null if refused without a usable folder).</param>
+/// <param name="Created">True if the caller must start the materialization.</param>
+/// <param name="Refused">True if the quota of new terms is exceeded (RS-H1).</param>
 public readonly record struct SearchAcquisition(SearchEntry? Entry, bool Created, bool Refused);
 
 /// <summary>
-/// Table en mémoire des dossiers de recherche, sans aucune dépendance à l'hôte (le canal en dépend : ADR-002 §7).
-/// Empreintes HMAC sous <c>search.key</c> (régénérable), quotas de nouveaux termes (6 par utilisateur et par 10 min,
-/// 20 en anonyme), de dossiers (10 par utilisateur, 50 au total, éviction du moins récemment utilisé) et durée de vie de
+/// In-memory table of search folders, with no dependency on the host (the channel depends on it: ADR-002 §7).
+/// HMAC fingerprints under <c>search.key</c> (regenerable), quotas of new terms (6 per user per 10 min,
+/// 20 anonymous), of folders (10 per user, 50 in total, least-recently-used eviction) and lifetime of
 /// 1 h.
 /// </summary>
 public sealed class SearchFolderStore : ISearchClaimSource
 {
-    /// <summary>Nom du fichier de clé.</summary>
+    /// <summary>Name of the key file.</summary>
     public const string KeyName = "search";
 
-    /// <summary>Nouveaux termes par utilisateur et par fenêtre.</summary>
+    /// <summary>New terms per user per window.</summary>
     public const int NewTermsPerUser = 6;
 
-    /// <summary>Nouveaux termes en anonyme (global).</summary>
+    /// <summary>New terms for anonymous (global).</summary>
     public const int NewTermsAnonymous = 20;
 
-    /// <summary>Dossiers par utilisateur.</summary>
+    /// <summary>Folders per user.</summary>
     public const int FoldersPerUser = 10;
 
-    /// <summary>Dossiers au total.</summary>
+    /// <summary>Folders in total.</summary>
     public const int FoldersTotal = 50;
 
-    /// <summary>Fenêtre du quota de nouveaux termes.</summary>
+    /// <summary>Window of the new-terms quota.</summary>
     public static readonly TimeSpan QuotaWindow = TimeSpan.FromMinutes(10);
 
-    /// <summary>Durée de vie d'un dossier non utilisé.</summary>
+    /// <summary>Lifetime of an unused folder.</summary>
     public static readonly TimeSpan FolderLifetime = TimeSpan.FromHours(1);
 
     private const string FolderDomain = "odysee:search-folder:";
@@ -144,15 +144,15 @@ public sealed class SearchFolderStore : ISearchClaimSource
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchFolderStore"/> class.
     /// </summary>
-    /// <param name="keys">Magasin de clés.</param>
-    /// <param name="time">Horloge.</param>
+    /// <param name="keys">Key store.</param>
+    /// <param name="time">Clock.</param>
     public SearchFolderStore(IPluginKeyStore keys, TimeProvider time)
     {
         _keys = keys;
         _time = time;
     }
 
-    /// <summary>Gets the number of dossiers actifs.</summary>
+    /// <summary>Gets the number of active folders.</summary>
     public int Count
     {
         get
@@ -165,13 +165,13 @@ public sealed class SearchFolderStore : ISearchClaimSource
     }
 
     /// <summary>
-    /// Calcule les empreintes d'un terme normalisé.
+    /// Computes the fingerprints of a normalized term.
     /// </summary>
-    /// <param name="userId">Utilisateur (<see cref="Guid.Empty"/> pour l'anonyme).</param>
-    /// <param name="normalizedTerm">Terme normalisé.</param>
-    /// <param name="folderFingerprint">Empreinte du dossier (26 caractères base32).</param>
-    /// <param name="termKey">Empreinte du terme seul.</param>
-    /// <returns>Faux si la clé de recherche est indisponible.</returns>
+    /// <param name="userId">User (<see cref="Guid.Empty"/> for anonymous).</param>
+    /// <param name="normalizedTerm">Normalized term.</param>
+    /// <param name="folderFingerprint">Folder fingerprint (26 base32 characters).</param>
+    /// <param name="termKey">Fingerprint of the term alone.</param>
+    /// <returns>False if the search key is unavailable.</returns>
     public bool TryFingerprint(Guid userId, string normalizedTerm, out string folderFingerprint, out string termKey)
     {
         ArgumentNullException.ThrowIfNull(normalizedTerm);
@@ -192,12 +192,12 @@ public sealed class SearchFolderStore : ISearchClaimSource
         return true;
     }
 
-    /// <summary>Demande le dossier d'un (utilisateur, terme) ; applique les quotas.</summary>
-    /// <param name="userId">Utilisateur ou anonyme.</param>
-    /// <param name="normalizedTerm">Terme normalisé (clé de l'empreinte).</param>
-    /// <param name="lookupTerm">Terme à rechercher (casse d'origine, pour les URL).</param>
-    /// <param name="slot">Emplacement du canal privé de l'utilisateur.</param>
-    /// <returns>Le résultat.</returns>
+    /// <summary>Requests the folder of a (user, term); applies the quotas.</summary>
+    /// <param name="userId">User or anonymous.</param>
+    /// <param name="normalizedTerm">Normalized term (fingerprint key).</param>
+    /// <param name="lookupTerm">Term to search for (original case, for URLs).</param>
+    /// <param name="slot">Slot of the user's private channel.</param>
+    /// <returns>The result.</returns>
     public SearchAcquisition Acquire(Guid userId, string normalizedTerm, string lookupTerm, int slot = 0)
     {
         if (!TryFingerprint(userId, normalizedTerm, out var fingerprint, out var termKey))
@@ -216,7 +216,7 @@ public sealed class SearchFolderStore : ISearchClaimSource
                 return new SearchAcquisition(existing, false, false);
             }
 
-            // Nouveau terme (ou terme en cache depuis plus de 5 min) : compte dans le quota (RS-H1).
+            // New term (or term cached for more than 5 min): counts in the quota (RS-H1).
             if (!_newTerms.TryGetValue(userId, out var stamps))
             {
                 stamps = new List<DateTimeOffset>();
@@ -243,9 +243,9 @@ public sealed class SearchFolderStore : ISearchClaimSource
         }
     }
 
-    /// <summary>Retrouve un dossier par l'Id externe de la liste du canal (<c>empreinte:aléa</c>).</summary>
-    /// <param name="suffix">Id externe sans le préfixe <c>search:</c>.</param>
-    /// <returns>Le dossier, ou null (redémarrage, purge, aléa périmé).</returns>
+    /// <summary>Finds a folder by the external Id of the channel's list (<c>fingerprint:nonce</c>).</summary>
+    /// <param name="suffix">External Id without the <c>search:</c> prefix.</param>
+    /// <returns>The folder, or null (restart, purge, stale nonce).</returns>
     public SearchEntry? Resolve(string suffix)
     {
         ArgumentNullException.ThrowIfNull(suffix);
@@ -302,11 +302,11 @@ public sealed class SearchFolderStore : ISearchClaimSource
     }
 
     /// <summary>
-    /// Signature des recherches vivantes d'un emplacement : quand elle change (expiration), le dossier « Recherche »
-    /// doit être relisté pour purger les résultats expirés.
+    /// Signature of a slot's live searches: when it changes (expiry), the "Search" folder
+    /// must be re-listed to purge expired results.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>La signature (identifiants triés, mémoire seulement).</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The signature (sorted identifiers, memory only).</returns>
     public string LiveSignature(int slot)
     {
         lock (_gate)
@@ -329,10 +329,10 @@ public sealed class SearchFolderStore : ISearchClaimSource
     }
 
     /// <summary>
-    /// Ids externes à conserver en base : dossiers actifs et dossiers remplacés depuis moins d'1 h. Retire d'abord les
-    /// dossiers expirés (non utilisés depuis plus d'1 h, matérialisation terminée).
+    /// External Ids to keep in the database: active folders and folders replaced less than 1 h ago. First removes the
+    /// expired folders (unused for more than 1 h, materialization complete).
     /// </summary>
-    /// <returns>Les Id externes vivants.</returns>
+    /// <returns>The live external Ids.</returns>
     public IReadOnlySet<string> LiveExternalIds()
     {
         lock (_gate)

@@ -7,7 +7,7 @@ using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 namespace Jellyfin.Plugin.Odysee.IntegrationTests;
 
 /// <summary>
-/// Accès aux réponses Odysee réelles anonymisées de <c>tests/fixtures/odysee/</c> (copiées dans <c>Fixtures/</c>).
+/// Access to the real anonymized Odysee responses of <c>tests/fixtures/odysee/</c> (copied into <c>Fixtures/</c>).
 /// </summary>
 internal static class Fixtures
 {
@@ -15,14 +15,14 @@ internal static class Fixtures
 
     public static string Read(string name) => File.ReadAllText(Path(name));
 
-    /// <summary>Désérialise une réponse <c>claim_search</c> complète (enveloppe JSON-RPC).</summary>
+    /// <summary>Deserializes a complete <c>claim_search</c> response (JSON-RPC envelope).</summary>
     public static ClaimSearchResult ClaimSearch(string name)
     {
         var rpc = JsonSerializer.Deserialize<JsonRpcResponse<ClaimSearchResult>>(Read(name))
             ?? throw new InvalidDataException(name);
-        return rpc.Result ?? throw new InvalidDataException(name + " : pas de résultat");
+        return rpc.Result ?? throw new InvalidDataException(name + " : no result");
     }
 
-    /// <summary>Premier claim d'une réponse <c>claim_search</c>.</summary>
+    /// <summary>First claim of a <c>claim_search</c> response.</summary>
     public static OdyseeClaim SingleClaim(string name) => ClaimSearch(name).Items.First();
 }

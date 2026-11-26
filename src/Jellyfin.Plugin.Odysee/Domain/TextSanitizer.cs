@@ -7,22 +7,22 @@ using System.Text.RegularExpressions;
 namespace Jellyfin.Plugin.Odysee.Domain;
 
 /// <summary>
-/// Neutralisation des textes fournis par les éditeurs avant qu'ils n'atteignent un champ de <c>ChannelItemInfo</c>
-/// (ADR-002 §6 bis, RS-F1 et RS-F7) : aucun champ ne porte d'URL d'éditeur, sauf la description (texte brut, où
-/// l'URL n'est qu'un texte).
+/// Neutralization of publisher-supplied texts before they reach a <c>ChannelItemInfo</c> field
+/// (ADR-002 §6 bis, RS-F1 and RS-F7): no field carries a publisher URL, except the description (plain text, where
+/// the URL is only text).
 /// </summary>
 public static partial class TextSanitizer
 {
-    /// <summary>Remplacement de <c>&lt;</c> dans une description (aucun HTML ne peut être reconstitué).</summary>
+    /// <summary>Replacement for <c>&lt;</c> in a description (no HTML can be reconstituted).</summary>
     public const char LessThanReplacement = '‹';
 
     /// <summary>
-    /// Nettoie un texte d'une seule ligne (titre, tag, nom de chaîne) : balises supprimées, entités décodées,
-    /// URL à schéma et adresses <c>www.</c> supprimées, caractères de contrôle et espaces compactés, longueur bornée.
+    /// Cleans a single-line text (title, tag, channel name): tags removed, entities decoded,
+    /// scheme URLs and <c>www.</c> addresses removed, control characters and spaces compacted, length bounded.
     /// </summary>
-    /// <param name="raw">Texte brut (null accepté).</param>
-    /// <param name="maxLength">Longueur maximale en caractères (unités UTF-16).</param>
-    /// <returns>Le texte nettoyé, éventuellement vide.</returns>
+    /// <param name="raw">Raw text (null accepted).</param>
+    /// <param name="maxLength">Maximum length in characters (UTF-16 units).</param>
+    /// <returns>The cleaned text, possibly empty.</returns>
     public static string SanitizeLine(string? raw, int maxLength)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLength);
@@ -40,13 +40,13 @@ public static partial class TextSanitizer
     }
 
     /// <summary>
-    /// Convertit une description (Markdown ou HTML d'éditeur) en texte brut non interprétable : balises supprimées,
-    /// entités décodées, <c>&lt;</c> remplacé, liens Markdown <c>[texte](url)</c> réduits à <c>texte (url)</c>, image
-    /// Markdown <c>![</c> neutralisée (elle provoquerait un GET du navigateur vers un hôte d'éditeur).
+    /// Converts a description (publisher Markdown or HTML) into plain text that cannot be interpreted: tags removed,
+    /// entities decoded, <c>&lt;</c> replaced, inline Markdown links <c>[text](url)</c> reduced to <c>text (url)</c>, Markdown
+    /// image <c>![</c> neutralized (it would cause the browser to GET from a publisher host).
     /// </summary>
-    /// <param name="raw">Description brute (null accepté).</param>
-    /// <param name="maxLength">Longueur maximale en caractères (unités UTF-16).</param>
-    /// <returns>Le texte brut, éventuellement vide.</returns>
+    /// <param name="raw">Raw description (null accepted).</param>
+    /// <param name="maxLength">Maximum length in characters (UTF-16 units).</param>
+    /// <returns>The plain text, possibly empty.</returns>
     public static string ToPlainText(string? raw, int maxLength)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLength);
@@ -60,10 +60,10 @@ public static partial class TextSanitizer
         text = HtmlTagRegex().Replace(text, string.Empty);
         text = text.Replace('<', LessThanReplacement);
 
-        // Liens et images Markdown en ligne : « [t](u) » devient « t (u) » ; le « ! » d'une image reste, inoffensif.
+        // Inline Markdown links and images: "[t](u)" becomes "t (u)"; the "!" of an image stays, harmless.
         text = MarkdownLinkRegex().Replace(text, "$1 ($2)");
 
-        // Images et liens par référence (« ![alt][ref] ») : aucune image ne doit rester interprétable.
+        // Reference images and links ("![alt][ref]"): no image must remain interpretable.
         text = text.Replace("![", "! [", StringComparison.Ordinal);
 
         text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
@@ -83,11 +83,11 @@ public static partial class TextSanitizer
     }
 
     /// <summary>
-    /// Tronque à <paramref name="maxLength"/> unités UTF-16 au plus (jamais au milieu d'une paire de substitution).
+    /// Truncates to at most <paramref name="maxLength"/> UTF-16 units (never in the middle of a surrogate pair).
     /// </summary>
-    /// <param name="text">Texte.</param>
-    /// <param name="maxLength">Longueur maximale en caractères (unités UTF-16).</param>
-    /// <returns>Le texte tronqué.</returns>
+    /// <param name="text">Text.</param>
+    /// <param name="maxLength">Maximum length in characters (UTF-16 units).</param>
+    /// <returns>The truncated text.</returns>
     public static string Truncate(string text, int maxLength)
     {
         ArgumentNullException.ThrowIfNull(text);

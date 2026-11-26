@@ -128,6 +128,22 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
 - À vérifier en conteneur : affectation au premier `/Channels` d'un utilisateur, refus pendant « Actualiser les
   chaînes », `/Sessions` vu par l'administrateur, `GET /Items/{id}/Images` d'un élément étranger, action de libération.
 
+## v0.3.0 — retours de test de v0.2.0 (2026-11-25, branche `feat/v0.3-ux`)
+
+- Fait : « Abonnements » = un sous-dossier par chaîne favorite (clé `subscription:<claim_id>`, Id HMAC par portée,
+  vérifié par le filtre d'accès et le fournisseur d'images, trié par nom, 100 au plus, aucun appel Odysee pour la liste) ;
+  désactivation par utilisateur (`DisabledUserIds`, `GET Odysee/Admin/Users`, `POST Odysee/Admin/Users/Disabled` avec
+  confirmation de purge ; `UserSlotStore.FindSlot` nul pour un utilisateur désactivé ; libération + purge, playlist
+  d'historique comprise ; réactivation = canal neuf) ; réglage `Language` (`en` par défaut, `fr`) pour la page, les
+  dossiers, la playlist, les libellés (`DataVersion` = `8-<langue>`, playlist renommée sur place, réécriture des
+  vidéos stockées par `StoredItemMaintenance`) ; suppression de la classification PG-13 (A4 abrogée, nettoyage unique
+  des vidéos stockées).
+- Époque de cache : déjà initialisée depuis l'horloge à chaque démarrage (`UserSlotStore`), aucun changement.
+- À vérifier en conteneur : renommage des dossiers et de la playlist après changement de langue ; réécriture des
+  vidéos stockées (`[Paid]`, ligne « Channel: ») ; disparition de la note PG-13 sur canal, dossiers, vidéos ;
+  sous-dossiers d'Abonnements (miniature, cœur retiré) ; utilisateur désactivé : 404 partout, canal et playlist
+  supprimés, réactivation ; page d'administration (sections Langue et Utilisateurs).
+
 ## Note sur les agents
 
 Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).

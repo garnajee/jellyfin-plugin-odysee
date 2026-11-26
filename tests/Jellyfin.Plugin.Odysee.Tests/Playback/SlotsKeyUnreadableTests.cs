@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
-/// <summary>Revue sécurité v0.2, E1 : clé <c>slots</c> illisible, l'isolation échoue FERMÉE (sonde inversée).</summary>
+/// <summary>Security review v0.2, E1: unreadable <c>slots</c> key, isolation fails CLOSED (inverted probe).</summary>
 public sealed class SlotsKeyUnreadableTests : IDisposable
 {
     private static readonly Guid VideoId = Guid.NewGuid();
@@ -23,7 +23,7 @@ public sealed class SlotsKeyUnreadableTests : IDisposable
     public void SlotsKeyUnreadable_FilterFailsClosed_ForEveryone()
     {
         _slots.Store.GetOrAssign(PrivateFixture.Owner);
-        var channelId = ItemIdentity.ComputeChannelId(_slots.Store.ProviderName(0)); // noms enregistrés dans slots.json
+        var channelId = ItemIdentity.ComputeChannelId(_slots.Store.ProviderName(0)); // names recorded in slots.json
 
         _slots.Keys.NextStatus = KeyLoadStatus.Corrupt;
         var reopened = _slots.Open();
@@ -49,7 +49,7 @@ public sealed class SlotsKeyUnreadableTests : IDisposable
             Assert.True(lookup.IsForeignDto(VideoId, channelId, user));
         }
 
-        // Toujours reconnu comme élément Odysee : la garde de lecture refuse au lieu de laisser passer.
+        // Still recognized as an Odysee item: the playback guard refuses instead of letting it through.
         Assert.NotNull(lookup.GetOdyseeItem(VideoId));
         Assert.Null(reopened.Scope(0));
     }

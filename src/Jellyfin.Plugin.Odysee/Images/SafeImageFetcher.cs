@@ -9,71 +9,71 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Images;
 
-/// <summary>Issue d'une récupération d'image.</summary>
+/// <summary>Outcome of an image fetch.</summary>
 public enum ImageFetchStatus
 {
-    /// <summary>Image récupérée et validée.</summary>
+    /// <summary>Image fetched and validated.</summary>
     Success = 0,
 
-    /// <summary>URL refusée (schéma, port, forme, hôte littéral...).</summary>
+    /// <summary>URL refused (scheme, port, shape, literal host...).</summary>
     InvalidUrl,
 
-    /// <summary>Adresse refusée par la politique d'adresses.</summary>
+    /// <summary>Address refused by the address policy.</summary>
     ForbiddenAddress,
 
-    /// <summary>Trop de redirections.</summary>
+    /// <summary>Too many redirects.</summary>
     TooManyRedirects,
 
-    /// <summary>Statut HTTP autre que 200 (hors redirection).</summary>
+    /// <summary>HTTP status other than 200 (outside redirects).</summary>
     BadStatus,
 
-    /// <summary>Type de contenu non autorisé.</summary>
+    /// <summary>Content type not allowed.</summary>
     BadContentType,
 
-    /// <summary>Réponse supérieure à la taille maximale.</summary>
+    /// <summary>Response larger than the maximum size.</summary>
     TooLarge,
 
-    /// <summary>Octets magiques incohérents, dimensions hors bornes ou illisibles, GIF trop long.</summary>
+    /// <summary>Inconsistent magic bytes, dimensions out of bounds or unreadable, GIF too long.</summary>
     BadImage,
 
-    /// <summary>Délai total dépassé.</summary>
+    /// <summary>Total timeout exceeded.</summary>
     Timeout,
 
-    /// <summary>Erreur réseau.</summary>
+    /// <summary>Network error.</summary>
     NetworkError,
 }
 
-/// <summary>Résultat d'une récupération d'image.</summary>
-/// <param name="Status">Issue.</param>
-/// <param name="Content">Octets de l'image (vide si échec).</param>
-/// <param name="ContentType">Type MIME validé (null si échec).</param>
-/// <param name="Width">Largeur lue dans l'en-tête.</param>
-/// <param name="Height">Hauteur lue dans l'en-tête.</param>
+/// <summary>Result of an image fetch.</summary>
+/// <param name="Status">Outcome.</param>
+/// <param name="Content">Image bytes (empty on failure).</param>
+/// <param name="ContentType">Validated MIME type (null on failure).</param>
+/// <param name="Width">Width read from the header.</param>
+/// <param name="Height">Height read from the header.</param>
 public sealed record ImageFetchResult(ImageFetchStatus Status, ReadOnlyMemory<byte> Content, string? ContentType, long Width, long Height)
 {
-    /// <summary>Gets a value indicating whether la récupération a réussi.</summary>
+    /// <summary>Gets a value indicating whether the fetch succeeded.</summary>
     public bool IsSuccess => Status == ImageFetchStatus.Success;
 
     internal static ImageFetchResult Fail(ImageFetchStatus status) => new(status, ReadOnlyMemory<byte>.Empty, null, 0, 0);
 }
 
 /// <summary>
-/// Récupérateur d'images anti-SSRF (ADR-005 §2, correctif E1). Une seule instance, un seul <see cref="HttpClient"/>
-/// construit sur un <see cref="SocketsHttpHandler"/> dédié (pas d'<c>IHttpClientFactory</c> : sa journalisation
-/// écrirait l'URL complète). Aucun repli direct : l'appelant décide quelle URL lui confier (RS-F2).
+/// Anti-SSRF image fetcher (ADR-005 §2, fix E1). A single instance, a single <see cref="HttpClient"/>
+/// built on a dedicated <see cref="SocketsHttpHandler"/> (no <c>IHttpClientFactory</c>: its logging
+/// would write the full URL). No direct fallback: the caller decides which URL to entrust to it (RS-F2).
 /// </summary>
 public sealed class SafeImageFetcher : IDisposable
 {
-    /// <summary>Longueur maximale d'URL.</summary>
+    /// <summary>Maximum URL length.</summary>
     public const int MaxUrlLength = 2048;
 
-    /// <summary>Taille maximale de la réponse : 5 Mio.</summary>
+    /// <summary>Maximum response size: 5 MiB.</summary>
     public const int MaxBytes = 5 * 1024 * 1024;
 
-    /// <summary>Nombre maximal de redirections suivies manuellement.</summary>
+    /// <summary>Maximum number of manually followed redirects.</summary>
     public const int MaxRedirects = 2;
 
-    /// <summary>Téléchargements simultanés.</summary>
+    /// <summary>Simultaneous downloads.</summary>
     public const int MaxConcurrency = 4;
 
     private static readonly TimeSpan _defaultTimeout = TimeSpan.FromSeconds(10);
@@ -87,23 +87,23 @@ public sealed class SafeImageFetcher : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="SafeImageFetcher"/> class.
     /// </summary>
-    /// <param name="logger">Journal.</param>
-    /// <param name="metrics">Statistiques.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="metrics">Statistics.</param>
     public SafeImageFetcher(ILogger<SafeImageFetcher> logger, PluginMetrics metrics)
         : this(logger, metrics, null, null, null, null)
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="SafeImageFetcher"/> class (tests : résolveur, connecteur, délai
-    /// ou gestionnaire HTTP injectés).
+    /// Initializes a new instance of the <see cref="SafeImageFetcher"/> class (tests: resolver, connector, timeout
+    /// or HTTP handler injected).
     /// </summary>
-    /// <param name="logger">Journal.</param>
-    /// <param name="metrics">Statistiques (facultatif).</param>
-    /// <param name="handler">Gestionnaire HTTP complet (null = <see cref="SocketsHttpHandler"/> sûr).</param>
-    /// <param name="resolver">Résolveur DNS (null = système).</param>
-    /// <param name="connector">Connecteur TCP (null = système).</param>
-    /// <param name="timeout">Délai total (null = 10 s).</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="metrics">Statistics (optional).</param>
+    /// <param name="handler">Full HTTP handler (null = safe <see cref="SocketsHttpHandler"/>).</param>
+    /// <param name="resolver">DNS resolver (null = system).</param>
+    /// <param name="connector">TCP connector (null = system).</param>
+    /// <param name="timeout">Total timeout (null = 10 s).</param>
     internal SafeImageFetcher(
         ILogger<SafeImageFetcher> logger,
         PluginMetrics? metrics,
@@ -115,18 +115,18 @@ public sealed class SafeImageFetcher : IDisposable
         _logger = logger;
         _metrics = metrics;
         _timeout = timeout ?? _defaultTimeout;
-#pragma warning disable CA2000 // Le gestionnaire appartient au HttpClient (disposeHandler: true).
+#pragma warning disable CA2000 // The handler belongs to the HttpClient (disposeHandler: true).
         handler ??= CreateHandler(resolver ?? SafeConnector.SystemResolver, connector ?? SafeConnector.SystemConnector);
 #pragma warning restore CA2000
         _client = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     /// <summary>
-    /// Vérifie la forme d'une URL, sans réseau (ADR-005 §2).
+    /// Checks the shape of a URL, without network (ADR-005 §2).
     /// </summary>
-    /// <param name="url">URL candidate.</param>
-    /// <param name="uri">URL analysée si elle est acceptée.</param>
-    /// <returns>Vrai si l'URL est acceptable.</returns>
+    /// <param name="url">Candidate URL.</param>
+    /// <param name="uri">Parsed URL if it is accepted.</param>
+    /// <returns>True if the URL is acceptable.</returns>
     public static bool TryValidateUrl(string? url, out Uri uri)
     {
         uri = null!;
@@ -162,11 +162,11 @@ public sealed class SafeImageFetcher : IDisposable
     }
 
     /// <summary>
-    /// Télécharge et valide une image.
+    /// Downloads and validates an image.
     /// </summary>
-    /// <param name="url">URL absolue en https.</param>
-    /// <param name="cancellationToken">Annulation par l'appelant (propagée).</param>
-    /// <returns>Le résultat ; jamais d'exception pour un refus ou une erreur réseau.</returns>
+    /// <param name="url">Absolute https URL.</param>
+    /// <param name="cancellationToken">Cancellation by the caller (propagated).</param>
+    /// <returns>The result; never an exception for a refusal or a network error.</returns>
     public async Task<ImageFetchResult> FetchAsync(string url, CancellationToken cancellationToken)
     {
         await _concurrency.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -259,7 +259,7 @@ public sealed class SafeImageFetcher : IDisposable
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, current)
             {
-                // HTTP/3 (QUIC) ne passe pas par ConnectCallback : on plafonne à HTTP/2 (ADR-005 §2).
+                // HTTP/3 (QUIC) does not go through ConnectCallback: capped at HTTP/2 (ADR-005 §2).
                 Version = HttpVersion.Version20,
                 VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
             };
@@ -361,7 +361,7 @@ public sealed class SafeImageFetcher : IDisposable
 
     private ImageFetchResult Refused(ImageFetchStatus status, string host, string reason)
     {
-        // Refus en Debug : hôte et raison seulement, jamais l'URL complète (ADR-005 §2, Journal).
+        // Refusal at Debug level: host and reason only, never the full URL (ADR-005 §2, Logging).
         _logger.LogDebug("Image fetch refused for host {Host}: {Reason}", host, reason);
         return ImageFetchResult.Fail(status);
     }

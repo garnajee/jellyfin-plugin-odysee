@@ -14,25 +14,25 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
-/// Source dynamique d'un élément Odysee (<c>IRequiresMediaInfoCallback</c>, ADR-003 §2, VÉRIFIÉ L0.1).
+/// Dynamic source of an Odysee item (<c>IRequiresMediaInfoCallback</c>, ADR-003 §2, VERIFIED L0.1).
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-/// <item>Une seule source : <c>Protocol=Http</c>, <c>Container=mp4</c>, <c>Path</c> = point loopback calculé à
-/// l'exécution, <c>IsRemote=false</c>, <c>RequiredHttpHeaders["User-Agent"]</c> = marqueur du claim, codecs réels
-/// (<see cref="CodecStore"/>) ou repli h264/aac, <c>SupportsProbing=false</c>.</item>
-/// <item>Règle de réservation : la résolution RSS et la sonde n'ont lieu que si une réservation existe pour ce claim
-/// et que ses codecs sont inconnus. Sinon : aucun appel réseau.</item>
-/// <item>L'hôte met le résultat en cache 5 min par Id externe, listes vides comprises : liste vide seulement pour un
-/// refus stable (indisponible, garde) ; une erreur transitoire donne la source de repli.</item>
+/// <item>A single source: <c>Protocol=Http</c>, <c>Container=mp4</c>, <c>Path</c> = loopback endpoint computed at
+/// runtime, <c>IsRemote=false</c>, <c>RequiredHttpHeaders["User-Agent"]</c> = claim marker, actual codecs
+/// (<see cref="CodecStore"/>) or h264/aac fallback, <c>SupportsProbing=false</c>.</item>
+/// <item>Reservation rule: RSS resolution and the probe happen only if a reservation exists for this claim
+/// and its codecs are unknown. Otherwise: no network call.</item>
+/// <item>The host caches the result for 5 min per external Id, empty lists included: empty list only for a stable
+/// refusal (unavailable, guard); a transient error yields the fallback source.</item>
 /// </list>
 /// </remarks>
 public sealed class DynamicSourceFactory
 {
-    /// <summary>Codec vidéo supposé quand la sonde n'a pas abouti (ADR-003 §5).</summary>
+    /// <summary>Video codec assumed when the probe did not succeed (ADR-003 §5).</summary>
     public const string FallbackVideoCodec = "h264";
 
-    /// <summary>Codec audio supposé quand la sonde n'a pas abouti.</summary>
+    /// <summary>Audio codec assumed when the probe did not succeed.</summary>
     public const string FallbackAudioCodec = "aac";
 
     private readonly PlaybackGate _gate;
@@ -50,17 +50,17 @@ public sealed class DynamicSourceFactory
     /// <summary>
     /// Initializes a new instance of the <see cref="DynamicSourceFactory"/> class.
     /// </summary>
-    /// <param name="gate">Identification des éléments.</param>
+    /// <param name="gate">Item identification.</param>
     /// <param name="limiter">Budget.</param>
-    /// <param name="resolver">URL signée.</param>
-    /// <param name="codecs">Codecs connus.</param>
-    /// <param name="probeClient">Client de la sonde.</param>
-    /// <param name="relayAddress">Adresse du point loopback.</param>
-    /// <param name="marker">Marqueur de relais.</param>
-    /// <param name="http">Requête en cours (issue notée pour <c>PlaybackInfo</c>).</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
-    /// <param name="settings">Réglages (interrupteur général, option de codec).</param>
+    /// <param name="resolver">Signed URL.</param>
+    /// <param name="codecs">Known codecs.</param>
+    /// <param name="probeClient">Probe client.</param>
+    /// <param name="relayAddress">Loopback endpoint address.</param>
+    /// <param name="marker">Relay marker.</param>
+    /// <param name="http">Current request (outcome noted for <c>PlaybackInfo</c>).</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="metrics">Counters (optional).</param>
+    /// <param name="settings">Settings (master switch, codec option).</param>
     public DynamicSourceFactory(
         PlaybackGate gate,
         RateLimiter limiter,
@@ -88,23 +88,23 @@ public sealed class DynamicSourceFactory
     }
 
     /// <summary>
-    /// Sources dynamiques d'un élément (appelé par <c>OdyseeChannel.GetChannelItemMediaInfo</c>).
+    /// Dynamic sources of an item (called by <c>OdyseeChannel.GetChannelItemMediaInfo</c>).
     /// </summary>
-    /// <param name="externalId">Id externe (HMAC du claim).</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Zéro ou une source.</returns>
+    /// <param name="externalId">External Id (HMAC of the claim).</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>Zero or one source.</returns>
     public async Task<IEnumerable<MediaSourceInfo>> GetMediaSourcesAsync(string externalId, CancellationToken cancellationToken)
     {
         if (_settings is { Enabled: false })
         {
-            // Interrupteur général coupé : aucune source, aucun appel réseau.
+            // Master switch off: no source, no network call.
             return Array.Empty<MediaSourceInfo>();
         }
 
         var target = _gate.FromExternalId(externalId);
         if (target is null || target.Unavailable)
         {
-            // Payant, membres, location (A5) ou élément inconnu : jamais de source, jamais d'appel réseau.
+            // Paid, members, rental (A5) or unknown item: never a source, never a network call.
             return Array.Empty<MediaSourceInfo>();
         }
 
@@ -118,9 +118,9 @@ public sealed class DynamicSourceFactory
         var record = await _codecs.GetAsync(claimId, null, cancellationToken).ConfigureAwait(false);
         var reserved = _limiter.CanResolve(claimId);
         _logger.LogDebug(
-            "Rappel dynamique {ClaimId} : codecs {Codecs}, réservation {Reserved}",
+            "Dynamic callback {ClaimId}: codecs {Codecs}, reservation {Reserved}",
             claimId,
-            record is null ? "inconnus" : "connus",
+            record is null ? "unknown" : "known",
             reserved);
         var probeAttempted = false;
         if (record is null && reserved)
@@ -140,8 +140,8 @@ public sealed class DynamicSourceFactory
             _metrics?.Increment(PluginCounter.CodecUnverified);
             if (probeAttempted && _settings is { RefuseUnverifiedCodec: true })
             {
-                // Option d'administration (ADR-003 §5) : une sonde a eu lieu sans résultat, la lecture est refusée plutôt
-                // que tentée avec des codecs supposés. Sans sonde (pas de réservation), la source de repli reste.
+                // Admin option (ADR-003 §5): a probe took place without a result, playback is refused rather
+                // than attempted with assumed codecs. Without a probe (no reservation), the fallback source stays.
                 _metrics?.Increment(PluginCounter.CodecRefusedUnverified);
                 PlaybackGate.NoteOutcome(_http.HttpContext, PlaybackOutcome.GuardRefused);
                 return Array.Empty<MediaSourceInfo>();
@@ -152,31 +152,31 @@ public sealed class DynamicSourceFactory
     }
 
     /// <summary>
-    /// Construit la source (fonction pure, hors adresse et marqueur).
+    /// Builds the source (pure function, excluding address and marker).
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <param name="name">Nom affiché (déjà nettoyé par le mapping).</param>
-    /// <param name="runTimeTicks">Durée.</param>
-    /// <param name="record">Codecs sondés, ou null (repli h264/aac non vérifié).</param>
-    /// <returns>La source.</returns>
+    /// <param name="name">Display name (already cleaned by the mapping).</param>
+    /// <param name="runTimeTicks">Duration.</param>
+    /// <param name="record">Probed codecs, or null (unverified h264/aac fallback).</param>
+    /// <returns>The source.</returns>
     public MediaSourceInfo BuildSource(string claimId, string? name, long? runTimeTicks, CodecRecord? record)
         => BuildSource(_relayAddress.Current().BaseUrl + RelayAddress.RelayRoute + claimId, _marker.BuildUserAgent(claimId), name, runTimeTicks, record);
 
     /// <summary>
-    /// Construit la source à partir d'une adresse et d'un marqueur donnés (testable).
+    /// Builds the source from a given address and marker (testable).
     /// </summary>
-    /// <param name="path">URL du point loopback.</param>
-    /// <param name="userAgent">Marqueur de relais.</param>
-    /// <param name="name">Nom affiché.</param>
-    /// <param name="runTimeTicks">Durée.</param>
-    /// <param name="record">Codecs sondés, ou null.</param>
-    /// <returns>La source.</returns>
+    /// <param name="path">Loopback endpoint URL.</param>
+    /// <param name="userAgent">Relay marker.</param>
+    /// <param name="name">Display name.</param>
+    /// <param name="runTimeTicks">Duration.</param>
+    /// <param name="record">Probed codecs, or null.</param>
+    /// <returns>The source.</returns>
     public static MediaSourceInfo BuildSource(string path, string userAgent, string? name, long? runTimeTicks, CodecRecord? record)
     {
         var codecs = record?.Codecs;
         var streams = new List<MediaStream>
         {
-            // Un flux vidéo est toujours déclaré (aucune sonde distante de l'hôte, ADR-002 §6 bis).
+            // A video stream is always declared (no remote probe by the host, ADR-002 §6 bis).
             new()
             {
                 Type = MediaStreamType.Video,
@@ -207,7 +207,7 @@ public sealed class DynamicSourceFactory
 
         return new MediaSourceInfo
         {
-            // Id laissé vide : ChannelManager.NormalizeMediaSources lui donne l'Id de l'élément.
+            // Id left empty: ChannelManager.NormalizeMediaSources gives it the item's Id.
             Path = path,
             Protocol = MediaProtocol.Http,
             IsRemote = false,
@@ -261,19 +261,19 @@ public sealed class DynamicSourceFactory
         catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or System.IO.IOException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
             _metrics?.Increment(PluginCounter.CodecProbeFailures);
-            _logger.LogWarning("Sonde MP4 de {ClaimId} impossible : {Error}", claimId, ex.GetType().Name);
+            _logger.LogWarning("MP4 probe of {ClaimId} failed: {Error}", claimId, ex.GetType().Name);
             return (false, null);
         }
 
         if (probe.Outcome == ProbeOutcome.NotPartialContent)
         {
-            // RS-M9 : pas de 206 direct, l'URL signée n'est pas mise en cache (et oubliée si elle l'était). Revue L7, F1 :
-            // le claim n'a plus de source lisible ni de 302 pendant 10 min (mémoire partagée avec le point loopback).
+            // RS-M9: no direct 206, the signed URL is not cached (and forgotten if it was). Review L7, F1:
+            // the claim has no readable source nor 302 for 10 min (memory shared with the loopback endpoint).
             _resolver.NoteProbeFailure(claimId);
             _gate.NoteGuardRefusal(claimId);
             PlaybackGate.NoteOutcome(_http.HttpContext, PlaybackOutcome.GuardRefused);
             _metrics?.Increment(PluginCounter.CodecProbeFailures);
-            _logger.LogWarning("Sonde MP4 de {ClaimId} : réponse autre qu'un 206 direct, claim non lisible pendant la mémoire d'échec", claimId);
+            _logger.LogWarning("MP4 probe of {ClaimId}: response other than a direct 206, claim not readable during the failure memory", claimId);
             return (true, null);
         }
 
@@ -282,7 +282,7 @@ public sealed class DynamicSourceFactory
         {
             _metrics?.Increment(PluginCounter.CodecProbeFailures);
             _logger.LogWarning(
-                "Sonde MP4 de {ClaimId} sans résultat ({Outcome}, {Requests} requêtes, {Bytes} octets) : repli h264/aac non vérifié",
+                "MP4 probe of {ClaimId} without result ({Outcome}, {Requests} requests, {Bytes} bytes): unverified h264/aac fallback",
                 claimId,
                 probe.Outcome,
                 probe.Requests,
@@ -294,14 +294,14 @@ public sealed class DynamicSourceFactory
         await _codecs.SetAsync(claimId, record, cancellationToken).ConfigureAwait(false);
         _metrics?.Increment(PluginCounter.CodecProbes);
         _logger.LogInformation(
-            "Sonde MP4 de {ClaimId} : {Video} {Profile} {Width}x{Height}, audio {Audio}{Assumed} ({Requests} requêtes, {Bytes} octets)",
+            "MP4 probe of {ClaimId}: {Video} {Profile} {Width}x{Height}, audio {Audio}{Assumed} ({Requests} requests, {Bytes} bytes)",
             claimId,
             probe.Codecs.VideoCodec,
             probe.Codecs.VideoProfile,
             probe.Codecs.Width,
             probe.Codecs.Height,
-            probe.Codecs.AudioCodec ?? "aucun",
-            probe.Codecs.AudioAssumed ? " (supposé, moov tronqué)" : string.Empty,
+            probe.Codecs.AudioCodec ?? "none",
+            probe.Codecs.AudioAssumed ? " (assumed, moov truncated)" : string.Empty,
             probe.Requests,
             probe.BytesRead);
         return (false, record);

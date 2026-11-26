@@ -328,7 +328,12 @@ Toute modification du nom, du type, du domaine ou de la troncature fait échouer
   - **Défense en profondeur** : la garde réévalue les tags normalisés (ADR-003 §9) au mapping et à la lecture.
 - **Limite documentée** : seuls les tags du claim sont vus. Une chaîne entière marquée mature, ou une vidéo mal
   marquée, passe le filtre.
-- **`OfficialRating`** : chaque élément reçoit une classification fixe, choisie par l'administrateur, et le canal la
+- **Note v0.3.0 (2026-11-25) : A4 abrogée par l'utilisateur.** Plus aucune `OfficialRating` n'est posée (vidéos,
+  dossiers, canal : `ParentalRating = GeneralAudience`, soit une note nulle, `ChannelManager.cs` L523-532, v12.4) ; le
+  réglage est supprimé. L'hôte ne recopie `OfficialRating` que sur un élément NOUVEAU (`ChannelManager.cs` L1027-1040) :
+  les éléments déjà en base sont nettoyés une fois par `StoredItemMaintenance`. Conséquence : un profil qui bloque les
+  « éléments non classés » ne voit pas le contenu Odysee. Le paragraphe ci-dessous est historique.
+- **`OfficialRating`** (historique, v0.1-v0.2) : chaque élément reçoit une classification fixe, choisie par l'administrateur, et le canal la
   même `ParentalRating`.
   - Raison : un contenu non noté dépend du réglage « bloquer les éléments non notés » de chaque utilisateur, alors
     qu'une note permet au parent de restreindre l'accès par l'âge maximal habituel.

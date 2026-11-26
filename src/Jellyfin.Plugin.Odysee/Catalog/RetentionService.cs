@@ -14,21 +14,21 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Conservation par emplacement (ADR-002 §3, §9) : alimente le registre de l'emplacement depuis les données du seul
-/// propriétaire (lecture seule : jamais d'écriture dans les UserData), puis, quand un élément conservé disparaît (sorti
-/// de Tendances, recherche expirée), le recrée en tâche de fond sous le dossier « Conservées » du canal privé, après
-/// 30 s d'anti-rebond. Jamais d'appel réentrant depuis <c>GetChannelItems</c> (verrou global des canaux). Une passe
-/// quotidienne élague les registres et rattrape les événements manqués.
+/// Per-slot retention (ADR-002 §3, §9): feeds the slot registry from the data of the owner only
+/// (read-only: never writes to UserData), then, when a retained item disappears (dropped out
+/// of Trending, expired search), recreates it as a background task under the "Kept" folder of the private channel, after a
+/// 30 s debounce. Never a reentrant call from <c>GetChannelItems</c> (global channel lock). A daily
+/// pass prunes the registries and catches up missed events.
 /// </summary>
 public sealed class RetentionService : BackgroundService
 {
-    /// <summary>Anti-rebond après une suppression (ADR-002 §3 point 4).</summary>
+    /// <summary>Debounce after a deletion (ADR-002 §3 point 4).</summary>
     public static readonly TimeSpan Debounce = TimeSpan.FromSeconds(30);
 
-    /// <summary>Période de la passe d'élagage.</summary>
+    /// <summary>Period of the pruning pass.</summary>
     public static readonly TimeSpan DailyPeriod = TimeSpan.FromDays(1);
 
-    /// <summary>Fenêtre pendant laquelle un « vu » justifie la conservation (ADR-002 §3 point 5).</summary>
+    /// <summary>Window during which a "watched" mark justifies retention (ADR-002 §3 point 5).</summary>
     public static readonly TimeSpan PlayedWindow = TimeSpan.FromDays(30);
 
     private readonly RetentionRegistries _registries;
@@ -46,21 +46,23 @@ public sealed class RetentionService : BackgroundService
     private readonly CancellationTokenSource _stopping = new();
     private readonly int[] _pending = new int[ItemIdentity.MaxSlots];
     private readonly IOdyseeSettings? _settings;
+    private readonly HistoryResyncSignal? _history;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionService"/> class.
     /// </summary>
-    /// <param name="registries">Registres par emplacement.</param>
-    /// <param name="host">Opérations de l'hôte.</param>
-    /// <param name="identity">Identité.</param>
-    /// <param name="verifier">Vérificateur d'identité.</param>
-    /// <param name="libraryManager">Bibliothèque (événement de suppression).</param>
-    /// <param name="userDataManager">Données utilisateur (événement d'enregistrement).</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="errors">Erreurs récentes.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="time">Horloge.</param>
-    /// <param name="settings">Réglages (interrupteur général).</param>
+    /// <param name="registries">Registries per slot.</param>
+    /// <param name="host">Host operations.</param>
+    /// <param name="identity">Identity.</param>
+    /// <param name="verifier">Identity verifier.</param>
+    /// <param name="libraryManager">Library (deletion event).</param>
+    /// <param name="userDataManager">User data (save event).</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="errors">Recent errors.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="time">Clock.</param>
+    /// <param name="settings">Settings (general switch).</param>
+    /// <param name="history">History resynchronization, requested after each "Kept" listing (recreated videos).</param>
     public RetentionService(
         RetentionRegistries registries,
         IRetentionHost host,
@@ -72,8 +74,9 @@ public sealed class RetentionService : BackgroundService
         RecentErrors errors,
         ILogger<RetentionService> logger,
         TimeProvider time,
-        IOdyseeSettings? settings = null)
-        : this(registries, host, identity, verifier, libraryManager, userDataManager, directory, errors, logger, time, null, settings)
+        IOdyseeSettings? settings = null,
+        HistoryResyncSignal? history = null)
+        : this(registries, host, identity, verifier, libraryManager, userDataManager, directory, errors, logger, time, null, settings, history)
     {
     }
 
@@ -89,8 +92,10 @@ public sealed class RetentionService : BackgroundService
         ILogger<RetentionService> logger,
         TimeProvider time,
         Func<TimeSpan, CancellationToken, Task>? delay,
-        IOdyseeSettings? settings = null)
+        IOdyseeSettings? settings = null,
+        HistoryResyncSignal? history = null)
     {
+        _history = history;
         _registries = registries;
         _host = host;
         _identity = identity;
@@ -105,7 +110,7 @@ public sealed class RetentionService : BackgroundService
         _delay = delay ?? ((span, ct) => Task.Delay(span, time, ct));
     }
 
-    /// <summary>Gets la dernière récréation planifiée (tests).</summary>
+    /// <summary>Gets the last scheduled recreation (tests).</summary>
     internal Task? LastScheduled { get; private set; }
 
     /// <inheritdoc />
@@ -141,15 +146,15 @@ public sealed class RetentionService : BackgroundService
     }
 
     /// <summary>
-    /// Enregistre l'activité du propriétaire sur un élément de son canal (événement <c>UserDataSaved</c>).
+    /// Records the owner's activity on an item of their channel (<c>UserDataSaved</c> event).
     /// </summary>
-    /// <param name="slot">Emplacement du canal de l'élément.</param>
-    /// <param name="userId">Utilisateur dont les données ont changé.</param>
-    /// <param name="externalId">Id externe de l'élément.</param>
-    /// <param name="claimId">Valeur de <c>ProviderIds["Odysee"]</c>.</param>
-    /// <param name="resumable">Reprise en cours.</param>
-    /// <param name="played">Vu.</param>
-    /// <param name="favorite">Favori Jellyfin.</param>
+    /// <param name="slot">Slot of the item's channel.</param>
+    /// <param name="userId">User whose data changed.</param>
+    /// <param name="externalId">External Id of the item.</param>
+    /// <param name="claimId">Value of <c>ProviderIds["Odysee"]</c>.</param>
+    /// <param name="resumable">Playback in progress.</param>
+    /// <param name="played">Watched.</param>
+    /// <param name="favorite">Jellyfin favorite.</param>
     internal void Track(int slot, Guid userId, string? externalId, string? claimId, bool resumable, bool played, bool favorite)
     {
         if (!(resumable || played || favorite) || claimId is null
@@ -163,18 +168,18 @@ public sealed class RetentionService : BackgroundService
         var registry = _registries.For(slot);
         if (registry.Touch(claimId, _time.GetUtcNow()))
         {
-            _logger.LogDebug("Registre de conservation de l'emplacement {Slot} : un claim ajouté", slot);
+            _logger.LogDebug("Retention registry of slot {Slot}: one claim added", slot);
         }
 
         _ = Task.Run(() => registry.FlushAsync(CancellationToken.None));
     }
 
     /// <summary>
-    /// Planifie la recréation après la suppression d'un élément conservé (anti-rebond de 30 s par emplacement).
+    /// Schedules the recreation after the deletion of a retained item (30 s debounce per slot).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="externalId">Id externe de l'élément supprimé.</param>
-    /// <param name="claimId">Valeur de <c>ProviderIds["Odysee"]</c>.</param>
+    /// <param name="slot">Slot.</param>
+    /// <param name="externalId">External Id of the deleted item.</param>
+    /// <param name="claimId">Value of <c>ProviderIds["Odysee"]</c>.</param>
     internal void OnRemoved(int slot, string? externalId, string? claimId)
     {
         if (claimId is null
@@ -190,7 +195,7 @@ public sealed class RetentionService : BackgroundService
             return;
         }
 
-        // Tâche de fond : jamais d'appel synchrone ni réentrant depuis l'événement (verrou global des canaux).
+        // Background task: never a synchronous or reentrant call from the event (global channel lock).
         LastScheduled = Task.Run(async () =>
         {
             try
@@ -201,18 +206,18 @@ public sealed class RetentionService : BackgroundService
             }
             catch (OperationCanceledException)
             {
-                // Arrêt du serveur.
+                // Server shutdown.
             }
         });
     }
 
     /// <summary>
-    /// Recrée les éléments conservés manquants d'un emplacement : listage du dossier « Conservées ».
+    /// Recreates the missing retained items of a slot: listing of the "Kept" folder.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="reason">Raison symbolique (journal).</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="reason">Symbolic reason (log).</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public async Task RefreshAsync(int slot, string reason, CancellationToken cancellationToken)
     {
         await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -225,12 +230,16 @@ public sealed class RetentionService : BackgroundService
 
             await _registries.For(slot).FlushAsync(cancellationToken).ConfigureAwait(false);
             var children = await _host.RefreshKeptAsync(slot, cancellationToken).ConfigureAwait(false);
-            _logger.LogInformation("Conservation ({Reason}) : emplacement {Slot}, {Count} éléments", reason, slot, children);
+            _logger.LogInformation("Retention ({Reason}): slot {Slot}, {Count} items", reason, slot, children);
+
+            // A recreated video (same Id) was removed from the history playlist when it was deleted, and the host raises
+            // no library event for channel items: the history is resynchronized explicitly (O2).
+            _history?.Request(slot);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Conservation en échec ({ErrorType})", ex.GetType().Name);
-            _errors.Record(OdyseeCapability.Catalog, "retention", reason, "Conservation en échec : " + ex.GetType().Name);
+            _logger.LogWarning("Retention failed ({ErrorType})", ex.GetType().Name);
+            _errors.Record(OdyseeCapability.Catalog, "retention", reason, "Retention failed: " + ex.GetType().Name);
         }
         finally
         {
@@ -239,10 +248,10 @@ public sealed class RetentionService : BackgroundService
     }
 
     /// <summary>
-    /// Élagage quotidien des registres (ADR-002 §3 point 5), puis récréation des éléments manquants.
+    /// Daily pruning of the registries (ADR-002 §3 point 5), then recreation of the missing items.
     /// </summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public async Task PruneAndRefreshAsync(CancellationToken cancellationToken)
     {
         if (_settings is { Enabled: false } || !_identity.IsAvailable)
@@ -265,7 +274,7 @@ public sealed class RetentionService : BackgroundService
                 var activity = _host.GetActivity(_host.GetVideoId(slot, _identity.GetSlotItemExternalId(scope, claimId)), owner, now - PlayedWindow);
                 var keep = activity is { } a
                     ? a.Keep
-                    : registry.LastActivity(claimId) is { } last && now - last < PlayedWindow; // absent de la base
+                    : registry.LastActivity(claimId) is { } last && now - last < PlayedWindow; // absent from the database
                 if (!keep)
                 {
                     registry.Remove(claimId);
@@ -283,7 +292,7 @@ public sealed class RetentionService : BackgroundService
         try
         {
             using var timer = new PeriodicTimer(DailyPeriod, _time);
-            await _delay(TimeSpan.FromMinutes(10), stoppingToken).ConfigureAwait(false); // laisse le serveur finir de démarrer
+            await _delay(TimeSpan.FromMinutes(10), stoppingToken).ConfigureAwait(false); // lets the server finish starting
             do
             {
                 await PruneAndRefreshAsync(stoppingToken).ConfigureAwait(false);
@@ -292,7 +301,7 @@ public sealed class RetentionService : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // Arrêt du serveur.
+            // Server shutdown.
         }
     }
 
@@ -318,7 +327,7 @@ public sealed class RetentionService : BackgroundService
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogWarning("Conservation : événement de données utilisateur ignoré ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Retention: user data event ignored ({ErrorType})", ex.GetType().Name);
         }
     }
 
@@ -336,7 +345,7 @@ public sealed class RetentionService : BackgroundService
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogWarning("Conservation : événement de suppression ignoré ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Retention: deletion event ignored ({ErrorType})", ex.GetType().Name);
         }
     }
 }

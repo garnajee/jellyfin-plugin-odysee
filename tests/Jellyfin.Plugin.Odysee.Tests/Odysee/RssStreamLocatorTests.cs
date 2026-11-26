@@ -13,14 +13,14 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Odysee;
 
-/// <summary>ADR-003 V5 quinquies (RS-M9), ADR-001 V3 : voie RSS, aucune redirection suivie, aucun réessai.</summary>
+/// <summary>ADR-003 V5 quinquies (RS-M9), ADR-001 V3: RSS route, no redirect followed, no retry.</summary>
 public class RssStreamLocatorTests
 {
     private static readonly string _signed =
         "https://player.odycdn.com/v6/streams/" + Claims.FreeId + "/786fca.mp4?download=true&rss_exp=" + (Claims.Now.ToUnixTimeSeconds() + 600) + "&rss_sig=SIG";
 
     private static VerifiedFreeClaim Verified()
-        => ClaimAccessGuard.Evaluate(Claims.Free(), Claims.Now).Verified ?? throw new InvalidOperationException("claim refusé");
+        => ClaimAccessGuard.Evaluate(Claims.Free(), Claims.Now).Verified ?? throw new InvalidOperationException("claim refused");
 
     private static (RssStreamLocator Locator, FakeHttpMessageHandler Handler, FakeHttpClientFactory Factory) Create(Func<HttpRequestMessage, HttpResponseMessage> respond, PluginMetrics? metrics = null)
     {
@@ -94,7 +94,7 @@ public class RssStreamLocatorTests
         Assert.Equal(OdyseeApiErrorKind.UntrustedRedirect, ex.Kind);
         Assert.DoesNotContain("evil", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("odycdn", ex.Message, StringComparison.Ordinal);
-        Assert.Single(handler.Requests); // aucune redirection suivie, aucun réessai
+        Assert.Single(handler.Requests); // no redirect followed, no retry
     }
 
     [Fact]

@@ -8,36 +8,36 @@ using System.Threading.Tasks;
 
 namespace Jellyfin.Plugin.Odysee.Security;
 
-/// <summary>Résout un nom d'hôte en adresses (injectable pour les tests).</summary>
-/// <param name="host">Nom d'hôte.</param>
-/// <param name="cancellationToken">Annulation.</param>
-/// <returns>Les adresses.</returns>
+/// <summary>Resolves a host name to addresses (injectable for tests).</summary>
+/// <param name="host">Host name.</param>
+/// <param name="cancellationToken">Cancellation.</param>
+/// <returns>The addresses.</returns>
 public delegate Task<IPAddress[]> DnsResolver(string host, CancellationToken cancellationToken);
 
-/// <summary>Raison d'un refus de la cible de redirection.</summary>
+/// <summary>Reason for a refusal of the redirect target.</summary>
 public enum RedirectRefusal
 {
-    /// <summary>Cible acceptée.</summary>
+    /// <summary>Target accepted.</summary>
     None,
 
-    /// <summary>Forme refusée (schéma, port, identifiants, IP littérale, caractère de contrôle, fragment).</summary>
+    /// <summary>Shape refused (scheme, port, credentials, literal IP, control character, fragment).</summary>
     Form,
 
-    /// <summary>Hôte hors de la liste fermée.</summary>
+    /// <summary>Host outside the closed list.</summary>
     Host,
 
-    /// <summary>Résolution DNS en échec ou vide.</summary>
+    /// <summary>DNS resolution failed or empty.</summary>
     Unresolved,
 
-    /// <summary>Au moins une adresse résolue n'est pas publique (ADR-005 §2).</summary>
+    /// <summary>At least one resolved address is not public (ADR-005 §2).</summary>
     NonPublicAddress,
 }
 
 /// <summary>
-/// Validation du <c>Location</c> signé avant d'émettre la 302 du point loopback (ADR-003 §3c, RS-M9, réserve M1) :
-/// URL absolue <c>https</c> sur le port 443, hôte DNS de la liste fermée, sans identifiants ni IP littérale ni caractère
-/// de contrôle ; résolution DNS dont <b>toutes</b> les adresses sont publiques selon <see cref="IpAddressPolicy"/>.
-/// Limite acceptée (ADR-003 §3c) : le client de l'hôte refait sa propre résolution, sans épinglage possible.
+/// Validation of the signed <c>Location</c> before issuing the 302 of the loopback endpoint (ADR-003 §3c, RS-M9, caveat M1):
+/// absolute <c>https</c> URL on port 443, DNS host of the closed list, without credentials, literal IP or control
+/// character; DNS resolution of which <b>all</b> addresses are public according to <see cref="IpAddressPolicy"/>.
+/// Accepted limit (ADR-003 §3c): the host's client does its own resolution again, with no possible pinning.
 /// </summary>
 public sealed class RedirectTargetValidator
 {
@@ -47,8 +47,8 @@ public sealed class RedirectTargetValidator
     /// <summary>
     /// Initializes a new instance of the <see cref="RedirectTargetValidator"/> class.
     /// </summary>
-    /// <param name="resolver">Résolveur DNS.</param>
-    /// <param name="allowedHosts">Hôtes acceptés (comparaison insensible à la casse).</param>
+    /// <param name="resolver">DNS resolver.</param>
+    /// <param name="allowedHosts">Accepted hosts (case-insensitive comparison).</param>
     public RedirectTargetValidator(DnsResolver resolver, IEnumerable<string> allowedHosts)
     {
         _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
@@ -57,11 +57,11 @@ public sealed class RedirectTargetValidator
     }
 
     /// <summary>
-    /// Valide la cible.
+    /// Validates the target.
     /// </summary>
-    /// <param name="target">URL obtenue par la voie RSS.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns><see cref="RedirectRefusal.None"/> si la cible est acceptable.</returns>
+    /// <param name="target">URL obtained through the RSS path.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns><see cref="RedirectRefusal.None"/> if the target is acceptable.</returns>
     public async Task<RedirectRefusal> ValidateAsync(Uri? target, CancellationToken cancellationToken)
     {
         if (target is null || !target.IsAbsoluteUri
@@ -96,7 +96,7 @@ public sealed class RedirectTargetValidator
             return RedirectRefusal.Unresolved;
         }
 
-        // Tout l'ensemble est refusé si UNE adresse n'est pas publique (même règle que le récupérateur d'images).
+        // The whole set is refused if ONE address is not public (same rule as the image fetcher).
         return addresses.All(IpAddressPolicy.IsAllowed) ? RedirectRefusal.None : RedirectRefusal.NonPublicAddress;
     }
 }

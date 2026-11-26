@@ -121,7 +121,7 @@ public class SdkProxyClientTests
         Assert.Equal(OdyseeApiErrorKind.JsonRpc, ex.Kind);
         Assert.Equal(-32500, ex.RpcCode);
         Assert.DoesNotContain("secret-host", ex.Message, StringComparison.Ordinal);
-        Assert.Single(handler.Requests); // erreur non transitoire : pas de réessai
+        Assert.Single(handler.Requests); // non-transient error: no retry
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public class SdkProxyClientTests
     [Fact]
     public async Task MalformedClaim_DoesNotBreakTheList()
     {
-        // Avant F1, ce claim (release_time "", sd_hash de 8 caractères) passait la garde : la page reste lisible.
+        // Before F1, this claim (release_time "", 8-character sd_hash) passed the guard: the page stays readable.
         var valid = JsonSerializer.Serialize(Claims.Free("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
         var json = """
         {"jsonrpc":"2.0","result":{"items":[{"claim_id":"ee58d95e7e42ec9479e13b28d57556f9ffb373dc","name":"n","value_type":"stream","timestamp":1779000000,

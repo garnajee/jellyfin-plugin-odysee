@@ -8,20 +8,20 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Architecture;
 
 /// <summary>
-/// ADR-001 §1 et « Vérification » : dépendances entre couches, vues dans l'IL (signatures ET corps de méthodes).
+/// ADR-001 §1 and "Verification": dependencies between layers, seen in the IL (signatures AND method bodies).
 /// </summary>
 public class LayerDependencyTests
 {
     private const string Root = "Jellyfin.Plugin.Odysee";
 
-    /// <summary>Couches autorisées pour chaque couche (table ADR-001 §1).</summary>
+    /// <summary>Allowed layers for each layer (ADR-001 §1 table).</summary>
     private static readonly Dictionary<string, string[]> _allowed = new(StringComparer.Ordinal)
     {
         ["Odysee.Abstractions"] = [],
         ["Domain"] = ["Odysee.Abstractions"],
         ["Security"] = [],
         ["Caching"] = [],
-        // Écart nommé n° 2 : RecentErrors nettoie ses messages par LogRedactor (ADR-006 §3).
+        // Named deviation no. 2: RecentErrors cleans its messages through LogRedactor (ADR-006 §3).
         ["Diagnostics"] = ["Security"],
         ["Configuration"] = [],
         ["Odysee.Http"] = ["Odysee.Abstractions", "Domain", "Security", "Diagnostics", "Caching", "Configuration", string.Empty],
@@ -34,25 +34,25 @@ public class LayerDependencyTests
     };
 
     /// <summary>
-    /// Écarts nommés (couche source → type cible). Les écarts « prototype » disparaissent avec le lot indiqué ; le
-    /// test échoue si un écart listé n'existe plus, pour forcer le nettoyage de cette liste.
+    /// Named deviations (source layer -> target type). The "prototype" deviations disappear with the indicated batch; the
+    /// test fails if a listed deviation no longer exists, to force the cleanup of this list.
     /// </summary>
     private static readonly (string SourceLayer, string TargetType, string Reason)[] _namedExceptions =
     [
-        ("Odysee.Abstractions", Root + ".Domain.VerifiedFreeClaim", "écart n° 1 : IOdyseeStreamLocator n'accepte que VerifiedFreeClaim (ADR-001 §2)"),
-        ("Catalog", Root + ".Playback.DynamicSourceFactory", "écart n° 3 : OdyseeChannel délègue le rappel dynamique IRequiresMediaInfoCallback (ADR-003 §2)"),
-        ("Playback", Root + ".Catalog.OdyseeItemLookup", "écart n° 4 : identification d'un élément Odysee par son ChannelId (ADR-003 §3a étape 0, RS-F6)"),
-        ("Images", Root + ".Catalog.OdyseeItemLookup", "écart n° 5 : élément Odysee = ChannelId parmi les canaux privés, portée de son emplacement (ADR-002 §9)"),
+        ("Odysee.Abstractions", Root + ".Domain.VerifiedFreeClaim", "named deviation no. 1: IOdyseeStreamLocator only accepts VerifiedFreeClaim (ADR-001 §2)"),
+        ("Catalog", Root + ".Playback.DynamicSourceFactory", "named deviation no. 3: OdyseeChannel delegates the dynamic callback IRequiresMediaInfoCallback (ADR-003 §2)"),
+        ("Playback", Root + ".Catalog.OdyseeItemLookup", "named deviation no. 4: identification of an Odysee item by its ChannelId (ADR-003 §3a step 0, RS-F6)"),
+        ("Images", Root + ".Catalog.OdyseeItemLookup", "named deviation no. 5: Odysee item = ChannelId among the private channels, scope of its location (ADR-002 §9)"),
     ];
 
-    /// <summary>Espaces de noms externes interdits aux couches pures.</summary>
+    /// <summary>External namespaces forbidden to the pure layers.</summary>
     private static readonly string[] _forbiddenForPure =
     [
         "MediaBrowser.", "Jellyfin.Data", "Jellyfin.Database", "Jellyfin.Extensions", "Microsoft.AspNetCore.",
         "Microsoft.Extensions.", "System.Net.Http", "System.IO",
     ];
 
-    /// <summary>Types de la racine utilisables par les couches non pures (constantes partagées).</summary>
+    /// <summary>Root types usable by the non-pure layers (shared constants).</summary>
     private static readonly string[] _sharedRootTypes = [Root + ".OdyseeConstants"];
 
     public static string LayerOf(Type type)
@@ -75,7 +75,7 @@ public class LayerDependencyTests
         foreach (var type in IlInspector.PluginTypes())
         {
             var layer = LayerOf(type);
-            Assert.True(layer.Length == 0 || _allowed.ContainsKey(layer), type.FullName + " : couche inconnue « " + layer + " »");
+            Assert.True(layer.Length == 0 || _allowed.ContainsKey(layer), type.FullName + " : unknown layer \"" + layer + "\"");
         }
     }
 
@@ -89,7 +89,7 @@ public class LayerDependencyTests
             var source = LayerOf(type);
             if (source.Length == 0)
             {
-                continue; // racine de composition : peut tout référencer
+                continue; // composition root: may reference anything
             }
 
             foreach (var target in IlInspector.ReferencedTypes(type).Where(IsPluginType))
@@ -114,14 +114,14 @@ public class LayerDependencyTests
                     : allowedHere.Contains(targetLayer);
                 if (!ok)
                 {
-                    violations.Add(type.FullName + " (" + source + ") → " + target.FullName + " (" + (targetLayer.Length == 0 ? "racine" : targetLayer) + ")");
+                    violations.Add(type.FullName + " (" + source + ") → " + target.FullName + " (" + (targetLayer.Length == 0 ? "root" : targetLayer) + ")");
                 }
             }
         }
 
-        Assert.True(violations.Count == 0, "Dépendances interdites :\n" + string.Join('\n', violations.Distinct().Order(StringComparer.Ordinal)));
+        Assert.True(violations.Count == 0, "Forbidden dependencies:\n" + string.Join('\n', violations.Distinct().Order(StringComparer.Ordinal)));
         var stale = _namedExceptions.Where(e => !usedExceptions.Contains(e.SourceLayer + "→" + e.TargetType)).Select(e => e.TargetType).ToList();
-        Assert.True(stale.Count == 0, "Écarts nommés devenus inutiles (à retirer) : " + string.Join(", ", stale));
+        Assert.True(stale.Count == 0, "Named deviations that became unnecessary (to remove): " + string.Join(", ", stale));
     }
 
     [Theory]
@@ -142,7 +142,7 @@ public class LayerDependencyTests
             }
         }
 
-        Assert.True(violations.Count == 0, "Références interdites :\n" + string.Join('\n', violations.Distinct()));
+        Assert.True(violations.Count == 0, "Forbidden references:\n" + string.Join('\n', violations.Distinct()));
     }
 
     [Fact]

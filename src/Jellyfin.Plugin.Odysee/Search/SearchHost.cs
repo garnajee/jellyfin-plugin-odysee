@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Jellyfin.Plugin.Odysee.Search;
 
-/// <summary>Implémentation de <see cref="ISearchHost"/> sur les gestionnaires de l'hôte.</summary>
+/// <summary>Implementation of <see cref="ISearchHost"/> on the host's managers.</summary>
 public sealed class SearchHost : ISearchHost
 {
     private readonly ILibraryManager _libraryManager;
@@ -21,19 +21,19 @@ public sealed class SearchHost : ISearchHost
     private readonly PrivateChannelLister _lister;
     private readonly SlotAssignment? _assignment;
 
-    // Résolu à la demande : IChannelManager construit les IChannel, dont OdyseeChannel dépend de la recherche.
+    // Resolved on demand: IChannelManager builds the IChannels, among which OdyseeChannel depends on the search.
     private readonly Lazy<IProviderManager> _providerManager;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchHost"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="services">Fournisseur de services (résolution à la demande).</param>
-    /// <param name="userManager">Utilisateurs.</param>
-    /// <param name="fileSystem">Système de fichiers de l'hôte (service de répertoire du rafraîchissement).</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="lister">Listage des dossiers des canaux privés.</param>
-    /// <param name="assignment">Affectation des emplacements (null : aucune affectation).</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="services">Service provider (on-demand resolution).</param>
+    /// <param name="userManager">Users.</param>
+    /// <param name="fileSystem">Host file system (directory service for the refresh).</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="lister">Listing of the private channels' folders.</param>
+    /// <param name="assignment">Slot assignment (null: no assignment).</param>
     public SearchHost(ILibraryManager libraryManager, IServiceProvider services, IUserManager userManager, IFileSystem fileSystem, PrivateChannelDirectory directory, PrivateChannelLister lister, SlotAssignment? assignment = null)
     {
         _assignment = assignment;

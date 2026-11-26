@@ -5,13 +5,13 @@ using Jellyfin.Plugin.Odysee.Odysee.Abstractions;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// Redimensionneur de miniatures d'Odysee : <c>https://thumbnails.odycdn.com/optimize/s:L:H/quality:85/plain/&lt;url&gt;</c>
-/// (api-inventory §1 n° 24 ; VÉRIFIÉ L0.5 : 200 <c>image/webp</c>, 6 à 54 Kio). Hôte de redirection éventuel et
-/// comportement sur une URL hostile NON VÉRIFIÉS (Q6) : le récupérateur sûr s'applique à la réponse.
+/// Odysee thumbnail resizer: <c>https://thumbnails.odycdn.com/optimize/s:W:H/quality:85/plain/&lt;url&gt;</c>
+/// (api-inventory §1 no. 24; VERIFIED L0.5: 200 <c>image/webp</c>, 6 to 54 KiB). Possible redirect host and
+/// behavior on a hostile URL NOT VERIFIED (Q6): the safe fetcher applies to the response.
 /// </summary>
 public sealed class OdyseeThumbnailUrlBuilder : IOdyseeThumbnailUrlBuilder
 {
-    /// <summary>Hôte du redimensionneur.</summary>
+    /// <summary>Resizer host.</summary>
     public const string ResizerHost = "thumbnails.odycdn.com";
 
     private const int MaxDimension = 2000;
@@ -40,7 +40,7 @@ public sealed class OdyseeThumbnailUrlBuilder : IOdyseeThumbnailUrlBuilder
             return null;
         }
 
-        // La normalisation de l'URI peut décoder %7C : contrôle sur la forme finale, celle que le récupérateur validera.
+        // URI normalization may decode %7C: check on the final form, the one the fetcher will validate.
         return Uri.TryCreate(text, UriKind.Absolute, out var result)
             && result.AbsoluteUri.Length <= MaxResultLength
             && !result.AbsoluteUri.Contains('|', StringComparison.Ordinal)

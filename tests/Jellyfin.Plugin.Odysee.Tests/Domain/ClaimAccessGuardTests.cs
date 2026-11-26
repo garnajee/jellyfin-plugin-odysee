@@ -49,23 +49,23 @@ public class ClaimAccessGuardTests
     public void DefaultReason_IsARefusal()
         => Assert.Equal(ClaimAccessReason.Invalid, default(ClaimAccessReason));
 
-    // ---- F1 : montant ----------------------------------------------------------------------------
+    // ---- F1: amount ----------------------------------------------------------------------------
 
     [Theory]
     [InlineData("\"1\"")]
     [InlineData("\"0.0001\"")]
     [InlineData("2.5")]
-    [InlineData("\"abc\"")] // illisible
-    [InlineData("null")] // fee présent sans montant
+    [InlineData("\"abc\"")] // unreadable
+    [InlineData("null")] // fee present without amount
     [InlineData("{}")]
     [InlineData("[]")]
     [InlineData("true")]
-    [InlineData("\"-1\"")] // négatif (le prototype l'acceptait : audit F1)
+    [InlineData("\"-1\"")] // negative (the prototype accepted it: audit F1)
     [InlineData("-1")]
     [InlineData("-0.5")]
-    [InlineData("\"-0\"")] // signe refusé, même pour zéro
+    [InlineData("\"-0\"")] // sign refused, even for zero
     [InlineData("-0")]
-    [InlineData("\"0.00000000000000000000000000001\"")] // arrondi à 0 par decimal : doit rester payant
+    [InlineData("\"0.00000000000000000000000000001\"")] // rounded to 0 by decimal: must remain paid
     [InlineData("0.00000000000000000000000000001")]
     [InlineData("\"1,0\"")]
     [InlineData("\"0,0\"")]
@@ -77,7 +77,7 @@ public class ClaimAccessGuardTests
     [InlineData("\"0x0\"")]
     [InlineData("\"\"")]
     [InlineData("\"+0\"")]
-    [InlineData("\"０\"")] // chiffre zéro pleine largeur
+    [InlineData("\"０\"")] // full-width digit zero
     public void NonZeroOrUnreadableFee_IsPaid(string amountJson)
     {
         var claim = Claims.Free();
@@ -112,7 +112,7 @@ public class ClaimAccessGuardTests
         Assert.True(ClaimAccessGuard.Evaluate(claim, Claims.Now).IsAllowed);
     }
 
-    // ---- F1 : date de publication ----------------------------------------------------------------
+    // ---- F1: publication date ----------------------------------------------------------------
 
     [Theory]
     [InlineData("\"\"")]
@@ -125,7 +125,7 @@ public class ClaimAccessGuardTests
     [InlineData("\" 1778900000\"")]
     [InlineData("\"1778900000 \"")]
     [InlineData("\"99999999999999999999\"")]
-    [InlineData("\"253402300800\"")] // au-delà de 9999-12-31
+    [InlineData("\"253402300800\"")] // beyond 9999-12-31
     [InlineData("{}")]
     [InlineData("true")]
     public void UnreadableReleaseTime_IsInvalid(string releaseJson)
@@ -195,34 +195,34 @@ public class ClaimAccessGuardTests
         Assert.True(ClaimAccessGuard.Evaluate(claim, Claims.Now).IsAllowed);
     }
 
-    // ---- F1 : tags de contrôle (avec normalisation Unicode) --------------------------------------
+    // ---- F1: control tags (with Unicode normalization) --------------------------------------
 
     [Theory]
     [InlineData("c:members-only", ClaimAccessReason.MembersOnly)]
     [InlineData("C:Members-Only", ClaimAccessReason.MembersOnly)]
-    [InlineData("c:mem\u200Bbers-only", ClaimAccessReason.MembersOnly)] // espace de largeur nulle
+    [InlineData("c:mem\u200Bbers-only", ClaimAccessReason.MembersOnly)] // zero-width space
     [InlineData("\u200Bc:members-only", ClaimAccessReason.MembersOnly)]
-    [InlineData("c：members-only", ClaimAccessReason.MembersOnly)] // deux-points pleine largeur
+    [InlineData("c：members-only", ClaimAccessReason.MembersOnly)] // full-width colon
     [InlineData("ｃ：ｍｅｍｂｅｒｓ-only", ClaimAccessReason.MembersOnly)]
     [InlineData(" c:members-only ", ClaimAccessReason.MembersOnly)]
     [InlineData("c:members\uFEFF-only", ClaimAccessReason.MembersOnly)]
-    [InlineData("c:mem\u034Fbers-only", ClaimAccessReason.MembersOnly)] // joncteur de graphèmes (Mn)
-    [InlineData("c:members-only\u3164", ClaimAccessReason.MembersOnly)] // remplissage hangul (Lo)
+    [InlineData("c:mem\u034Fbers-only", ClaimAccessReason.MembersOnly)] // grapheme joiner (Mn)
+    [InlineData("c:members-only\u3164", ClaimAccessReason.MembersOnly)] // hangul filler (Lo)
     [InlineData("c:pur\uFE0Fchase", ClaimAccessReason.Purchase)]
     [InlineData("c:purchase", ClaimAccessReason.Purchase)]
     [InlineData("c:purchase:4.99", ClaimAccessReason.Purchase)]
-    [InlineData("c:purch\u00ADase:4.99", ClaimAccessReason.Purchase)] // trait d'union conditionnel
-    [InlineData("c:purchased-by-fans", ClaimAccessReason.Purchase)] // ADR-003 §9 : préfixe c:purchase*
-    [InlineData("purchase:4.99", ClaimAccessReason.Purchase)] // ancienne forme (PURCHASE_TAG_OLD)
+    [InlineData("c:purch\u00ADase:4.99", ClaimAccessReason.Purchase)] // soft hyphen
+    [InlineData("c:purchased-by-fans", ClaimAccessReason.Purchase)] // ADR-003 §9: c:purchase* prefix
+    [InlineData("purchase:4.99", ClaimAccessReason.Purchase)] // old form (PURCHASE_TAG_OLD)
     [InlineData("c:rental", ClaimAccessReason.Rental)]
     [InlineData("c:rental:2.99:7d", ClaimAccessReason.Rental)]
-    [InlineData("rental:2.99:7d", ClaimAccessReason.Rental)] // ancienne forme (RENTAL_TAG_OLD)
+    [InlineData("rental:2.99:7d", ClaimAccessReason.Rental)] // old form (RENTAL_TAG_OLD)
     [InlineData("c:unlisted", ClaimAccessReason.Unlisted)]
     [InlineData("c:unlisted\u200D", ClaimAccessReason.Unlisted)]
     [InlineData("c:private", ClaimAccessReason.Unlisted)]
     public void RestrictedTags_AreRefused_EvenWithoutFee(string tag, ClaimAccessReason expected)
     {
-        // Paiement fiat : fee absent (api-inventory §3) : les tags seuls doivent suffire à refuser.
+        // Fiat payment: fee absent (api-inventory §3): the tags alone must be enough to refuse.
         var claim = Claims.Free();
         claim.Value!.Fee = null;
         claim.Value.Tags = new List<string> { "music", tag };
@@ -233,11 +233,11 @@ public class ClaimAccessGuardTests
     }
 
     [Theory]
-    [InlineData("purchase")] // sans deux-points : tag ordinaire
+    [InlineData("purchase")] // without colon: ordinary tag
     [InlineData("rental")]
     [InlineData("members")]
     [InlineData("c:disable-comments")]
-    [InlineData("chat:members-only")] // restreint le chat, pas le contenu (tags.ts)
+    [InlineData("chat:members-only")] // restricts the chat, not the content (tags.ts)
     [InlineData("")]
     [InlineData("   ")]
     public void NonRestrictiveTags_AreAllowed(string tag)
@@ -265,7 +265,7 @@ public class ClaimAccessGuardTests
         Assert.Null(decision.Verified);
     }
 
-    // ---- Contenu mature (ADR-002 §5, V8) ---------------------------------------------------------
+    // ---- Mature content (ADR-002 §5, V8) ---------------------------------------------------------
 
     public static TheoryData<string> AllMatureTags()
     {
@@ -294,16 +294,16 @@ public class ClaimAccessGuardTests
     [InlineData("NSFW")]
     [InlineData("N\u200BSFW")] // V8 : U+200B
     [InlineData("ns\u200Cfw")]
-    [InlineData("ＮＳＦＷ")] // pleine largeur
+    [InlineData("ＮＳＦＷ")] // full width
     [InlineData(" nsfw ")]
     [InlineData("nsfw\t")]
     [InlineData("Mature\u2060")] // U+2060 WORD JOINER
-    [InlineData("nsfw\U000E0041")] // caractère « tag » (Cf hors du plan de base)
+    [InlineData("nsfw\U000E0041")] // "tag" character (Cf outside the basic plane)
     [InlineData("big  boobs")]
     [InlineData("big\u00A0boobs")]
     [InlineData("Big\u3000Boobs")]
-    [InlineData("ℌentai")] // NFKC : ℌ → H
-    [InlineData("nsf\u034Fw")] // ignorables par défaut hors Cf
+    [InlineData("ℌentai")] // NFKC: ℌ -> H
+    [InlineData("nsf\u034Fw")] // default ignorables outside Cf
     [InlineData("nsfw\uFE0F")]
     [InlineData("nsfw\u3164")]
     [InlineData("ma\uFFA0ture")]
@@ -318,7 +318,7 @@ public class ClaimAccessGuardTests
     [InlineData("maturity")]
     [InlineData("nsfw-free")]
     [InlineData("classic")]
-    [InlineData("bigboobs")] // la liste Odysee compare des tags exacts
+    [InlineData("bigboobs")] // the Odysee list compares exact tags
     public void TagsMerelyContainingMatureWords_AreAllowed(string tag)
     {
         var claim = Claims.Free();
@@ -326,7 +326,7 @@ public class ClaimAccessGuardTests
         Assert.True(ClaimAccessGuard.Evaluate(claim, Claims.Now).IsAllowed);
     }
 
-    // ---- Ordre des décisions -----------------------------------------------------------------
+    // ---- Order of decisions -----------------------------------------------------------------
 
     [Fact]
     public void PaidAndMature_IsExcluded_NotShownAsUnavailable()
@@ -360,7 +360,7 @@ public class ClaimAccessGuardTests
     [Fact]
     public void FeeIsCheckedBeforeMediaType()
     {
-        // Un claim payant non MP4 doit être signalé comme payant (403), pas comme « non lisible ».
+        // A paid non-MP4 claim must be reported as paid (403), not as "not playable".
         var claim = Claims.Free();
         claim.Value!.Source!.MediaType = "video/webm";
         claim.Value.Fee = Claims.Fee("\"5\"");
@@ -378,7 +378,7 @@ public class ClaimAccessGuardTests
         Assert.Equal(ClaimAvailability.Unavailable, decision.Availability);
     }
 
-    // ---- F3 : nom du claim -----------------------------------------------------------------------
+    // ---- F3: claim name -----------------------------------------------------------------------
 
     [Theory]
     [InlineData(".")]
@@ -430,7 +430,7 @@ public class ClaimAccessGuardTests
         Assert.True(ClaimAccessGuard.Evaluate(claim, Claims.Now).IsAllowed);
     }
 
-    // ---- Média -----------------------------------------------------------------------------------
+    // ---- Media -----------------------------------------------------------------------------------
 
     [Theory]
     [InlineData("video/webm")]
@@ -471,7 +471,7 @@ public class ClaimAccessGuardTests
     [Theory]
     [InlineData(null)]
     [InlineData("78f")]
-    [InlineData("786fca")] // préfixe seul : le sd_hash complet fait 96 caractères
+    [InlineData("786fca")] // prefix only: the full sd_hash is 96 characters long
     [InlineData("zzzzzz")]
     public void BadSdHash_IsNotPlayable(string? sd)
     {
@@ -492,10 +492,10 @@ public class ClaimAccessGuardTests
     }
 
     [Theory]
-    [InlineData("EE58D95E7E42EC9479E13B28D57556F9FFB373DC")] // majuscules refusées (Odysee renvoie du minuscule)
+    [InlineData("EE58D95E7E42EC9479E13B28D57556F9FFB373DC")] // uppercase refused (Odysee returns lowercase)
     [InlineData("ee58d95e")]
     [InlineData("../../etc/passwd")]
-    [InlineData("ee58d95e7e42ec9479e13b28d57556f9ffb373dc\n")] // « $ » accepterait le saut de ligne final
+    [InlineData("ee58d95e7e42ec9479e13b28d57556f9ffb373dc\n")] // "$" would accept the trailing line break
     [InlineData("ee58d95e7e42ec9479e13b28d57556f9ffb373dc0")]
     public void BadClaimId_IsInvalid(string id)
     {
@@ -511,18 +511,20 @@ public class ClaimAccessGuardTests
         Assert.Equal(ClaimAccessReason.Invalid, ClaimAccessGuard.Evaluate(claim, Claims.Now).Reason);
     }
 
-    // ---- Libellés « indisponible » (A5) ----------------------------------------------------------
+    // ---- "Unavailable" labels (A5) ----------------------------------------------------------
 
     [Theory]
-    [InlineData(ClaimAccessReason.Paid, "[Payant]")]
-    [InlineData(ClaimAccessReason.Purchase, "[Payant]")]
-    [InlineData(ClaimAccessReason.MembersOnly, "[Membres]")]
-    [InlineData(ClaimAccessReason.Rental, "[Location]")]
-    public void UnavailableReasons_HaveATitlePrefixAndANotice(ClaimAccessReason reason, string prefix)
+    [InlineData(ClaimAccessReason.Paid, "[Paid]", "[Payant]")]
+    [InlineData(ClaimAccessReason.Purchase, "[Paid]", "[Payant]")]
+    [InlineData(ClaimAccessReason.MembersOnly, "[Members]", "[Membres]")]
+    [InlineData(ClaimAccessReason.Rental, "[Rental]", "[Location]")]
+    public void UnavailableReasons_HaveATitlePrefixAndANotice(ClaimAccessReason reason, string prefix, string frenchPrefix)
     {
         Assert.Equal(ClaimAvailability.Unavailable, ContentPolicy.GetAvailability(reason));
         Assert.Equal(prefix, ContentPolicy.GetUnavailableTitlePrefix(reason));
-        Assert.Contains("lecture impossible dans Jellyfin", ContentPolicy.GetUnavailableNotice(reason), StringComparison.Ordinal);
+        Assert.Equal(frenchPrefix, ContentPolicy.GetUnavailableTitlePrefix(reason, "fr"));
+        Assert.Contains("cannot be played in Jellyfin", ContentPolicy.GetUnavailableNotice(reason), StringComparison.Ordinal);
+        Assert.Contains("lecture impossible dans Jellyfin", ContentPolicy.GetUnavailableNotice(reason, "fr"), StringComparison.Ordinal);
     }
 
     [Theory]

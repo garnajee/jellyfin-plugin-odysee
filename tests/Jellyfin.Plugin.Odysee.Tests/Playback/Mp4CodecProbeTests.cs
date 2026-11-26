@@ -12,9 +12,9 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
 /// <summary>
-/// Sonde MP4 (ADR-003 §5, V7) sur des fichiers construits boîte par boîte dans le test (aucun téléchargement) :
-/// faststart, non faststart, <c>moov</c> de plus de 64 Kio, HEVC, VP9, AV1, Opus ; au plus 3 requêtes et 4 Mio ;
-/// réponse autre qu'un 206 direct → échec (RS-M9).
+/// MP4 probe (ADR-003 §5, V7) on files built box by box in the test (no download):
+/// faststart, non-faststart, <c>moov</c> larger than 64 KiB, HEVC, VP9, AV1, Opus; at most 3 requests and 4 MiB;
+/// any response other than a direct 206 -> failure (RS-M9).
 /// </summary>
 public class Mp4CodecProbeTests
 {
@@ -48,7 +48,7 @@ public class Mp4CodecProbeTests
         Assert.Equal(ProbeOutcome.Ok, result.Outcome);
         Assert.Equal(2, result.Requests);
         Assert.Equal("Main", result.Codecs!.VideoProfile);
-        Assert.True(file.Offsets[1] > 2_000_000_000L); // la 2ᵉ lecture vise la fin du mdat
+        Assert.True(file.Offsets[1] > 2_000_000_000L); // the 2nd read targets the end of the mdat
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public class Mp4CodecProbeTests
     [Fact]
     public async Task MoovOver4MiB_VideoTrackFirst_AudioBeyondTheCap_VideoReadAndAudioAssumed()
     {
-        // Vidéo de plusieurs heures : tables d'échantillons de la piste vidéo de plusieurs Mio avant la piste audio.
+        // Video several hours long: the video track's sample tables of several MiB before the audio track.
         var videoWithBigTables = H264TrackWithTables(100, 41, 1920, 1080, 6 * 1024 * 1024);
         var file = VirtualFile.MoovAtEnd(Moov(videoWithBigTables, AacTrack(2, 48000)), mdatSize: 4_000_000_000L);
         var result = await Mp4CodecProbe.ProbeAsync(file.Reader, CancellationToken.None);
@@ -116,13 +116,13 @@ public class Mp4CodecProbeTests
         Assert.Equal(ProbeOutcome.Ok, result.Outcome);
         Assert.False(result.Codecs!.AudioAssumed);
         Assert.Equal("LC", result.Codecs.AudioProfile);
-        Assert.Equal(1, result.Requests); // les deux stsd tiennent dans la première lecture de 64 Kio
+        Assert.Equal(1, result.Requests); // both stsd fit in the first 64 KiB read
     }
 
     [Fact]
     public async Task MoovNeedingAFourthRequest_IsRefused()
     {
-        // ftyp, mdat, free (100 Kio), mdat, moov : il faudrait 4 lectures.
+        // ftyp, mdat, free (100 KiB), mdat, moov: it would take 4 reads.
         var boxes = new List<(string Type, long Size)> { ("mdat", 10_000_000), ("free", 100_000), ("mdat", 10_000_000) };
         var file = VirtualFile.Custom(boxes, Moov(H264Track(100, 41, 1920, 1080)));
         var result = await Mp4CodecProbe.ProbeAsync(file.Reader, CancellationToken.None);
@@ -197,13 +197,13 @@ public class Mp4CodecProbeTests
     [InlineData(long.MaxValue - 8)]
     public async Task ChildBoxWithA64BitSizeNearLongMaxValue_IsRejected_WithoutOverflowOrException(long childSize)
     {
-        // Revue L7, I1 : p + size ne doit jamais déborder (arithmétique vérifiée), quelle que soit la taille annoncée.
+        // Review L7, I1: p + size must never overflow (checked arithmetic), whatever the announced size.
         var child = Concat(BigEndian32(1), Encoding.ASCII.GetBytes("trak"), BitConverter.GetBytes(System.Net.IPAddress.HostToNetworkOrder(childSize)), new byte[16]);
         var bytes = Concat(Box("ftyp", Encoding.ASCII.GetBytes("isom\0\0\0\0")), BigEndian32(200_000), Encoding.ASCII.GetBytes("moov"), child, new byte[200_000]);
         RangeReader reader = (offset, length, _) => Task.FromResult(new RangeReadResult(206, offset, bytes.Length, bytes.Skip((int)offset).Take(length).ToArray()));
         var result = await Mp4CodecProbe.ProbeAsync(reader, CancellationToken.None);
 
-        // Le dernier enfant d'un moov tronqué peut légitimement dépasser le tampon : jamais de codecs, jamais d'exception.
+        // The last child of a truncated moov may legitimately exceed the buffer: never any codecs, never an exception.
         Assert.Contains(result.Outcome, new[] { ProbeOutcome.Malformed, ProbeOutcome.Unsupported });
         Assert.Null(result.Codecs);
         Assert.InRange(result.Requests, 1, Mp4CodecProbe.MaxRequests);
@@ -240,7 +240,7 @@ public class Mp4CodecProbeTests
         Assert.Equal(ProbeOutcome.Malformed, (await Mp4CodecProbe.ProbeAsync(reader, CancellationToken.None)).Outcome);
     }
 
-    // ---- Construction de fichiers MP4 -------------------------------------------------------------------------
+    // ---- Building MP4 files -------------------------------------------------------------------------
 
     private static byte[] Box(string type, params byte[][] payload)
     {
@@ -332,7 +332,7 @@ public class Mp4CodecProbeTests
         return stream.ToArray();
     }
 
-    /// <summary>Fichier virtuel : en-têtes réels, charges utiles de mdat/free nulles générées à la demande, Range 206.</summary>
+    /// <summary>Virtual file: real headers, zero mdat/free payloads generated on demand, Range 206.</summary>
     private sealed class VirtualFile
     {
         private readonly List<(long Offset, byte[]? Bytes, long Length)> _segments = new();

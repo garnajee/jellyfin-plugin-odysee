@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Caching;
 
-/// <summary>ADR-005 V6 et V7 : cache disque (limite stricte, LRU, expiration, atomicité, concurrence).</summary>
+/// <summary>ADR-005 V6 and V7: disk cache (strict limit, LRU, expiry, atomicity, concurrency).</summary>
 public sealed class DiskCacheTests : IDisposable
 {
     private static readonly byte[] _png = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
@@ -75,7 +75,7 @@ public sealed class DiskCacheTests : IDisposable
         Assert.NotNull(again);
         Assert.Equal("image/png", again.ContentType);
         Assert.Equal(1, restarted.Stats().Entries);
-        Assert.Null(await restarted.TryGetAsync(CacheNamespace.Codecs, "k", default)); // espaces distincts
+        Assert.Null(await restarted.TryGetAsync(CacheNamespace.Codecs, "k", default)); // distinct namespaces
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class DiskCacheTests : IDisposable
     [Fact]
     public async Task Eviction_IsLeastRecentlyUsed()
     {
-        var cache = Create(maxBytes: 40_960); // 10 entrées de 4 096 octets (taille arrondie, F3)
+        var cache = Create(maxBytes: 40_960); // 10 entries of 4,096 bytes (rounded size, F3)
         var payload = new byte[900];
         for (var i = 0; i < 10; i++)
         {
@@ -128,11 +128,11 @@ public sealed class DiskCacheTests : IDisposable
         }
 
         Assert.Equal(10, cache.Stats().Entries);
-        Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k0", default)); // k0 devient le plus récent
+        Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k0", default)); // k0 becomes the most recent
         Assert.True(await cache.SetAsync(CacheNamespace.Images, "k10", payload, "image/png", null, default));
 
         Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k0", default));
-        Assert.Null(await cache.TryGetAsync(CacheNamespace.Images, "k1", default)); // le plus ancien non consulté
+        Assert.Null(await cache.TryGetAsync(CacheNamespace.Images, "k1", default)); // the oldest one not accessed
         Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k2", default));
         Assert.NotNull(await cache.TryGetAsync(CacheNamespace.Images, "k10", default));
         Assert.True(cache.Stats().Bytes <= 40_960);
@@ -189,7 +189,7 @@ public sealed class DiskCacheTests : IDisposable
         {
             while (!stop.IsCancellationRequested)
             {
-                // Taille réelle sur le disque, fichiers temporaires compris.
+                // Real size on disk, temporary files included.
                 var onDisk = Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).Sum(SafeLength);
                 Interlocked.Exchange(ref maxObserved, Math.Max(Interlocked.Read(ref maxObserved), onDisk));
                 await Task.Delay(1);
@@ -214,7 +214,7 @@ public sealed class DiskCacheTests : IDisposable
         Assert.True(Interlocked.Read(ref maxObserved) <= Limit, "observed on disk " + maxObserved);
         Assert.True(stats.Bytes <= Limit);
         Assert.Equal(0, stats.ReservedBytes);
-        Assert.Equal(DiskSize(), stats.Bytes); // comptabilité exacte
+        Assert.Equal(DiskSize(), stats.Bytes); // exact accounting
         Assert.Empty(Directory.EnumerateFiles(_root, "*.tmp", SearchOption.AllDirectories));
         Assert.True(stats.Evictions > 0);
     }
@@ -255,7 +255,7 @@ public sealed class DiskCacheTests : IDisposable
         var images = Path.Combine(_root, "images");
         File.WriteAllBytes(Path.Combine(images, "abc.1234.tmp"), [1, 2, 3]);
         File.WriteAllBytes(Path.Combine(_root, "codecs", "def.5678.tmp"), [1, 2, 3]);
-        File.WriteAllBytes(Path.Combine(images, "corrupt.bin"), [1, 2, 3]); // en-tête illisible
+        File.WriteAllBytes(Path.Combine(images, "corrupt.bin"), [1, 2, 3]); // unreadable header
 
         var restarted = Create();
         Assert.Empty(Directory.EnumerateFiles(_root, "*.tmp", SearchOption.AllDirectories));
@@ -290,7 +290,7 @@ public sealed class DiskCacheTests : IDisposable
         cache.Sweep();
         Assert.Equal(1, cache.Stats().Entries);
 
-        // Suppression externe (DeleteCacheFileTask de Jellyfin) : traitée comme un défaut de cache.
+        // External deletion (Jellyfin's DeleteCacheFileTask): treated as a cache miss.
         foreach (var file in Directory.EnumerateFiles(_root, "*.bin", SearchOption.AllDirectories))
         {
             File.Delete(file);
@@ -349,7 +349,7 @@ public sealed class DiskCacheTests : IDisposable
     {
         var cache = Create();
         await cache.SetAsync(CacheNamespace.Images, "tiny", _png, "image/png", null, default);
-        await cache.SetAsync(CacheNamespace.Images, "mid", new byte[4090], "image/png", null, default); // + en-tête > 4 096
+        await cache.SetAsync(CacheNamespace.Images, "mid", new byte[4090], "image/png", null, default); // + header > 4,096
         Assert.Equal(4096 + 8192, cache.Stats().Bytes);
         Assert.Equal(DiskSize(), cache.Stats().Bytes);
     }
@@ -444,7 +444,7 @@ public sealed class DiskCacheTests : IDisposable
         }
         finally
         {
-            File.Delete(_root); // supprime le lien, pas la cible
+            File.Delete(_root); // deletes the link, not the target
             Directory.Delete(target, recursive: true);
         }
     }
@@ -465,7 +465,7 @@ public sealed class DiskCacheTests : IDisposable
             Directory.CreateSymbolicLink(Path.Combine(_root, "images"), target);
             var cache = Create();
             Assert.True(cache.IsDisabled);
-            Assert.Contains("sous-dossier", cache.DisabledReason, StringComparison.Ordinal);
+            Assert.Contains("symbolic link", cache.DisabledReason, StringComparison.Ordinal);
         }
         finally
         {
@@ -531,8 +531,8 @@ public sealed class DiskCacheTests : IDisposable
     }
 }
 
-/// <summary>Faux <see cref="IApplicationPaths"/> : seul <c>CachePath</c> est utilisé.</summary>
-#pragma warning disable CA1852 // DispatchProxy génère un sous-type : la classe ne peut pas être scellée.
+/// <summary>Fake <see cref="IApplicationPaths"/>: only <c>CachePath</c> is used.</summary>
+#pragma warning disable CA1852 // DispatchProxy generates a subtype: the class cannot be sealed.
 internal class PathsProxy : DispatchProxy
 {
     public string CachePath { get; set; } = string.Empty;

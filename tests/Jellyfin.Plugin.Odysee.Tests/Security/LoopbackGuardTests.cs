@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Security;
 
-/// <summary>Filet du point loopback (ADR-003 §3b, V5, RS-F5) : connexion locale, en-têtes de transfert, Host.</summary>
+/// <summary>Loopback endpoint safety net (ADR-003 §3b, V5, RS-F5): local connection, forwarding headers, Host.</summary>
 public class LoopbackGuardTests
 {
     private const string Expected = "127.0.0.1:8096";
@@ -29,7 +29,7 @@ public class LoopbackGuardTests
     [Fact]
     public void ServerConnectingToItself_OnAPreciseInterface_IsAccepted()
     {
-        // L0.10 : Kestrel lié à 172.25.0.2 seulement, remote = local.
+        // L0.10: Kestrel bound to 172.25.0.2 only, remote = local.
         var context = Context("172.25.0.2", "172.25.0.2", "172.25.0.2:8096");
         Assert.Equal(LoopbackRefusal.None, LoopbackGuard.Check(context, "172.25.0.2:8096"));
     }

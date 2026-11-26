@@ -5,20 +5,20 @@ using System.Linq;
 namespace Jellyfin.Plugin.Odysee.Playback;
 
 /// <summary>
-/// Tickets à usage unique du point loopback (ADR-003 §3a étape 7, RS-M1) : crédit côté serveur, par claim, déposé par
-/// <see cref="StreamGuardFilter"/> juste avant l'action de flux autorisée et consommé par le GET loopback que cette action
-/// émet de façon synchrone. Expiration 10 s ; au plus 4 tickets en attente par claim et 64 au total (le plus ancien est
-/// retiré). Le refus est la règle : une action de l'hôte absente de la liste de refus n'obtient aucun ticket.
+/// Single-use tickets for the loopback endpoint (ADR-003 §3a step 7, RS-M1): server-side credit, per claim, deposited by
+/// <see cref="StreamGuardFilter"/> just before the authorised stream action and consumed by the loopback GET that this action
+/// issues synchronously. Expiry 10 s; at most 4 pending tickets per claim and 64 in total (the oldest is
+/// removed). Denial is the rule: a host action absent from the deny list gets no ticket.
 /// </summary>
 public sealed class RelayTicketStore
 {
-    /// <summary>Durée de vie d'un ticket.</summary>
+    /// <summary>Lifetime of a ticket.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(10);
 
-    /// <summary>Tickets en attente par claim.</summary>
+    /// <summary>Pending tickets per claim.</summary>
     public const int MaxPerClaim = 4;
 
-    /// <summary>Tickets en attente au total.</summary>
+    /// <summary>Pending tickets in total.</summary>
     public const int MaxTotal = 64;
 
     private readonly TimeProvider _time;
@@ -29,13 +29,13 @@ public sealed class RelayTicketStore
     /// <summary>
     /// Initializes a new instance of the <see cref="RelayTicketStore"/> class.
     /// </summary>
-    /// <param name="time">Horloge (null = système).</param>
+    /// <param name="time">Clock (null = system).</param>
     public RelayTicketStore(TimeProvider? time = null)
     {
         _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>Gets le nombre de tickets expirés sans être consommés (statistique).</summary>
+    /// <summary>Gets the number of tickets that expired without being consumed (statistic).</summary>
     public long ExpiredCount
     {
         get
@@ -48,7 +48,7 @@ public sealed class RelayTicketStore
         }
     }
 
-    /// <summary>Gets le nombre de tickets en attente.</summary>
+    /// <summary>Gets the number of pending tickets.</summary>
     public int PendingCount
     {
         get
@@ -62,10 +62,10 @@ public sealed class RelayTicketStore
     }
 
     /// <summary>
-    /// Dépose un ticket pour ce claim.
+    /// Deposits a ticket for this claim.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <param name="userKey">Empreinte de l'utilisateur (journal uniquement).</param>
+    /// <param name="userKey">User fingerprint (log only).</param>
     public void Issue(string claimId, string userKey)
     {
         ArgumentException.ThrowIfNullOrEmpty(claimId);
@@ -89,10 +89,10 @@ public sealed class RelayTicketStore
     }
 
     /// <summary>
-    /// Consomme atomiquement le plus ancien ticket valide de ce claim.
+    /// Atomically consumes the oldest valid ticket of this claim.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>Vrai si un ticket a été consommé.</returns>
+    /// <returns>True if a ticket was consumed.</returns>
     public bool TryConsume(string claimId)
     {
         lock (_lock)
@@ -119,7 +119,7 @@ public sealed class RelayTicketStore
             _expired++;
         }
 
-        // Les expirations sont croissantes (durée fixe, ajout en fin) : l'élagage par la tête suffit.
+        // Expirations are increasing (fixed lifetime, appended at the end): pruning from the head is enough.
     }
 
     private sealed record Ticket(string ClaimId, string UserKey, DateTimeOffset ExpiresAt);

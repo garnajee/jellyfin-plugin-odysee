@@ -12,43 +12,40 @@ using Jellyfin.Plugin.Odysee.Odysee.Abstractions.Models;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
-/// <summary>Claim retenu pour un dossier, avec la raison de la garde.</summary>
-/// <param name="Claim">Claim brut.</param>
-/// <param name="Reason"><see cref="ClaimAccessReason.Allowed"/> (lisible) ou une raison payante, membres, location (indisponible).</param>
+/// <summary>Claim retained for a folder, with the guard reason.</summary>
+/// <param name="Claim">Raw claim.</param>
+/// <param name="Reason"><see cref="ClaimAccessReason.Allowed"/> (playable) or a paid, members-only or rental reason (unavailable).</param>
 public sealed record CatalogEntry(OdyseeClaim Claim, ClaimAccessReason Reason)
 {
-    /// <summary>Gets a value indicating whether le claim est lisible.</summary>
+    /// <summary>Gets a value indicating whether the claim is playable.</summary>
     public bool IsPlayable => Reason == ClaimAccessReason.Allowed;
 }
 
 /// <summary>
-/// Contenu des dossiers du canal construit sur les interfaces étroites d'Odysee : sur-échantillonnage, puis
-/// <see cref="ClaimAccessGuard"/> appliquée à CHAQUE claim reçu, puis troncature (ADR-002 §2, §3, §6). Les échecs
-/// Odysee (<see cref="OdyseeApiException"/>) remontent : une liste vide ferait purger les éléments existants
-/// (ADR-001 §5). Cache : <see cref="BoundedMemoryCache"/> du plugin, jamais le cache de l'hôte (ADR-005 §4).
+/// Content of the channel folders built on Odysee's narrow interfaces: over-sampling, then
+/// <see cref="ClaimAccessGuard"/> applied to EVERY claim received, then truncation (ADR-002 §2, §3, §6). Odysee
+/// failures (<see cref="OdyseeApiException"/>) bubble up: an empty list would cause existing items to be purged
+/// (ADR-001 §5). Cache: the plugin's <see cref="BoundedMemoryCache"/>, never the host cache (ADR-005 §4).
 /// </summary>
 /// <remarks>
-/// « Tendances » et « Récents » ne contiennent que des claims lisibles (<c>fee_amount "&lt;=0"</c> côté requête) ;
-/// la recherche et la conservation peuvent aussi contenir des claims payants, membres ou en location, affichés comme
-/// indisponibles (arbitrage A5) si le réglage est actif. Aucun appel de flux, jamais.
+/// "Trending" and "Recent" contain only playable claims (<c>fee_amount "&lt;=0"</c> on the query side);
+/// search and retention may also contain paid, members-only or rental claims, shown as
+/// unavailable (trade-off A5) if the setting is enabled. No stream call, ever.
 /// </remarks>
 public sealed class FolderCatalog
 {
-    /// <summary>Taille de lot de <c>claim_search</c> avec <c>claim_ids</c> (ADR-002 §3 point 3).</summary>
+    /// <summary>Batch size of <c>claim_search</c> with <c>claim_ids</c> (ADR-002 §3 point 3).</summary>
     public const int HydrationBatchSize = 50;
 
     private const int OverFetchFactor = 3;
 
-    /// <summary>Chaînes par requête <c>claim_search channel_ids</c> (v0.2.0 étape B).</summary>
+    /// <summary>Channels per <c>claim_search channel_ids</c> query (v0.2.0 step B).</summary>
     public const int MaxChannelsPerQuery = 20;
 
-    /// <summary>Chaînes favorites prises en compte au plus pour « Abonnements » (5 requêtes au plus).</summary>
+    /// <summary>Hearted channels taken into account at most (sub-folders of « Subscriptions », and channels per merged query).</summary>
     public const int MaxSubscribedChannels = 100;
 
-    /// <summary>Vidéos au plus dans « Abonnements ».</summary>
-    public const int SubscriptionItemCount = 50;
-
-    /// <summary>Taille approximative d'un claim hydraté en mémoire, pour la comptabilité du cache.</summary>
+    /// <summary>Approximate size of a hydrated claim in memory, for cache accounting.</summary>
     private const long ApproximateClaimBytes = 6 * 1024;
 
     private readonly IOdyseeCatalogApi _catalog;
@@ -61,12 +58,12 @@ public sealed class FolderCatalog
     /// <summary>
     /// Initializes a new instance of the <see cref="FolderCatalog"/> class.
     /// </summary>
-    /// <param name="catalog">Catalogue Odysee.</param>
-    /// <param name="textSearch">Recherche plein texte.</param>
-    /// <param name="cache">Cache mémoire borné du plugin.</param>
-    /// <param name="settings">Réglages.</param>
-    /// <param name="thumbnails">URL de miniatures connues (lues par le fournisseur d'images).</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
+    /// <param name="catalog">Odysee catalog.</param>
+    /// <param name="textSearch">Full-text search.</param>
+    /// <param name="cache">Plugin's bounded memory cache.</param>
+    /// <param name="settings">Settings.</param>
+    /// <param name="thumbnails">Known thumbnail URLs (read by the image provider).</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
     public FolderCatalog(
         IOdyseeCatalogApi catalog,
         IOdyseeTextSearchApi textSearch,
@@ -83,30 +80,30 @@ public sealed class FolderCatalog
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    /// <summary>Tendances, gratuites et lisibles uniquement.</summary>
-    /// <param name="count">Nombre maximal d'éléments.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Les claims gardés.</returns>
+    /// <summary>Trending, free and playable only.</summary>
+    /// <param name="count">Maximum number of items.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The retained claims.</returns>
     public Task<IReadOnlyList<CatalogEntry>> GetTrendingAsync(int count, CancellationToken cancellationToken)
         => ListAsync("odysee:trending:" + count.ToString(CultureInfo.InvariantCulture), ClaimOrder.Trending, count, cancellationToken);
 
-    /// <summary>Publications récentes, gratuites et lisibles uniquement.</summary>
-    /// <param name="count">Nombre maximal d'éléments.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Les claims gardés.</returns>
+    /// <summary>Recent publications, free and playable only.</summary>
+    /// <param name="count">Maximum number of items.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The retained claims.</returns>
     public Task<IReadOnlyList<CatalogEntry>> GetRecentAsync(int count, CancellationToken cancellationToken)
         => ListAsync("odysee:recent:" + count.ToString(CultureInfo.InvariantCulture), ClaimOrder.Recent, count, cancellationToken);
 
     /// <summary>
-    /// Dernières vidéos gratuites d'une ou plusieurs chaînes (dossier d'une chaîne, « Abonnements » ; v0.2.0 étape B) :
-    /// <c>claim_search channel_ids</c> par lots de <see cref="MaxChannelsPerQuery"/>, <c>order_by release_time</c>,
-    /// <c>fee_amount "&lt;=0"</c>, garde appliquée à chaque claim, fusion par date de publication décroissante. Cache
-    /// mémoire borné de 5 min (clé : empreinte des chaînes triées) ; aucun appel de flux ni RSS.
+    /// Latest free videos of one or more channels (channel folder, "Subscriptions"; v0.2.0 step B):
+    /// <c>claim_search channel_ids</c> in batches of <see cref="MaxChannelsPerQuery"/>, <c>order_by release_time</c>,
+    /// <c>fee_amount "&lt;=0"</c>, guard applied to each claim, merged by descending publication date. Bounded
+    /// memory cache of 5 min (key: fingerprint of the sorted channels); no stream call and no RSS.
     /// </summary>
-    /// <param name="channelIds">claim_id des chaînes (les <see cref="MaxSubscribedChannels"/> premiers dans l'ordre trié).</param>
-    /// <param name="count">Nombre maximal de vidéos.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Les claims gardés, le plus récent d'abord.</returns>
+    /// <param name="channelIds">claim_id of the channels (the first <see cref="MaxSubscribedChannels"/> in sorted order).</param>
+    /// <param name="count">Maximum number of videos.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The retained claims, most recent first.</returns>
     public async Task<IReadOnlyList<CatalogEntry>> GetChannelVideosAsync(IReadOnlyList<string> channelIds, int count, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(channelIds);
@@ -144,16 +141,16 @@ public sealed class FolderCatalog
     }
 
     /// <summary>
-    /// Recherche lighthouse, hydratation par <c>claim_search</c>, puis garde ; ordre de pertinence conservé. Un
-    /// <c>claim_id</c> de 40 hexadécimaux, une URL <c>odysee.com</c> ou <c>lbry://</c> remplace lighthouse
-    /// (<c>claim_search claim_ids</c>, <c>resolve</c>). Lighthouse reçoit <c>nsfw=false</c> ; les matures sont de plus
-    /// exclus par la garde à l'hydratation.
+    /// Lighthouse search, hydration by <c>claim_search</c>, then guard; relevance order kept. A 40-hexadecimal
+    /// <c>claim_id</c>, an <c>odysee.com</c> URL or <c>lbry://</c> replaces lighthouse
+    /// (<c>claim_search claim_ids</c>, <c>resolve</c>). Lighthouse receives <c>nsfw=false</c>; mature content is also
+    /// excluded by the guard at hydration.
     /// </summary>
-    /// <param name="term">Terme (jamais journalisé, jamais dans une clé de cache).</param>
-    /// <param name="cacheKey">Empreinte du terme : seule valeur entrant dans la clé du cache.</param>
-    /// <param name="count">Nombre maximal d'éléments.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Les claims gardés.</returns>
+    /// <param name="term">Term (never logged, never in a cache key).</param>
+    /// <param name="cacheKey">Fingerprint of the term: the only value entering the cache key.</param>
+    /// <param name="count">Maximum number of items.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The retained claims.</returns>
     public async Task<IReadOnlyList<CatalogEntry>> SearchAsync(string term, string cacheKey, int count, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(term);
@@ -189,9 +186,9 @@ public sealed class FolderCatalog
         return result;
     }
 
-    /// <summary>Convertit une URL <c>odysee.com</c> ou <c>lbry://</c> en URL <c>lbry://</c> (null si le terme n'en est pas une).</summary>
-    /// <param name="term">Terme.</param>
-    /// <returns>L'URL <c>lbry://</c>, ou null.</returns>
+    /// <summary>Converts an <c>odysee.com</c> or <c>lbry://</c> URL into a <c>lbry://</c> URL (null if the term is not one).</summary>
+    /// <param name="term">Term.</param>
+    /// <returns>The <c>lbry://</c> URL, or null.</returns>
     internal static string? TryToLbryUrl(string term)
     {
         if (term.StartsWith("lbry://", StringComparison.OrdinalIgnoreCase))
@@ -211,12 +208,12 @@ public sealed class FolderCatalog
     }
 
     /// <summary>
-    /// Hydrate des claims par leur identifiant (conservation, ADR-002 §3) : lots de 50, jamais d'appel de flux. Les claims
-    /// introuvables ou exclus par la garde sont omis ; l'ordre demandé est conservé.
+    /// Hydrates claims by their identifier (retention, ADR-002 §3): batches of 50, never a stream call. Claims
+    /// not found or excluded by the guard are omitted; the requested order is kept.
     /// </summary>
-    /// <param name="claimIds">Identifiants de claims.</param>
-    /// <param name="cancellationToken">Jeton d'annulation.</param>
-    /// <returns>Les claims retenus (lisibles, ou indisponibles si le réglage l'autorise).</returns>
+    /// <param name="claimIds">Claim identifiers.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The retained claims (playable, or unavailable if the setting allows it).</returns>
     public async Task<IReadOnlyList<CatalogEntry>> GetByIdsAsync(IReadOnlyList<string> claimIds, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(claimIds);
@@ -295,6 +292,6 @@ public sealed class FolderCatalog
     private void Store(string key, IReadOnlyList<CatalogEntry> entries)
         => _cache.Set(key, entries, 512 + (entries.Count * ApproximateClaimBytes), OdyseeConstants.ResponseCacheDuration);
 
-    /// <summary>Le réglage A5 change le contenu des listes : il entre dans la clé de cache.</summary>
+    /// <summary>The A5 setting changes the content of the lists: it enters the cache key.</summary>
     private string Variant() => _settings.ShowRestrictedAsUnavailable ? "u" : "p";
 }

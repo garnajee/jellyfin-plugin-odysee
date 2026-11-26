@@ -21,13 +21,13 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <!-- Les tests s'exécutent hors serveur : il faut les assemblies Jellyfin à l'exécution. -->
+    <!-- The tests run outside the server: the Jellyfin assemblies are needed at run time. -->
     <PackageReference Include="Jellyfin.Controller" />
     <PackageReference Include="Jellyfin.Model" />
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Réponses réelles anonymisées, partagées (ADR-001 §7, ADR-008 §1). -->
+    <!-- Real anonymized responses, shared (ADR-001 §7, ADR-008 §1). -->
     <None Include="../fixtures/odysee/*.json" LinkBase="Fixtures" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

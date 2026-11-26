@@ -14,20 +14,20 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee;
 
 /// <summary>
-/// Passage du modèle de source statique (prototype) au modèle dynamique (ADR-003 §2, lot L7), une seule fois :
-/// pour chaque élément vidéo du canal, <c>Path</c> (ancienne URL de relais à jeton, audit M1) est remis à null en base et
-/// <c>channelmediasourceinfos.json</c> est supprimé.
+/// One-time switch from the static source model (prototype) to the dynamic model (ADR-003 §2, batch L7):
+/// for every video item of the channel, <c>Path</c> (former token relay URL, audit M1) is reset to null in the database and
+/// <c>channelmediasourceinfos.json</c> is deleted.
 /// </summary>
 /// <remarks>
-/// Pourquoi : les sources statiques ne sont réécrites par <c>ChannelManager</c> que si l'élément est nouveau ou mis à
-/// jour de force (<c>ChannelManager.cs</c> L1171-1183, v12.4) ; un élément conservé ou issu de la recherche peut ne plus
-/// jamais être listé. Un <c>Path</c> restant ferait renvoyer une vraie source statique au lieu du <c>Placeholder</c>,
-/// d'où des Id de source en double, voire une sonde distante (<c>MediaSourceManager.GetPlaybackMediaSources</c>
-/// L176-195). La migration est tentée au démarrage, puis toutes les minutes en cas d'échec (au plus 10 fois).
+/// Why: static sources are only rewritten by <c>ChannelManager</c> if the item is new or force-updated
+/// (<c>ChannelManager.cs</c> L1171-1183, v12.4); a retained item or one coming from search may never be listed
+/// again. A remaining <c>Path</c> would make a real static source be returned instead of the <c>Placeholder</c>,
+/// hence duplicate source Ids, even a remote probe (<c>MediaSourceManager.GetPlaybackMediaSources</c>
+/// L176-195). The migration is attempted at startup, then every minute on failure (at most 10 times).
 /// </remarks>
 public sealed class SourceModelMigrationService : BackgroundService
 {
-    /// <summary>Nom du fichier des sources statiques de l'hôte.</summary>
+    /// <summary>Name of the host's static sources file.</summary>
     public const string SavedSourcesFileName = "channelmediasourceinfos.json";
 
     private readonly ILibraryManager _libraryManager;
@@ -39,10 +39,10 @@ public sealed class SourceModelMigrationService : BackgroundService
     /// <summary>
     /// Initializes a new instance of the <see cref="SourceModelMigrationService"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="lookup">Id du canal Odysee.</param>
-    /// <param name="configuration">Configuration (version du modèle déjà appliquée).</param>
-    /// <param name="logger">Journal.</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="lookup">Odysee channel Id.</param>
+    /// <param name="configuration">Configuration (model version already applied).</param>
+    /// <param name="logger">Logger.</param>
     public SourceModelMigrationService(ILibraryManager libraryManager, OdyseeItemLookup lookup, IPluginConfigurationAccessor configuration, ILogger<SourceModelMigrationService> logger)
     {
         _libraryManager = libraryManager;
@@ -59,10 +59,10 @@ public sealed class SourceModelMigrationService : BackgroundService
     }
 
     /// <summary>
-    /// Applique la migration si elle ne l'a pas encore été.
+    /// Applies the migration if it has not been applied yet.
     /// </summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si la migration est faite (maintenant ou avant).</returns>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the migration is done (now or before).</returns>
     internal async Task<bool> TryMigrateAsync(CancellationToken cancellationToken)
     {
         if (_done || _configuration.Current.SourceModelVersion >= PluginConfiguration.CurrentSourceModelVersion)
@@ -105,7 +105,7 @@ public sealed class SourceModelMigrationService : BackgroundService
             Plugin.Instance?.SetSourceModelVersion(PluginConfiguration.CurrentSourceModelVersion);
             _done = true;
             _logger.LogInformation(
-                "Passage au modèle de source dynamique : {Items} éléments, {Paths} Path effacés, {Files} sources enregistrées supprimées",
+                "Switch to the dynamic source model: {Items} items, {Paths} Path cleared, {Files} saved sources deleted",
                 items.Count,
                 paths,
                 files);
@@ -113,7 +113,7 @@ public sealed class SourceModelMigrationService : BackgroundService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Passage au modèle de source dynamique reporté : {Error}", ex.GetType().Name);
+            _logger.LogWarning("Switch to the dynamic source model postponed: {Error}", ex.GetType().Name);
             return false;
         }
     }
@@ -131,7 +131,7 @@ public sealed class SourceModelMigrationService : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // Arrêt du serveur.
+            // Server shutdown.
         }
     }
 }

@@ -8,34 +8,34 @@ using MediaBrowser.Controller.Library;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
-/// <summary>Dossiers fixes de la racine d'un canal privé (clé logique : entre dans leur Id externe, ne jamais la changer).</summary>
+/// <summary>Fixed folders at the root of a private channel (logical key: part of their external Id, never change it).</summary>
 public enum PrivateFolder
 {
-    /// <summary>Abonnements (chaînes favorites, étape B).</summary>
+    /// <summary>Subscriptions (favorite channels, step B).</summary>
     Subscriptions = 0,
 
-    /// <summary>Chaînes rencontrées (étape B).</summary>
+    /// <summary>Channels encountered (step B).</summary>
     Creators,
 
-    /// <summary>Tendances.</summary>
+    /// <summary>Trending.</summary>
     Trending,
 
-    /// <summary>Récents.</summary>
+    /// <summary>Recent.</summary>
     Recent,
 
-    /// <summary>Résultats des recherches récentes de l'utilisateur.</summary>
+    /// <summary>Results of the user's recent searches.</summary>
     Search,
 
-    /// <summary>Vidéos regardées sorties de leur liste d'origine (conservation, ADR-002 §3).</summary>
+    /// <summary>Watched videos moved out of their original list (retention, ADR-002 §3).</summary>
     Kept,
 }
 
 /// <summary>
-/// Correspondance entre emplacements, canaux privés et Id Jellyfin (ADR-002 §9). Id du canal :
-/// <c>GetNewItemId("Channel " + nom, typeof(Channel))</c> (<c>ChannelManager.cs</c> L604-609) ; Id d'un élément :
-/// <c>GetNewItemId(externalId + nom + "16", type)</c> (L941-951), calculés par <see cref="ILibraryManager"/> pour
-/// respecter <c>EnableCaseSensitiveItemIds</c>. Ne dépend pas de l'identité des éléments (le recensement de la clé
-/// d'identité en dépend).
+/// Mapping between slots, private channels and Jellyfin Ids (ADR-002 §9). Channel Id:
+/// <c>GetNewItemId("Channel " + name, typeof(Channel))</c> (<c>ChannelManager.cs</c> L604-609); item Id:
+/// <c>GetNewItemId(externalId + name + "16", type)</c> (L941-951), computed by <see cref="ILibraryManager"/> to
+/// respect <c>EnableCaseSensitiveItemIds</c>. Does not depend on item identity (the identity key
+/// census depends on it).
 /// </summary>
 public sealed class PrivateChannelDirectory
 {
@@ -49,76 +49,76 @@ public sealed class PrivateChannelDirectory
     /// <summary>
     /// Initializes a new instance of the <see cref="PrivateChannelDirectory"/> class.
     /// </summary>
-    /// <param name="slots">Emplacements.</param>
-    /// <param name="libraryManager">Bibliothèque (formule d'Id).</param>
+    /// <param name="slots">Slots.</param>
+    /// <param name="libraryManager">Library (Id formula).</param>
     public PrivateChannelDirectory(UserSlotStore slots, ILibraryManager libraryManager)
     {
         _slots = slots;
         _libraryManager = libraryManager;
     }
 
-    /// <summary>Gets le magasin des emplacements.</summary>
+    /// <summary>Gets the slot store.</summary>
     public UserSlotStore Slots => _slots;
 
-    /// <summary>Gets l'Id du canal partagé de v0.1.0 (« Odysee »), à migrer.</summary>
+    /// <summary>Gets the Id of the shared v0.1.0 channel ("Odysee"), to be migrated.</summary>
     public Guid LegacyChannelId => _legacyChannelId ??= _libraryManager.GetNewItemId("Channel " + ItemIdentity.ChannelName, typeof(Channel));
 
     /// <summary>
-    /// Gets les Id de tous les canaux privés enregistrés. Clé des emplacements illisible : Id déduits des noms de
-    /// fournisseur enregistrés dans <c>slots.json</c> (échec FERMÉ : leurs éléments restent reconnus, donc interdits à
-    /// tous) ; vide seulement si ni la clé ni les noms enregistrés ne sont disponibles.
+    /// Gets the Ids of all registered private channels. Slot key unreadable: Ids derived from the provider names
+    /// recorded in <c>slots.json</c> (CLOSED failure: their items stay recognized, hence forbidden to
+    /// everyone); empty only if neither the key nor the recorded names are available.
     /// </summary>
     public IReadOnlyList<Guid> ChannelIds => Ensure() ? _channelIds! : Array.Empty<Guid>();
 
     /// <summary>
-    /// Id du canal d'un emplacement.
+    /// Id of the channel of a slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'Id.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The Id.</returns>
     public Guid ChannelId(int slot) => Ensure() ? _channelIds![slot] : Guid.Empty;
 
     /// <summary>
-    /// Emplacement d'un canal privé.
+    /// Slot of a private channel.
     /// </summary>
-    /// <param name="channelId">Id d'un canal.</param>
-    /// <returns>L'emplacement, ou null si ce n'est pas un canal privé du plugin.</returns>
+    /// <param name="channelId">Id of a channel.</param>
+    /// <returns>The slot, or null if it is not a private channel of the plugin.</returns>
     public int? SlotOfChannel(Guid channelId)
         => channelId != Guid.Empty && Ensure() && _slotByChannel!.TryGetValue(channelId, out var slot) ? slot : null;
 
     /// <summary>
-    /// Emplacement d'un élément : celui de son canal (ou de lui-même s'il est le canal).
+    /// Slot of an item: that of its channel (or its own if it is the channel).
     /// </summary>
-    /// <param name="item">Élément.</param>
-    /// <returns>L'emplacement, ou null.</returns>
+    /// <param name="item">Item.</param>
+    /// <returns>The slot, or null.</returns>
     public int? SlotOfItem(BaseItem? item)
         => item is null ? null : SlotOfChannel(item.ChannelId) ?? SlotOfChannel(item.Id) ?? _slots.SlotOfPlaylist(item.Id);
 
     /// <summary>
-    /// Id Jellyfin d'une vidéo d'un emplacement.
+    /// Jellyfin Id of a video of a slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="externalId">Id externe.</param>
-    /// <returns>L'Id.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="externalId">External Id.</param>
+    /// <returns>The Id.</returns>
     public Guid VideoId(int slot, string externalId)
         => _libraryManager.GetNewItemId(externalId + _slots.ProviderName(slot) + ItemIdentity.ChannelIdSuffix, typeof(Video));
 
     /// <summary>
-    /// Id Jellyfin d'un dossier d'un emplacement.
+    /// Jellyfin Id of a folder of a slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="externalId">Id externe du dossier.</param>
-    /// <returns>L'Id.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="externalId">External Id of the folder.</param>
+    /// <returns>The Id.</returns>
     public Guid FolderId(int slot, string externalId)
         => _libraryManager.GetNewItemId(externalId + _slots.ProviderName(slot) + ItemIdentity.ChannelIdSuffix, typeof(Folder));
 
     /// <summary>
-    /// Indique si un élément (ou canal) d'un canal privé est interdit à un utilisateur : il appartient à un canal privé
-    /// dont l'utilisateur n'est pas le propriétaire (utilisateur absent : clé API ou anonyme, toujours interdit ; clé des
-    /// emplacements illisible : interdit à tous).
+    /// Indicates whether an item (or channel) of a private channel is forbidden to a user: it belongs to a private channel
+    /// whose owner is not the user (no user: API key or anonymous, always forbidden; unreadable slot key:
+    /// forbidden to everyone).
     /// </summary>
-    /// <param name="slot">Emplacement de l'élément (null : pas un élément privé).</param>
-    /// <param name="userId">Utilisateur du principal, ou null.</param>
-    /// <returns>Vrai si interdit.</returns>
+    /// <param name="slot">Slot of the item (null: not a private item).</param>
+    /// <param name="userId">User of the principal, or null.</param>
+    /// <returns>True if forbidden.</returns>
     public bool IsForeign(int? slot, Guid? userId)
         => slot is { } s && (userId is not { } uid || !_slots.IsAvailable || !_slots.IsOwner(s, uid));
 
@@ -131,7 +131,7 @@ public sealed class PrivateChannelDirectory
 
         lock (_lock)
         {
-            // Clé illisible : ProviderName renvoie les noms enregistrés, identiques à ceux de la clé (ils en sont dérivés).
+            // Unreadable key: ProviderName returns the recorded names, identical to those of the key (they are derived from it).
             if (_channelIds is null && (_slots.IsAvailable || _slots.HasStoredProviderNames))
             {
                 var ids = Enumerable.Range(0, ItemIdentity.MaxSlots)

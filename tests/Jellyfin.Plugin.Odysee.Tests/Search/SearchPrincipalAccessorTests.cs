@@ -37,14 +37,14 @@ public sealed class SearchPrincipalAccessorTests
     public void Anonymous_reasons_are_distinguished()
     {
         Assert.Null(new SearchPrincipalAccessor().Resolve(out var r1));
-        Assert.Equal("pas d'accessor", r1);
+        Assert.Equal("no accessor", r1);
         Assert.Null(With(null, context: false).Resolve(out var r2));
-        Assert.Equal("pas de contexte", r2);
+        Assert.Equal("no context", r2);
         Assert.Null(With(null).Resolve(out var r3));
         Assert.Equal("claim absent", r3);
         Assert.Null(With(Guid.Empty.ToString("N")).Resolve(out var r4));
-        Assert.Equal("clé API", r4);
+        Assert.Equal("API key", r4);
         Assert.Null(With("zzz").Resolve(out var r5));
-        Assert.Equal("claim illisible", r5);
+        Assert.Equal("unreadable claim", r5);
     }
 }

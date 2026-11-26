@@ -3,10 +3,10 @@ using System.Buffers.Binary;
 
 namespace Jellyfin.Plugin.Odysee.Images;
 
-/// <summary>Format d'image reconnu par ses octets magiques.</summary>
+/// <summary>Image format recognized by its magic bytes.</summary>
 public enum DetectedImageFormat
 {
-    /// <summary>Format non reconnu.</summary>
+    /// <summary>Unrecognized format.</summary>
     Unknown = 0,
 
     /// <summary>PNG.</summary>
@@ -22,37 +22,37 @@ public enum DetectedImageFormat
     Gif,
 }
 
-/// <summary>Résultat de l'inspection d'un en-tête d'image.</summary>
-/// <param name="Accepted">Vrai si le format est reconnu et les dimensions sont dans les bornes.</param>
-/// <param name="Format">Format détecté (même en cas de refus de dimensions).</param>
-/// <param name="Width">Largeur lue (0 si illisible).</param>
-/// <param name="Height">Hauteur lue (0 si illisible).</param>
-/// <param name="Frames">Nombre d'images (GIF, APNG) ; 1 pour les autres formats.</param>
-/// <param name="Reason">Raison du refus, sans donnée de l'image.</param>
+/// <summary>Result of the inspection of an image header.</summary>
+/// <param name="Accepted">True if the format is recognized and the dimensions are within bounds.</param>
+/// <param name="Format">Detected format (even when the dimensions are refused).</param>
+/// <param name="Width">Width read (0 if unreadable).</param>
+/// <param name="Height">Height read (0 if unreadable).</param>
+/// <param name="Frames">Number of frames (GIF, APNG); 1 for the other formats.</param>
+/// <param name="Reason">Reason for the refusal, without any image data.</param>
 public sealed record ImageInspection(bool Accepted, DetectedImageFormat Format, long Width, long Height, int Frames, string? Reason);
 
 /// <summary>
-/// Lit les dimensions d'une image dans son en-tête, sans la décoder (ADR-005 §2, RS-M8). Protège l'encodeur
-/// d'images de Jellyfin contre les « bombes » (PNG 30000 x 30000 de quelques Ko). Toute troncature est un refus.
+/// Reads the dimensions of an image from its header, without decoding it (ADR-005 §2, RS-M8). Protects the Jellyfin
+/// image encoder against "bombs" (30000 x 30000 PNG of a few KB). Any truncation is a refusal.
 /// </summary>
 public static class ImageHeaderInspector
 {
-    /// <summary>Largeur et hauteur maximales (RS-M8).</summary>
+    /// <summary>Maximum width and height (RS-M8).</summary>
     public const int MaxDimension = 4096;
 
-    /// <summary>Nombre maximal de pixels : 16 x 1024 x 1024, soit exactement 4096 x 4096 (RS-M8).</summary>
+    /// <summary>Maximum number of pixels: 16 x 1024 x 1024, i.e. exactly 4096 x 4096 (RS-M8).</summary>
     public const long MaxPixels = 16L * 1024 * 1024;
 
-    /// <summary>Nombre maximal d'images d'un GIF ou d'un APNG (RS-M8).</summary>
+    /// <summary>Maximum number of frames of a GIF or an APNG (RS-M8).</summary>
     public const int MaxGifFrames = 100;
 
     private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
     /// <summary>
-    /// Inspecte les octets d'une image.
+    /// Inspects the bytes of an image.
     /// </summary>
-    /// <param name="data">Contenu complet (ou début suffisant, sauf GIF qui doit être parcouru en entier).</param>
-    /// <returns>Le résultat.</returns>
+    /// <param name="data">Complete content (or a sufficient beginning, except GIF which must be walked in full).</param>
+    /// <returns>The result.</returns>
     public static ImageInspection Inspect(ReadOnlySpan<byte> data)
     {
         if (data.StartsWith(PngSignature))
@@ -79,10 +79,10 @@ public static class ImageHeaderInspector
     }
 
     /// <summary>
-    /// Type MIME correspondant au format.
+    /// MIME type matching the format.
     /// </summary>
     /// <param name="format">Format.</param>
-    /// <returns>Le type MIME, ou null si inconnu.</returns>
+    /// <returns>The MIME type, or null if unknown.</returns>
     public static string? MimeType(DetectedImageFormat format) => format switch
     {
         DetectedImageFormat.Png => "image/png",
@@ -94,7 +94,7 @@ public static class ImageHeaderInspector
 
     private static ImageInspection InspectPng(ReadOnlySpan<byte> data)
     {
-        // Signature (8) + longueur (4) + "IHDR" (4) + largeur (4) + hauteur (4), entiers 32 bits grand-boutiste.
+        // Signature (8) + length (4) + "IHDR" (4) + width (4) + height (4), big-endian 32-bit integers.
         if (data.Length < 24 || !data.Slice(12, 4).SequenceEqual("IHDR"u8))
         {
             return Refuse(DetectedImageFormat.Png, "png header unreadable");
@@ -106,8 +106,8 @@ public static class ImageHeaderInspector
             return dimensions;
         }
 
-        // APNG : le bloc acTL (nombre d'images) précède le premier IDAT. Chaque bloc : longueur (4) + type (4) + données + CRC (4).
-        var pos = 33; // après le bloc IHDR (8 + 25)
+        // APNG: the acTL chunk (frame count) precedes the first IDAT. Each chunk: length (4) + type (4) + data + CRC (4).
+        var pos = 33; // after the IHDR chunk (8 + 25)
         while (pos + 8 <= data.Length)
         {
             var length = BinaryPrimitives.ReadUInt32BigEndian(data[pos..]);
@@ -154,7 +154,7 @@ public static class ImageHeaderInspector
 
             while (pos < data.Length && data[pos] == 0xFF)
             {
-                pos++; // octets de remplissage
+                pos++; // padding bytes
             }
 
             if (pos >= data.Length)
@@ -165,7 +165,7 @@ public static class ImageHeaderInspector
             var marker = data[pos++];
             if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8))
             {
-                continue; // marqueurs sans longueur
+                continue; // markers without a length
             }
 
             if (marker == 0xD9 || marker == 0xDA)
@@ -182,7 +182,7 @@ public static class ImageHeaderInspector
             var isStartOfFrame = marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
             if (isStartOfFrame)
             {
-                // Longueur (2) + précision (1) + hauteur (2) + largeur (2).
+                // Length (2) + precision (1) + height (2) + width (2).
                 if (length < 8 || pos + 7 > data.Length)
                 {
                     break;
@@ -206,7 +206,7 @@ public static class ImageHeaderInspector
 
     private static ImageInspection InspectWebP(ReadOnlySpan<byte> data)
     {
-        // RIFF (4) + taille (4) + WEBP (4) + fourcc du premier bloc (4) + taille du bloc (4) + charge utile à 20.
+        // RIFF (4) + size (4) + WEBP (4) + fourcc of the first chunk (4) + chunk size (4) + payload at 20.
         if (data.Length < 30)
         {
             return Refuse(DetectedImageFormat.WebP, "webp truncated");
@@ -215,8 +215,8 @@ public static class ImageHeaderInspector
         var chunk = data.Slice(12, 4);
         if (chunk.SequenceEqual("VP8X"u8))
         {
-            // Drapeaux (4), puis largeur - 1 et hauteur - 1 sur 24 bits petit-boutistes.
-            // Bit 0x02 des drapeaux = animation : refusée (images multiples non bornées par les dimensions seules).
+            // Flags (4), then width - 1 and height - 1 on 24 bits, little-endian.
+            // Bit 0x02 of the flags = animation: refused (multiple frames not bounded by the dimensions alone).
             if ((data[20] & 0x02) != 0)
             {
                 return Refuse(DetectedImageFormat.WebP, "animated webp refused");
@@ -240,7 +240,7 @@ public static class ImageHeaderInspector
 
         if (chunk.SequenceEqual("VP8 "u8))
         {
-            // Étiquette de trame (3 octets), code de départ 9D 01 2A, puis largeur et hauteur sur 14 bits.
+            // Frame tag (3 bytes), start code 9D 01 2A, then width and height on 14 bits.
             if (data[23] != 0x9D || data[24] != 0x01 || data[25] != 0x2A)
             {
                 return Refuse(DetectedImageFormat.WebP, "vp8 start code invalid");
@@ -284,11 +284,11 @@ public static class ImageHeaderInspector
             var block = data[pos++];
             switch (block)
             {
-                case 0x3B: // fin de flux
+                case 0x3B: // end of stream
                     return frames == 0
                         ? Refuse(DetectedImageFormat.Gif, "gif without image")
                         : new ImageInspection(true, DetectedImageFormat.Gif, screenWidth, screenHeight, frames, null);
-                case 0x21: // extension : étiquette puis sous-blocs
+                case 0x21: // extension: label then sub-blocks
                     pos++;
                     if (!SkipSubBlocks(data, ref pos))
                     {
@@ -296,7 +296,7 @@ public static class ImageHeaderInspector
                     }
 
                     break;
-                case 0x2C: // descripteur d'image : x, y, largeur, hauteur, drapeaux
+                case 0x2C: // image descriptor: x, y, width, height, flags
                     if (pos + 9 > data.Length)
                     {
                         return Refuse(DetectedImageFormat.Gif, "gif truncated");
@@ -321,7 +321,7 @@ public static class ImageHeaderInspector
                         pos += 3 * (1 << ((imagePacked & 0x07) + 1));
                     }
 
-                    pos++; // taille minimale de code LZW
+                    pos++; // minimum LZW code size
                     if (!SkipSubBlocks(data, ref pos))
                     {
                         return Refuse(DetectedImageFormat.Gif, "gif truncated");

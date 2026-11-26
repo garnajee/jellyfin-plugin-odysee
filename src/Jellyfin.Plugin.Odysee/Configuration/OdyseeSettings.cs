@@ -3,34 +3,37 @@ using System;
 namespace Jellyfin.Plugin.Odysee.Configuration;
 
 /// <summary>
-/// Réglages dérivés de la configuration, abstraits pour les tests. Aucun secret ici (audit F6).
+/// Settings derived from the configuration, abstracted for tests. No secret here (audit F6).
 /// </summary>
 public interface IOdyseeSettings
 {
-    /// <summary>Gets la classification appliquée (A4).</summary>
-    string OfficialRating { get; }
-
-    /// <summary>Gets a value indicating whether les contenus payants et membres sont affichés comme indisponibles (A5).</summary>
+    /// <summary>Gets a value indicating whether paid and members-only content is shown as unavailable (A5).</summary>
     bool ShowRestrictedAsUnavailable { get; }
 
-    /// <summary>Gets a value indicating whether le plugin est actif (interrupteur général, ADR-006 §1).</summary>
+    /// <summary>Gets a value indicating whether the plugin is enabled (master switch, ADR-006 §1).</summary>
     bool Enabled { get; }
 
-    /// <summary>Gets la durée de cache des miniatures (1 à 60 min).</summary>
+    /// <summary>Gets the thumbnail cache duration (1 to 60 min).</summary>
     TimeSpan ThumbnailTtl { get; }
 
-    /// <summary>Gets a value indicating whether la lecture est refusée si le codec n'a pas pu être vérifié (ADR-003 §5).</summary>
+    /// <summary>Gets a value indicating whether playback is refused when the codec could not be verified (ADR-003 §5).</summary>
     bool RefuseUnverifiedCodec { get; }
 
-    /// <summary>Gets a value indicating whether la recherche Odysee en ligne (avec préfixe) est active.</summary>
+    /// <summary>Gets a value indicating whether the online Odysee search (with prefix) is enabled.</summary>
     bool OdyseeSearchEnabled { get; }
 
-    /// <summary>Gets le préfixe de la recherche Odysee (validé ; <c>ody:</c> si la valeur est invalide).</summary>
+    /// <summary>Gets the Odysee search prefix (validated; <c>ody:</c> if the value is invalid).</summary>
     string SearchPrefix { get; }
+
+    /// <summary>Gets the language of the texts produced by the plugin (<c>en</c> or <c>fr</c>; <c>en</c> when invalid).</summary>
+    string Language { get; }
+
+    /// <summary>Gets the number of language changes so far (part of the listing cache key).</summary>
+    int LanguageEpoch { get; }
 }
 
 /// <summary>
-/// Réglages lus dans la configuration du plugin.
+/// Settings read from the plugin configuration.
 /// </summary>
 public sealed class PluginOdyseeSettings : IOdyseeSettings
 {
@@ -39,16 +42,11 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
     /// <summary>
     /// Initializes a new instance of the <see cref="PluginOdyseeSettings"/> class.
     /// </summary>
-    /// <param name="configuration">Accès à la configuration.</param>
+    /// <param name="configuration">Configuration access.</param>
     public PluginOdyseeSettings(IPluginConfigurationAccessor configuration)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     }
-
-    /// <inheritdoc />
-    public string OfficialRating => string.IsNullOrWhiteSpace(_configuration.Current.OfficialRating)
-        ? PluginConfiguration.DefaultOfficialRating
-        : _configuration.Current.OfficialRating.Trim();
 
     /// <inheritdoc />
     public bool ShowRestrictedAsUnavailable => _configuration.Current.ShowRestrictedAsUnavailable;
@@ -64,6 +62,12 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
 
     /// <inheritdoc />
     public bool OdyseeSearchEnabled => _configuration.Current.OdyseeSearchEnabled;
+
+    /// <inheritdoc />
+    public string Language => ConfigurationValidator.NormalizeLanguage(_configuration.Current.Language);
+
+    /// <inheritdoc />
+    public int LanguageEpoch => _configuration.Current.LanguageEpoch;
 
     /// <inheritdoc />
     public string SearchPrefix

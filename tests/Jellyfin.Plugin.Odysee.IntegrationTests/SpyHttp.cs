@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace Jellyfin.Plugin.Odysee.IntegrationTests;
 
-/// <summary>Gestionnaire HTTP espion : enregistre chaque requête, ne touche jamais le réseau.</summary>
+/// <summary>Spy HTTP handler: records every request, never touches the network.</summary>
 internal sealed class SpyHttpMessageHandler : HttpMessageHandler
 {
     private readonly Func<HttpRequestMessage, string?, HttpResponseMessage> _responder;

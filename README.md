@@ -3,7 +3,7 @@
 Browse, search and watch free [Odysee](https://odysee.com) videos from your Jellyfin 12 server, with Jellyfin's own resume and watch history. No transcoding, no full downloads.
 
 > [!NOTE]
-> **v0.2.0 — private per-user channels, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
+> **v0.3.0 — private per-user channels, per-channel subscriptions, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
 > are not validated yet, and per-user Odysee sign-in is not available. See [Limitations](#limitations).
 
 ## Contents
@@ -25,8 +25,10 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 ## Features
 
 - **Odysee channel** in Jellyfin with Trending and Recent videos: title, description, channel, duration, date and thumbnail.
-- **Odysee search from the Jellyfin search bar**, only when the term starts with `ody:` (for example `ody: linux`): videos appear in the normal results, channels in **Odysee → Recherche → Chaînes trouvées**. Other terms never contact Odysee.
-- **Channels and subscriptions** (v0.2.0): every Odysee channel you meet (in a list or a search) gets a folder in **Odysee → Chaînes**. Tap Jellyfin's heart on a channel folder and its latest free videos appear in your own **Odysee → Abonnements**. Hearts are per Jellyfin user; there is no Odysee account involved.
+- **Odysee search from the Jellyfin search bar**, only when the term starts with `ody:` (for example `ody: linux`): videos appear in the normal results, channels in **Odysee → Search → Found channels**. Other terms never contact Odysee.
+- **Channels and subscriptions**: every Odysee channel you meet (in a list or a search) gets a folder in **Odysee → Channels**. Tap Jellyfin's heart on a channel folder and it gets its own folder in your **Odysee → Subscriptions** (v0.3.0: one folder per channel, with its latest free videos). Hearts are per Jellyfin user; there is no Odysee account involved.
+- **Per-user switch** (v0.3.0): an administrator can turn Odysee off for selected Jellyfin users.
+- **English or French** (v0.3.0): folder names, labels and the admin page follow the language chosen by the administrator (English by default).
 - **Original-quality playback** of the source MP4, with seeking.
 - **Jellyfin owns progress**: resume position and watched state are kept per Jellyfin user. Videos opened from search, or that have left Trending, keep their position but do not appear in "Continue Watching".
 - **Never transcodes**: if a client can't play the original file, playback fails with a clear error instead of falling back to ffmpeg.
@@ -75,7 +77,8 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 
 - Open the **Odysee** channel to browse Trending and Recent videos.
 - To search Odysee, type `ody:` then your terms in Jellyfin's normal **search** (`ody: linux`, `ODY:linux`). The first search for a new term may take a few seconds. Without the prefix, Jellyfin only searches what is already in your library. The prefix can be changed or the Odysee search turned off in the plugin settings.
-- To follow a channel: open **Odysee → Chaînes** (or **Recherche → Chaînes trouvées** after an `ody:` search), then tap the heart on the channel folder. **Odysee → Abonnements** lists the latest free videos of your hearted channels (50 at most). Remove the heart to drop a channel.
+- To follow a channel: open **Odysee → Channels** (or **Search → Found channels** after an `ody:` search), then tap the heart on the channel folder. **Odysee → Subscriptions** shows one folder per hearted channel, sorted by name (100 at most); each lists that channel's latest free videos. Remove the heart on the channel folder (in **Channels**) to drop it: its Subscriptions folder disappears at the next refresh, and videos you watched stay in **Kept** and in your history.
+- Folder names above are the English ones (default). With French selected they are *Abonnements*, *Chaînes*, *Tendances*, *Récents*, *Recherche*, *Conservées*, *Chaînes trouvées* and the history playlist is *Historique Odysee*.
 - For guaranteed no-transcoding, an administrator can disable *Allow video playback that requires transcoding* and *Allow video playback that requires conversion without re-encoding* for each user. These options also apply to that user's local libraries.
 
 ## Limitations
@@ -86,9 +89,10 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 |---|---|
 | No per-user Odysee login yet | Waiting for an OAuth client ID from Odysee. Anonymous mode only. |
 | No likes or comments from Jellyfin | No Jellyfin client has a button a plugin could hook into. Subscriptions use Jellyfin's own heart on a channel folder and stay on your server (nothing is sent to Odysee). |
-| Channels are not shown by the Web search | Jellyfin Web only asks for movies, series, episodes and similar types; a channel is a plain folder. Channels found by `ody:` are listed in **Odysee → Recherche → Chaînes trouvées** (for one hour), and kept in **Odysee → Chaînes**. |
+| Channels are not shown by the Web search | Jellyfin Web only asks for movies, series, episodes and similar types; a channel is a plain folder. Channels found by `ody:` are listed in **Odysee → Search → Found channels** (for one hour), and kept in **Odysee → Channels**. |
 | Private search results | Videos found by your `ody:` searches live in your own private Odysee channel; other users never see them. Search terms are never stored. |
-| Subscriptions refresh | Jellyfin caches a channel listing for up to 3 hours. Changing a heart refreshes **Abonnements** at once; new uploads of hearted channels may take up to 3 hours to show. |
+| Subscriptions refresh | Jellyfin caches a channel listing for up to 3 hours. Changing a heart refreshes **Subscriptions** at once; new uploads of hearted channels may take up to 3 hours to show. The heart counts on the channel folder in **Channels**, not on its Subscriptions folder. |
+| Odysee items are unrated | Odysee videos, folders and channels carry no parental rating (mature-tagged content is still excluded). A Jellyfin profile set to block unrated items will not see any Odysee content. |
 | Paid and members-only videos can't be played | Shown as unavailable. The plugin never buys content on your behalf. |
 | No quality selection | Only the original MP4 plays directly. Odysee's HLS variants would require ffmpeg. |
 | Video goes through your Jellyfin server | Odysee's stream URLs expire after about 10 minutes, and browsers would fail to seek after that. Jellyfin relays the bytes without transcoding, so expect upload bandwidth usage on your server. |
@@ -97,8 +101,15 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 
 ## Administration notes
 
-- Settings are under **Dashboard → Plugins → Odysee**: master switch, disk cache size (50–500 MB), thumbnail cache
-  duration, playback budget and statistics with recent Odysee API errors.
+- Settings are under **Dashboard → Plugins → Odysee**: language (English or French), master switch, disk cache size
+  (50–500 MB), thumbnail cache duration, playback budget and statistics with recent Odysee API errors.
+- **Users** section (v0.3.0): untick a user to turn Odysee off for them (no Odysee channel, search or playback; their
+  requests get the same answer as an unknown item). If that user already has a private channel, it is **permanently
+  deleted** after a confirmation: Odysee items, *Odysee history* playlist, kept videos, channels and hearts. Ticking
+  them again later gives a new, empty channel. Saved separately with **Save users**.
+- **Language** (v0.3.0): changing it renames the folders at the next browse and the history playlist in place; Ids,
+  resume positions and history are kept. Labels of videos already stored (*[Paid]*, channel line) are rewritten in the
+  background.
 - Refused stream requests are answered exactly like an unknown item; Jellyfin logs each of them as an `ERR` line from
   its exception middleware (path only, no query string). This is expected.
 - Keep Jellyfin logging at `Information` in production: at `Debug`, Jellyfin itself logs search terms and internal
@@ -111,7 +122,9 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 |---|---|
 | Feasibility study, architecture, security reviews | ✅ Done |
 | Catalogue, thumbnails, search, playback, admin page | ✅ Done (v0.1.0) |
-| Private per-user channels, history playlist, favourite channels, subscriptions, `ody:` search | ✅ Done (v0.2.0) |
+| Private per-user channels, history playlist, favourite channels, `ody:` search | ✅ Done (v0.2.0) |
+| Subscriptions per channel, per-user switch, English/French admin and folders | ✅ Done (v0.3.0) |
+| Per-channel subscriptions, per-user switch, English/French, no parental rating | 🚧 In progress (v0.3.0) |
 | Android / Android TV validation | ⏳ Pending hands-on tests |
 | Per-user Odysee sign-in | ⏳ Waiting for an OAuth client ID from Odysee |
 | Official Jellyfin plugin catalogue | ⏳ Not submitted (repository is private) |

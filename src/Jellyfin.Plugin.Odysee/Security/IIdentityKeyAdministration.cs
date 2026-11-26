@@ -1,40 +1,40 @@
 namespace Jellyfin.Plugin.Odysee.Security;
 
-/// <summary>Issue d'une demande de réinitialisation de la clé d'identité.</summary>
+/// <summary>Outcome of a request to reset the identity key.</summary>
 public enum IdentityResetOutcome
 {
-    /// <summary>Nouvelle clé acceptée, canal réactivé.</summary>
+    /// <summary>New key accepted, channel re-enabled.</summary>
     Accepted,
 
-    /// <summary>La clé courante est saine : rien à réinitialiser.</summary>
+    /// <summary>The current key is healthy: nothing to reset.</summary>
     NotNeeded,
 
-    /// <summary>Les contrôles de la clé n'ont pas encore pu s'exécuter (base illisible ou pas prête).</summary>
+    /// <summary>The key checks have not been able to run yet (database unreadable or not ready).</summary>
     NotReady,
 
-    /// <summary>La nouvelle clé n'a pas pu être écrite.</summary>
+    /// <summary>The new key could not be written.</summary>
     Failed,
 }
 
-/// <summary>État de la clé d'identité, sans aucune donnée secrète.</summary>
-/// <param name="Available">Vrai si la clé est chargée et cohérente.</param>
-/// <param name="Pending">Vrai si les contrôles n'ont pas encore pu s'exécuter.</param>
-/// <param name="Reason">Raison de la désactivation (sans secret), sinon null.</param>
+/// <summary>State of the identity key, without any secret data.</summary>
+/// <param name="Available">True if the key is loaded and consistent.</param>
+/// <param name="Pending">True if the checks have not been able to run yet.</param>
+/// <param name="Reason">Reason for the deactivation (without secret), otherwise null.</param>
 public sealed record IdentityKeyStatus(bool Available, bool Pending, string? Reason);
 
 /// <summary>
-/// Administration de la clé d'identité des éléments (ADR-002 §1 a, ADR-006 §2) : état et réinitialisation explicite.
+/// Administration of the items' identity key (ADR-002 §1 a, ADR-006 §2): state and explicit reset.
 /// </summary>
 public interface IIdentityKeyAdministration
 {
-    /// <summary>Donne l'état courant de la clé.</summary>
-    /// <returns>L'état.</returns>
+    /// <summary>Gives the current state of the key.</summary>
+    /// <returns>The state.</returns>
     IdentityKeyStatus GetStatus();
 
     /// <summary>
-    /// Accepte une nouvelle clé d'identité. Refusé si la clé courante est saine. Les éléments créés avec l'ancienne clé
-    /// deviennent orphelins (reprises perdues) et sont purgés au listage suivant.
+    /// Accepts a new identity key. Refused if the current key is healthy. The items created with the old key
+    /// become orphans (resume positions lost) and are purged at the next listing.
     /// </summary>
-    /// <returns>L'issue.</returns>
+    /// <returns>The outcome.</returns>
     IdentityResetOutcome AcceptNewKey();
 }

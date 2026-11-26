@@ -1,4 +1,4 @@
-// Paramètres et formes de réponse : docs/odysee/api-inventory.md §2.2 (claim_search), §3 (resolve).
+// Parameters and response shapes: docs/odysee/api-inventory.md §2.2 (claim_search), §3 (resolve).
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -17,13 +17,13 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// Catalogue Odysee par le proxy SDK (<c>claim_search</c>, <c>resolve</c>), lecture seule. Les claims renvoyés sont
-/// BRUTS : la garde est appliquée par l'appelant. Aucune redirection n'est suivie (client nommé sans redirection) ;
-/// un 3xx est une erreur <see cref="OdyseeApiErrorKind.Http"/>.
+/// Odysee catalog through the SDK proxy (<c>claim_search</c>, <c>resolve</c>), read-only. The returned claims are
+/// RAW: the guard is applied by the caller. No redirect is followed (named client without redirects);
+/// a 3xx is an <see cref="OdyseeApiErrorKind.Http"/> error.
 /// </summary>
 public sealed class SdkProxyClient : IOdyseeCatalogApi
 {
-    /// <summary>Plafond de taille de page posé par le plugin (pas une limite documentée d'Odysee).</summary>
+    /// <summary>Page size cap set by the plugin (not a documented Odysee limit).</summary>
     internal const int MaxPageSize = 100;
 
     private static readonly JsonSerializerOptions _jsonOptions = new(JsonSerializerDefaults.Web);
@@ -35,11 +35,11 @@ public sealed class SdkProxyClient : IOdyseeCatalogApi
     /// <summary>
     /// Initializes a new instance of the <see cref="SdkProxyClient"/> class.
     /// </summary>
-    /// <param name="httpClientFactory">Fabrique HTTP.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
-    /// <param name="recentErrors">Dernières erreurs (optionnel).</param>
+    /// <param name="httpClientFactory">HTTP factory.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
+    /// <param name="metrics">Counters (optional).</param>
+    /// <param name="recentErrors">Latest errors (optional).</param>
     public SdkProxyClient(
         IHttpClientFactory httpClientFactory,
         ILogger<SdkProxyClient> logger,
@@ -82,12 +82,12 @@ public sealed class SdkProxyClient : IOdyseeCatalogApi
     }
 
     /// <summary>
-    /// Traduit une requête neutre en paramètres <c>claim_search</c>. Renvoie null si la requête ne peut rien
-    /// retourner (hydratation sans aucun identifiant valide) : aucun appel n'est alors émis.
+    /// Translates a neutral query into <c>claim_search</c> parameters. Returns null if the query cannot return
+    /// anything (hydration without any valid identifier): no call is then made.
     /// </summary>
-    /// <param name="query">Requête.</param>
-    /// <param name="now">Instant courant (borne des publications récentes).</param>
-    /// <returns>Les paramètres, ou null.</returns>
+    /// <param name="query">Query.</param>
+    /// <param name="now">Current instant (bound for recent publications).</param>
+    /// <returns>The parameters, or null.</returns>
     internal static Dictionary<string, object>? BuildSearchParameters(ClaimQuery query, DateTimeOffset now)
     {
         var ids = query.ClaimIds.Where(ClaimAccessGuard.IsClaimId).Distinct(StringComparer.Ordinal).Take(MaxPageSize).ToList();
@@ -98,7 +98,7 @@ public sealed class SdkProxyClient : IOdyseeCatalogApi
                 return null;
             }
 
-            // Hydratation : aucun filtre de type ni de prix, pour que la garde voie (et explique) chaque claim.
+            // Hydration: no type or price filter, so that the guard sees (and explains) every claim.
             return new Dictionary<string, object>
             {
                 ["claim_ids"] = ids,
@@ -140,12 +140,12 @@ public sealed class SdkProxyClient : IOdyseeCatalogApi
         {
             parameters["order_by"] = new[] { "release_time" };
 
-            // Exclut les vidéos programmées (comme Roku).
+            // Excludes scheduled videos (like Roku).
             parameters["release_time"] = "<" + now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         }
         else
         {
-            // Tendances : order_by du frontend (FE/ui/constants/claim_search.ts l. 30), testé fonctionnel.
+            // Trending: order_by of the frontend (FE/ui/constants/claim_search.ts line 30), tested working.
             parameters["order_by"] = new[] { "trending_group", "trending_mixed" };
         }
 
@@ -163,7 +163,7 @@ public sealed class SdkProxyClient : IOdyseeCatalogApi
             ["id"] = 1,
         });
 
-        // Lecture idempotente : un réessai est permis (ADR-001 §5).
+        // Idempotent read: a retry is allowed (ADR-001 §5).
         async Task<T?> SendAsync(CancellationToken token)
         {
             var client = _httpClientFactory.CreateClient(OdyseeConstants.HttpClientName);

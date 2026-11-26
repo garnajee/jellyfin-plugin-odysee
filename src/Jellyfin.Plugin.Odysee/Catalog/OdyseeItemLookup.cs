@@ -9,8 +9,8 @@ using MediaBrowser.Controller.Library;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Détermine si un élément appartient à un canal Odysee du plugin : son <c>ChannelId</c> est l'un des canaux privés
-/// (v0.2.0, ADR-002 §9). Le canal partagé de v0.1.0 n'en fait plus partie (migré).
+/// Determines whether an item belongs to an Odysee channel of the plugin: its <c>ChannelId</c> is one of the private channels
+/// (v0.2.0, ADR-002 §9). The shared v0.1.0 channel is no longer part of them (migrated).
 /// </summary>
 public sealed class OdyseeItemLookup
 {
@@ -26,9 +26,9 @@ public sealed class OdyseeItemLookup
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeItemLookup"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="verifier">Vérification des Id externes (null : aucune vérification de portée, tests).</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="verifier">Verification of external Ids (null: no scope verification, tests).</param>
     public OdyseeItemLookup(ILibraryManager libraryManager, PrivateChannelDirectory directory, IItemIdentityVerifier? verifier = null)
     {
         _libraryManager = libraryManager;
@@ -36,32 +36,32 @@ public sealed class OdyseeItemLookup
         _verifier = verifier;
     }
 
-    /// <summary>Gets a value indicating whether les Id externes sont vérifiés pour la portée courante.</summary>
+    /// <summary>Gets a value indicating whether the external Ids are verified for the current scope.</summary>
     internal bool VerifiesScope => _verifier is not null;
 
-    /// <summary>Gets les canaux privés.</summary>
+    /// <summary>Gets the private channels.</summary>
     public PrivateChannelDirectory Directory => _directory;
 
     /// <summary>
-    /// Indique si un Id de canal est celui d'un canal privé du plugin.
+    /// Indicates whether a channel Id is that of a private channel of the plugin.
     /// </summary>
-    /// <param name="channelId">Id du canal.</param>
-    /// <returns>Vrai si c'est un canal du plugin.</returns>
+    /// <param name="channelId">Channel Id.</param>
+    /// <returns>True if it is a channel of the plugin.</returns>
     public bool IsOdyseeChannel(Guid channelId) => _directory.SlotOfChannel(channelId) is not null;
 
     /// <summary>
-    /// Portée d'identité courante de l'emplacement du canal d'un élément (null : pas un élément d'un canal affecté).
+    /// Current identity scope of the slot of an item's channel (null: not an item of an assigned channel).
     /// </summary>
-    /// <param name="item">Élément.</param>
-    /// <returns>La portée.</returns>
+    /// <param name="item">Item.</param>
+    /// <returns>The scope.</returns>
     public string? ScopeOf(BaseItem? item)
         => item is not null && _directory.SlotOfChannel(item.ChannelId) is { } slot ? _directory.Slots.Scope(slot) : null;
 
     /// <summary>
-    /// Renvoie l'élément s'il appartient à un canal Odysee du plugin, sinon null.
+    /// Returns the item if it belongs to an Odysee channel of the plugin, otherwise null.
     /// </summary>
-    /// <param name="itemId">Identifiant.</param>
-    /// <returns>L'élément ou null.</returns>
+    /// <param name="itemId">Identifier.</param>
+    /// <returns>The item or null.</returns>
     public BaseItem? GetOdyseeItem(Guid itemId)
     {
         if (itemId.Equals(Guid.Empty))
@@ -74,11 +74,11 @@ public sealed class OdyseeItemLookup
     }
 
     /// <summary>
-    /// Retrouve un élément vidéo des canaux Odysee par son Id externe (rappel dynamique, ADR-003 §2). L'Id externe
-    /// dépend de l'emplacement : un seul élément au plus. L'authenticité est vérifiée par l'appelant.
+    /// Finds a video item of the Odysee channels by its external Id (dynamic callback, ADR-003 §2). The external Id
+    /// depends on the slot: at most one item. Authenticity is verified by the caller.
     /// </summary>
-    /// <param name="externalId">Id externe.</param>
-    /// <returns>L'élément ou null.</returns>
+    /// <param name="externalId">External Id.</param>
+    /// <returns>The item or null.</returns>
     public BaseItem? FindByExternalId(string externalId)
     {
         var channels = _directory.ChannelIds;
@@ -98,11 +98,11 @@ public sealed class OdyseeItemLookup
     }
 
     /// <summary>
-    /// Indique si un élément (ou un canal) appartient au canal privé d'un autre utilisateur.
+    /// Indicates whether an item (or a channel) belongs to the private channel of another user.
     /// </summary>
-    /// <param name="item">Élément.</param>
-    /// <param name="userId">Utilisateur du principal (null : anonyme ou clé API, toujours étranger).</param>
-    /// <returns>Vrai si l'utilisateur n'en est pas le propriétaire.</returns>
+    /// <param name="item">Item.</param>
+    /// <param name="userId">User of the principal (null: anonymous or API key, always foreign).</param>
+    /// <returns>True if the user is not the owner.</returns>
     public bool IsForeign(BaseItem? item, Guid? userId)
     {
         var slot = _directory.SlotOfItem(item);
@@ -110,12 +110,12 @@ public sealed class OdyseeItemLookup
     }
 
     /// <summary>
-    /// Indique si un Id (canal, dossier ou élément) appartient au canal privé d'un autre utilisateur. Un Id de canal
-    /// privé est reconnu sans accès à la base.
+    /// Indicates whether an Id (channel, folder or item) belongs to the private channel of another user. A private
+    /// channel Id is recognized without database access.
     /// </summary>
     /// <param name="id">Id.</param>
-    /// <param name="userId">Utilisateur du principal.</param>
-    /// <returns>Vrai si interdit.</returns>
+    /// <param name="userId">User of the principal.</param>
+    /// <returns>True if forbidden.</returns>
     public bool IsForeignId(Guid id, Guid? userId)
     {
         if (id == Guid.Empty || _directory.ChannelIds.Count == 0)
@@ -132,12 +132,12 @@ public sealed class OdyseeItemLookup
     }
 
     /// <summary>
-    /// Indique si un élément décrit par son Id et son canal (DTO) appartient au canal privé d'un autre utilisateur.
+    /// Indicates whether an item described by its Id and its channel (DTO) belongs to the private channel of another user.
     /// </summary>
-    /// <param name="id">Id de l'élément.</param>
-    /// <param name="channelId">Canal de l'élément.</param>
-    /// <param name="userId">Utilisateur du principal.</param>
-    /// <returns>Vrai si interdit.</returns>
+    /// <param name="id">Id of the item.</param>
+    /// <param name="channelId">Channel of the item.</param>
+    /// <param name="userId">User of the principal.</param>
+    /// <returns>True if forbidden.</returns>
     public bool IsForeignDto(Guid id, Guid? channelId, Guid? userId)
     {
         var inChannel = channelId is { } c ? _directory.SlotOfChannel(c) : null;
@@ -147,21 +147,21 @@ public sealed class OdyseeItemLookup
             return true;
         }
 
-        // Élément du canal de son propriétaire : vérifié pour la portée courante (ligne d'un occupant précédent).
+        // Item of the owner's channel: verified for the current scope (row of a previous occupant).
         return inChannel is { } s && _verifier is not null && !IsOfCurrentScope(_libraryManager.GetItemById(id), s);
     }
 
     /// <summary>
-    /// Défense en profondeur (revue v0.2, M1 e) : un élément d'un canal privé dont l'Id externe ne se vérifie pas pour
-    /// la portée COURANTE de l'emplacement (ligne d'un occupant précédent restée en base) n'appartient à personne.
-    /// Vidéos (claim), dossiers de chaîne et dossiers fixes sont vérifiés ; le canal et la playlist d'historique, hors
-    /// du canal, ne le sont pas.
+    /// Defense in depth (review v0.2, M1 e): an item of a private channel whose external Id does not verify for
+    /// the CURRENT scope of the slot (row of a previous occupant left in the database) belongs to nobody.
+    /// Videos (claim), channel folders and fixed folders are verified; the channel and the history playlist, outside
+    /// the channel, are not.
     /// </summary>
     private bool IsOfCurrentScope(BaseItem? item, int slot)
     {
-        // L'entité canal elle-même (Jellyfin lui donne pour ChannelId son propre Id, ChannelManager.cs, v12.4) n'est
-        // pas un enfant de la portée : la vérifier comme dossier fixe la rendrait invisible à son propriétaire
-        // (régression constatée en conteneur, validation v0.2, D1).
+        // The channel entity itself (Jellyfin gives it its own Id as ChannelId, ChannelManager.cs, v12.4) is
+        // not a child of the scope: verifying it as a fixed folder would make it invisible to its owner
+        // (regression found in a container, v0.2 validation, D1).
         if (_verifier is null || item is null || item.Id == item.ChannelId || _directory.SlotOfChannel(item.ChannelId) != slot)
         {
             return true;

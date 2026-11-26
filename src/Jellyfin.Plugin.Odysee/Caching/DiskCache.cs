@@ -12,57 +12,57 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.Odysee.Caching;
 
-/// <summary>Espaces fixes du cache disque (ADR-005 §3). Aucun nom de dossier n'est dérivé d'une donnée externe.</summary>
+/// <summary>Fixed namespaces of the disk cache (ADR-005 §3). No folder name is derived from external data.</summary>
 public enum CacheNamespace
 {
-    /// <summary>Miniatures (<c>images/</c>).</summary>
+    /// <summary>Thumbnails (<c>images/</c>).</summary>
     Images = 0,
 
-    /// <summary>Résultats de sonde de codec (<c>codecs/</c>).</summary>
+    /// <summary>Codec probe results (<c>codecs/</c>).</summary>
     Codecs = 1,
 }
 
-/// <summary>Réglages du cache disque.</summary>
+/// <summary>Disk cache settings.</summary>
 public sealed class DiskCacheOptions
 {
-    /// <summary>Plafond strict : 500 Mo, en octets décimaux (500 000 000), donc inférieur à 500 Mio (ADR-005 §3).</summary>
+    /// <summary>Strict cap: 500 MB, in decimal bytes (500,000,000), hence below 500 MiB (ADR-005 §3).</summary>
     public const long CeilingBytes = 500_000_000;
 
-    /// <summary>Plancher du réglage administrateur : 50 Mo.</summary>
+    /// <summary>Floor of the administrator setting: 50 MB.</summary>
     public const long FloorBytes = 50_000_000;
 
-    /// <summary>Gets or sets la limite demandée en Mo (défaut 500, ramenée dans 50 à 500).</summary>
+    /// <summary>Gets or sets the requested limit in MB (default 500, clamped to 50 to 500).</summary>
     public int MaxMegabytes { get; set; } = 500;
 
-    /// <summary>Plafond du nombre d'entrées (revue de sécurité L6, F3) : borne le coût des parcours et l'occupation en inodes.</summary>
+    /// <summary>Cap on the number of entries (security review L6, F3): bounds the cost of traversals and inode usage.</summary>
     public const int DefaultMaxEntries = 20_000;
 
-    /// <summary>Gets or sets le nombre maximal d'entrées (éviction LRU au-delà ; défaut 20 000).</summary>
+    /// <summary>Gets or sets the maximum number of entries (LRU eviction beyond; default 20,000).</summary>
     public int MaxEntries { get; set; } = DefaultMaxEntries;
 
-    /// <summary>Gets la limite effective en octets, toujours dans [50 Mo, 500 Mo].</summary>
+    /// <summary>Gets the effective limit in bytes, always within [50 MB, 500 MB].</summary>
     public long EffectiveMaxBytes => Math.Clamp(MaxMegabytes * 1_000_000L, FloorBytes, CeilingBytes);
 }
 
-/// <summary>Entrée lue dans le cache disque.</summary>
-/// <param name="Content">Octets.</param>
-/// <param name="ContentType">Type de contenu enregistré avec l'entrée.</param>
+/// <summary>Entry read from the disk cache.</summary>
+/// <param name="Content">Bytes.</param>
+/// <param name="ContentType">Content type stored with the entry.</param>
 public sealed record DiskCacheEntry(ReadOnlyMemory<byte> Content, string ContentType);
 
-/// <summary>Statistiques du cache disque (ADR-006 §3).</summary>
-/// <param name="Bytes">Octets occupés (entrées validées).</param>
-/// <param name="ReservedBytes">Octets réservés par des écritures en cours.</param>
-/// <param name="MaxBytes">Limite stricte.</param>
-/// <param name="PeakBytes">Plus haute valeur de (validé + réservé) observée : ne dépasse jamais la limite.</param>
-/// <param name="Entries">Nombre d'entrées.</param>
-/// <param name="ImageEntries">Miniatures.</param>
-/// <param name="CodecEntries">Résultats de codec.</param>
-/// <param name="Hits">Succès.</param>
-/// <param name="Misses">Défauts.</param>
-/// <param name="Evictions">Entrées évincées (LRU ou expiration).</param>
-/// <param name="TemporaryFilesCleaned">Fichiers <c>.tmp</c> supprimés.</param>
-/// <param name="RejectedTooLarge">Écritures refusées car l'entrée dépasse un dixième de la limite.</param>
-/// <param name="WriteFailures">Écritures échouées.</param>
+/// <summary>Disk cache statistics (ADR-006 §3).</summary>
+/// <param name="Bytes">Bytes used (committed entries).</param>
+/// <param name="ReservedBytes">Bytes reserved by in-progress writes.</param>
+/// <param name="MaxBytes">Strict limit.</param>
+/// <param name="PeakBytes">Highest observed value of (committed + reserved): never exceeds the limit.</param>
+/// <param name="Entries">Number of entries.</param>
+/// <param name="ImageEntries">Thumbnails.</param>
+/// <param name="CodecEntries">Codec results.</param>
+/// <param name="Hits">Hits.</param>
+/// <param name="Misses">Misses.</param>
+/// <param name="Evictions">Evicted entries (LRU or expiration).</param>
+/// <param name="TemporaryFilesCleaned"><c>.tmp</c> files deleted.</param>
+/// <param name="RejectedTooLarge">Writes refused because the entry exceeds a tenth of the limit.</param>
+/// <param name="WriteFailures">Failed writes.</param>
 public sealed record DiskCacheStats(
     long Bytes,
     long ReservedBytes,
@@ -78,25 +78,25 @@ public sealed record DiskCacheStats(
     long RejectedTooLarge,
     long WriteFailures)
 {
-    /// <summary>Gets le taux de succès (0 à 1 ; 0 si aucune demande).</summary>
+    /// <summary>Gets the hit rate (0 to 1; 0 if there were no requests).</summary>
     public double HitRate => Hits + Misses == 0 ? 0 : (double)Hits / (Hits + Misses);
 }
 
 /// <summary>
-/// Cache disque borné sous <c>IApplicationPaths.CachePath/odysee</c> (ADR-005 §3). Limite stricte (≤ 500 Mo),
-/// éviction LRU, expiration, écriture atomique (fichier temporaire puis renommage), purge des fichiers incomplets,
-/// verrou par clé et verrou global de comptabilité.
+/// Bounded disk cache under <c>IApplicationPaths.CachePath/odysee</c> (ADR-005 §3). Strict limit (at most 500 MB),
+/// LRU eviction, expiration, atomic write (temporary file then rename), purge of incomplete files,
+/// per-key lock and global accounting lock.
 /// </summary>
 /// <remarks>
-/// Les octets sont RÉSERVÉS sous le verrou global avant l'écriture du fichier temporaire : la somme (validé +
-/// réservé) ne dépasse donc jamais la limite, même avec des écritures parallèles. Les noms de fichiers sont des
-/// empreintes SHA-256 de l'espace et de la clé : aucune URL ni identifiant n'apparaît sur le disque, et le fichier ne
-/// contient que l'en-tête (expiration, type) et les octets fournis. L'appelant ne doit jamais fournir de vidéo, d'URL
-/// signée ni de donnée d'authentification.
+/// The bytes are RESERVED under the global lock before the temporary file is written: the sum (committed +
+/// reserved) therefore never exceeds the limit, even with parallel writes. File names are SHA-256
+/// fingerprints of the namespace and key: no URL or identifier appears on disk, and the file only
+/// contains the header (expiration, type) and the supplied bytes. The caller must never supply a video, a signed
+/// URL or authentication data.
 /// </remarks>
 public sealed class DiskCache : IDisposable
 {
-    /// <summary>Durée de conservation des miniatures par défaut (ADR-005 §3).</summary>
+    /// <summary>Default retention time of thumbnails (ADR-005 §3).</summary>
     public static readonly TimeSpan ThumbnailTtl = TimeSpan.FromMinutes(15);
 
     private const string FileExtension = ".bin";
@@ -132,24 +132,24 @@ public sealed class DiskCache : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="DiskCache"/> class.
     /// </summary>
-    /// <param name="applicationPaths">Chemins de l'application (<c>CachePath</c> résolu à l'exécution).</param>
-    /// <param name="options">Réglages.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
+    /// <param name="applicationPaths">Application paths (<c>CachePath</c> resolved at runtime).</param>
+    /// <param name="options">Settings.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
     public DiskCache(IApplicationPaths applicationPaths, DiskCacheOptions options, ILogger<DiskCache> logger, TimeProvider? timeProvider = null)
         : this(RootOf(applicationPaths), ArgumentNullGuard(options).EffectiveMaxBytes, logger, timeProvider, options.MaxEntries)
     {
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="DiskCache"/> class (racine et limite explicites ; la limite est
-    /// seulement plafonnée à 500 Mo).
+    /// Initializes a new instance of the <see cref="DiskCache"/> class (explicit root and limit; the limit is
+    /// only capped at 500 MB).
     /// </summary>
-    /// <param name="root">Dossier racine du cache.</param>
-    /// <param name="maxBytes">Limite en octets.</param>
-    /// <param name="logger">Journal (facultatif).</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
-    /// <param name="maxEntries">Plafond du nombre d'entrées.</param>
+    /// <param name="root">Cache root folder.</param>
+    /// <param name="maxBytes">Limit in bytes.</param>
+    /// <param name="logger">Logger (optional).</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
+    /// <param name="maxEntries">Cap on the number of entries.</param>
     internal DiskCache(string root, long maxBytes, ILogger? logger, TimeProvider? timeProvider, int maxEntries = DiskCacheOptions.DefaultMaxEntries)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
@@ -163,14 +163,14 @@ public sealed class DiskCache : IDisposable
         Initialize();
     }
 
-    /// <summary>Gets la limite stricte en octets.</summary>
+    /// <summary>Gets the strict limit in bytes.</summary>
     public long MaxBytes => _maxBytes;
 
     /// <summary>
-    /// Change la limite à chaud (réglage d'administration) : bornée à [50 Mo, 500 Mo], puis éviction (expirées d'abord,
-    /// LRU ensuite) jusqu'à ce que le contenu tienne. Les écritures déjà réservées se terminent.
+    /// Changes the limit live (administration setting): clamped to [50 MB, 500 MB], then eviction (expired first,
+    /// LRU next) until the content fits. Writes already reserved complete.
     /// </summary>
-    /// <param name="maxMegabytes">Limite demandée en Mo (ramenée dans les bornes).</param>
+    /// <param name="maxMegabytes">Requested limit in MB (clamped into the bounds).</param>
     public void SetMaxMegabytes(int maxMegabytes)
     {
         var bytes = Math.Clamp(maxMegabytes * 1_000_000L, DiskCacheOptions.FloorBytes, DiskCacheOptions.CeilingBytes);
@@ -184,22 +184,22 @@ public sealed class DiskCache : IDisposable
         }
     }
 
-    /// <summary>Gets le plafond du nombre d'entrées.</summary>
+    /// <summary>Gets the cap on the number of entries.</summary>
     public int MaxEntries => _maxEntries;
 
-    /// <summary>Gets a value indicating whether gets une valeur indiquant si le cache est désactivé (racine ou sous-dossier lien symbolique, revue de sécurité L6, F5).</summary>
+    /// <summary>Gets a value indicating whether the cache is disabled (root or sub-folder is a symbolic link, security review L6, F5).</summary>
     public bool IsDisabled => DisabledReason is not null;
 
-    /// <summary>Gets la raison de la désactivation (sans chemin complet), ou null.</summary>
+    /// <summary>Gets the reason for the deactivation (without full path), or null.</summary>
     public string? DisabledReason { get; private set; }
 
     /// <summary>
-    /// Lit une entrée. Une entrée absente, expirée ou illisible est un défaut de cache.
+    /// Reads an entry. A missing, expired or unreadable entry is a cache miss.
     /// </summary>
-    /// <param name="ns">Espace.</param>
-    /// <param name="key">Clé logique (hachée, jamais écrite telle quelle sur le disque).</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>L'entrée, ou null.</returns>
+    /// <param name="ns">Namespace.</param>
+    /// <param name="key">Logical key (hashed, never written as is to disk).</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The entry, or null.</returns>
     public async Task<DiskCacheEntry?> TryGetAsync(CacheNamespace ns, string key, CancellationToken cancellationToken)
     {
         var name = NameOf(ns, key);
@@ -232,7 +232,7 @@ public sealed class DiskCache : IDisposable
         {
             if (entry is null)
             {
-                // Fichier disparu (éviction, DeleteCacheFileTask de Jellyfin) ou illisible : défaut de cache.
+                // File gone (eviction, Jellyfin's DeleteCacheFileTask) or unreadable: cache miss.
                 if (_index.TryGetValue(name, out var stale))
                 {
                     RemoveLocked(name, stale);
@@ -248,15 +248,15 @@ public sealed class DiskCache : IDisposable
     }
 
     /// <summary>
-    /// Écrit une entrée de façon atomique. Une entrée de plus d'un dixième de la limite n'est pas conservée.
+    /// Writes an entry atomically. An entry larger than a tenth of the limit is not kept.
     /// </summary>
-    /// <param name="ns">Espace.</param>
-    /// <param name="key">Clé logique.</param>
-    /// <param name="content">Octets (jamais de vidéo ni de donnée d'authentification).</param>
-    /// <param name="contentType">Type de contenu (≤ 255 caractères).</param>
-    /// <param name="timeToLive">Durée de vie ; null = sans expiration (LRU seulement).</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si l'entrée est conservée.</returns>
+    /// <param name="ns">Namespace.</param>
+    /// <param name="key">Logical key.</param>
+    /// <param name="content">Bytes (never video or authentication data).</param>
+    /// <param name="contentType">Content type (at most 255 characters).</param>
+    /// <param name="timeToLive">Lifetime; null = no expiration (LRU only).</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the entry is kept.</returns>
     public async Task<bool> SetAsync(CacheNamespace ns, string key, ReadOnlyMemory<byte> content, string contentType, TimeSpan? timeToLive, CancellationToken cancellationToken)
     {
         var name = NameOf(ns, key);
@@ -278,14 +278,14 @@ public sealed class DiskCache : IDisposable
     }
 
     /// <summary>
-    /// Lit l'entrée, ou la produit UNE seule fois pour des demandes simultanées de la même clé (verrou par clé).
+    /// Reads the entry, or produces it ONLY ONCE for simultaneous requests of the same key (per-key lock).
     /// </summary>
-    /// <param name="ns">Espace.</param>
-    /// <param name="key">Clé logique.</param>
-    /// <param name="factory">Production de (octets, type) ; null = rien à mettre en cache.</param>
-    /// <param name="timeToLive">Durée de vie ; null = sans expiration.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>L'entrée (servie même si elle n'a pas pu être conservée), ou null.</returns>
+    /// <param name="ns">Namespace.</param>
+    /// <param name="key">Logical key.</param>
+    /// <param name="factory">Producer of (bytes, type); null = nothing to cache.</param>
+    /// <param name="timeToLive">Lifetime; null = no expiration.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The entry (served even if it could not be kept), or null.</returns>
     public async Task<DiskCacheEntry?> GetOrAddAsync(
         CacheNamespace ns,
         string key,
@@ -310,7 +310,7 @@ public sealed class DiskCache : IDisposable
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // Une demande concurrente a pu produire l'entrée pendant l'attente (sans fausser les statistiques).
+            // A concurrent request may have produced the entry during the wait (without skewing the statistics).
             var raced = await PeekAsync(ns, name, cancellationToken).ConfigureAwait(false);
             if (raced is not null)
             {
@@ -332,10 +332,10 @@ public sealed class DiskCache : IDisposable
     }
 
     /// <summary>
-    /// Supprime une entrée.
+    /// Removes an entry.
     /// </summary>
-    /// <param name="ns">Espace.</param>
-    /// <param name="key">Clé logique.</param>
+    /// <param name="ns">Namespace.</param>
+    /// <param name="key">Logical key.</param>
     public void Remove(CacheNamespace ns, string key)
     {
         var name = NameOf(ns, key);
@@ -348,7 +348,7 @@ public sealed class DiskCache : IDisposable
         }
     }
 
-    /// <summary>Vide le cache disque (action « Vider le cache », ADR-006). Les écritures en cours se terminent.</summary>
+    /// <summary>Clears the disk cache ("Clear cache" action, ADR-006). In-progress writes complete.</summary>
     public void Clear()
     {
         lock (_gate)
@@ -361,8 +361,8 @@ public sealed class DiskCache : IDisposable
     }
 
     /// <summary>
-    /// Balayage périodique (toutes les 5 min, ADR-005 §3) : expiration, fichiers <c>.tmp</c> abandonnés (plus de
-    /// 10 min), recalcul de la taille réelle si l'écart dépasse 1 %.
+    /// Periodic sweep (every 5 min, ADR-005 §3): expiration, abandoned <c>.tmp</c> files (older than
+    /// 10 min), recomputation of the real size if the gap exceeds 1%.
     /// </summary>
     public void Sweep()
     {
@@ -405,9 +405,9 @@ public sealed class DiskCache : IDisposable
     }
 
     /// <summary>
-    /// Prend un instantané des statistiques.
+    /// Takes a snapshot of the statistics.
     /// </summary>
-    /// <returns>Les statistiques.</returns>
+    /// <returns>The statistics.</returns>
     public DiskCacheStats Stats()
     {
         lock (_gate)
@@ -462,7 +462,7 @@ public sealed class DiskCache : IDisposable
         {
             if (new FileInfo(path).LinkTarget is not null)
             {
-                return null; // lien symbolique : jamais suivi (F5)
+                return null; // symbolic link: never followed (F5)
             }
 
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096, useAsync: true);
@@ -558,7 +558,7 @@ public sealed class DiskCache : IDisposable
                 return false;
             }
 
-            // Réservation AVANT l'écriture : la somme validé + réservé ne dépasse jamais la limite.
+            // Reservation BEFORE the write: the sum committed + reserved never exceeds the limit.
             _reserved += size;
             _peak = Math.Max(_peak, _committed + _reserved);
             _inFlight++;
@@ -582,12 +582,12 @@ public sealed class DiskCache : IDisposable
                 await stream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
                 await stream.WriteAsync(content, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-#pragma warning disable CA1849 // Pas d'équivalent asynchrone de Flush(flushToDisk: true) (fsync).
+#pragma warning disable CA1849 // No asynchronous equivalent of Flush(flushToDisk: true) (fsync).
                 stream.Flush(flushToDisk: true);
 #pragma warning restore CA1849
             }
 
-            // Renommage atomique sur le même système de fichiers.
+            // Atomic rename on the same file system.
             File.Move(temporary, final, overwrite: true);
             committed = true;
         }
@@ -606,7 +606,7 @@ public sealed class DiskCache : IDisposable
                 {
                     if (_index.TryGetValue(name, out var previous))
                     {
-                        UnlinkLocked(name, previous); // l'ancien fichier vient d'être remplacé par le renommage
+                        UnlinkLocked(name, previous); // the old file has just been replaced by the rename
                     }
 
                     AddLocked(name, new Item(ns, size, expiry));
@@ -627,8 +627,8 @@ public sealed class DiskCache : IDisposable
     }
 
     /// <summary>
-    /// Évince (expirées d'abord, puis LRU) jusqu'à ce que <paramref name="needed"/> octets et une entrée tiennent. Liste
-    /// chaînée (ordre LRU) et ensemble trié (expirations) : aucun tri de l'index sous le verrou global (F3).
+    /// Evicts (expired first, then LRU) until <paramref name="needed"/> bytes and one entry fit. Linked
+    /// list (LRU order) and sorted set (expirations): no sorting of the index under the global lock (F3).
     /// </summary>
     private bool MakeRoomLocked(long needed)
     {
@@ -646,7 +646,7 @@ public sealed class DiskCache : IDisposable
             }
             else
             {
-                _expiries.Remove(oldest); // entrée orpheline ou fichier verrouillé : ne pas boucler
+                _expiries.Remove(oldest); // orphan entry or locked file: do not loop
             }
         }
 
@@ -705,7 +705,7 @@ public sealed class DiskCache : IDisposable
         }
     }
 
-    /// <summary>Taille occupée sur disque : multiple de 4 096 octets supérieur (blocs du système de fichiers, F3).</summary>
+    /// <summary>Size occupied on disk: next multiple of 4,096 bytes (file system blocks, F3).</summary>
     private static long Align(long size) => (size + 4095) / 4096 * 4096;
 
     private bool RemoveLocked(string name, Item item)
@@ -717,7 +717,7 @@ public sealed class DiskCache : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Fichier verrouillé : l'entrée reste comptabilisée, la taille réelle ne sera pas sous-estimée.
+            // Locked file: the entry stays accounted for, the real size will not be underestimated.
             return false;
         }
 
@@ -729,7 +729,7 @@ public sealed class DiskCache : IDisposable
     {
         if (IsLink(_root))
         {
-            Disable("la racine du cache est un lien symbolique");
+            Disable("the cache root is a symbolic link");
             return;
         }
 
@@ -738,23 +738,23 @@ public sealed class DiskCache : IDisposable
             var dir = DirectoryOf(ns);
             if (IsLink(dir))
             {
-                Disable("un sous-dossier du cache est un lien symbolique");
+                Disable("a cache sub-folder is a symbolic link");
                 return;
             }
 
             Directory.CreateDirectory(dir);
             if (IsLink(dir))
             {
-                Disable("un sous-dossier du cache est un lien symbolique");
+                Disable("a cache sub-folder is a symbolic link");
                 return;
             }
         }
 
         lock (_gate)
         {
-            DeleteTemporaries(onlyStale: false); // purge des fichiers incomplets au démarrage
+            DeleteTemporaries(onlyStale: false); // purge of incomplete files at startup
             ScanLocked();
-            // Limite abaissée depuis la dernière exécution : ramener l'occupation sous la limite.
+            // Limit lowered since the last run: bring the occupancy back under the limit.
             MakeRoomLocked(0);
         }
     }
@@ -767,14 +767,14 @@ public sealed class DiskCache : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return true; // illisible : par prudence, traité comme refusé
+            return true; // unreadable: treated as refused, to be safe
         }
     }
 
     private void Disable(string reason)
     {
         DisabledReason = reason;
-        _logger?.LogError("Disk cache disabled: {Reason}. Intervention de l'administrateur requise (dossier odysee du cache).", reason);
+        _logger?.LogError("Disk cache disabled: {Reason}. Administrator intervention required (odysee folder of the cache).", reason);
     }
 
     private void ScanLocked()
@@ -796,14 +796,14 @@ public sealed class DiskCache : IDisposable
             {
                 if (file.LinkTarget is not null)
                 {
-                    continue; // lien symbolique : ni lu, ni compté, ni supprimé (F5)
+                    continue; // symbolic link: neither read, nor counted, nor deleted (F5)
                 }
 
                 var name = Path.GetFileNameWithoutExtension(file.Name);
                 var expiry = ReadExpiry(file.FullName);
                 if (expiry is null)
                 {
-                    TryDelete(file.FullName); // en-tête illisible : fichier étranger ou corrompu
+                    TryDelete(file.FullName); // unreadable header: foreign or corrupt file
                     continue;
                 }
 

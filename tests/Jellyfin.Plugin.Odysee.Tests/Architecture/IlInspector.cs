@@ -7,8 +7,8 @@ using System.Reflection.Emit;
 namespace Jellyfin.Plugin.Odysee.Tests.Architecture;
 
 /// <summary>
-/// Lecture minimale de l'IL des méthodes, pour voir les dépendances dans les corps de méthodes (pas seulement dans les
-/// signatures) et les chaînes littérales (<c>ldstr</c>).
+/// Minimal reading of the IL of methods, to see dependencies inside method bodies (not only in
+/// signatures) and string literals (<c>ldstr</c>).
 /// </summary>
 internal static class IlInspector
 {
@@ -28,7 +28,7 @@ internal static class IlInspector
     public static IEnumerable<MethodBase> DeclaredMethods(Type type)
         => type.GetMethods(AllDeclared).Cast<MethodBase>().Concat(type.GetConstructors(AllDeclared));
 
-    /// <summary>Énumère (code opération, opérande résolu) d'une méthode.</summary>
+    /// <summary>Enumerates (operation code, resolved operand) of a method.</summary>
     public static IEnumerable<(OpCode OpCode, object? Operand)> Instructions(MethodBase method)
     {
         var body = method.GetMethodBody();
@@ -92,7 +92,7 @@ internal static class IlInspector
         }
     }
 
-    /// <summary>Tous les types référencés par un type : signatures, attributs et corps de méthodes.</summary>
+    /// <summary>All types referenced by a type: signatures, attributes and method bodies.</summary>
     public static HashSet<Type> ReferencedTypes(Type type)
     {
         var result = new HashSet<Type>();

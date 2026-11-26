@@ -6,12 +6,12 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Architecture;
 
 /// <summary>
-/// ADR-001 §2 : aucune implémentation n'appelle <c>get</c>, <c>purchase_create</c> ni aucune méthode d'écriture listée
-/// comme interdite (api-inventory §1). Vérifié sur toutes les chaînes littérales de l'assembly (<c>ldstr</c>).
+/// ADR-001 §2: no implementation calls <c>get</c>, <c>purchase_create</c> or any write method listed
+/// as forbidden (api-inventory §1). Checked on all string literals of the assembly (<c>ldstr</c>).
 /// </summary>
 public class ForbiddenCallsTests
 {
-    /// <summary>Méthodes JSON-RPC et chemins d'API interdits (api-inventory §1, « Interdits pour le plugin »), plus « get ».</summary>
+    /// <summary>Forbidden JSON-RPC methods and API paths (api-inventory §1, "Forbidden for the plugin"), plus "get".</summary>
     private static readonly string[] _forbidden =
     [
         "get", "purchase_create", "support_create", "wallet_send", "customer/tip", "comment.Create", "reaction/react",

@@ -24,7 +24,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Images;
 
-/// <summary>ADR-005 V2 quater, V4, V5 (unitaire) : fournisseur d'images, redimensionneur seul, aucun repli direct.</summary>
+/// <summary>ADR-005 V2 quater, V4, V5 (unit): image provider, resizer only, no direct fallback.</summary>
 public sealed class OdyseeImageProviderTests : IDisposable
 {
     private const string OriginHost = "thumbs.hostile.invalid";
@@ -116,7 +116,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
         Assert.NotNull(first.Stream);
         Assert.Equal(ImageFormat.Png, first.Format);
         Assert.True(second.HasImage);
-        var url = Assert.Single(_requested); // la seconde demande vient du cache disque (15 min)
+        var url = Assert.Single(_requested); // the second request comes from the disk cache (15 min)
         Assert.StartsWith("https://thumbnails.odycdn.com/optimize/s:390:220/quality:85/plain/https://" + OriginHost, url, StringComparison.Ordinal);
         Assert.Equal(1, _disk.Stats().ImageEntries);
         Assert.Empty(_queries);
@@ -163,7 +163,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
 
         Assert.False(first.HasImage);
         Assert.False(second.HasImage);
-        Assert.Equal(2, _requested.Count); // pas de cache d'échec : nouvel essai
+        Assert.Equal(2, _requested.Count); // no failure cache: new attempt
         Assert.All(_requested, r => Assert.StartsWith("https://thumbnails.odycdn.com/", r, StringComparison.Ordinal));
         Assert.DoesNotContain(_requested, r => new Uri(r).Host == OriginHost);
         Assert.Equal(0, _disk.Stats().Entries);
@@ -190,7 +190,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
         Assert.True((await provider.GetImage(Item(), ImageType.Primary, CancellationToken.None)).HasImage);
         var query = Assert.Single(_queries);
         Assert.Equal(new[] { Claims.FreeId }, query.ClaimIds);
-        Assert.Contains(OriginHost, Assert.Single(_requested), StringComparison.Ordinal); // dans le chemin du redimensionneur seulement
+        Assert.Contains(OriginHost, Assert.Single(_requested), StringComparison.Ordinal); // only in the resizer path
         Assert.StartsWith("https://thumbnails.odycdn.com/", _requested[0], StringComparison.Ordinal);
     }
 
@@ -215,7 +215,7 @@ public sealed class OdyseeImageProviderTests : IDisposable
         Assert.False(provider.Supports(Item(claimId: "../../x")));
         Assert.False(provider.Supports(Item(channel: Guid.NewGuid())));
         Assert.False(provider.Supports(new Folder { ChannelId = _fixture.ChannelId }));
-        Assert.False(provider.Supports(Item(channel: _library.GetNewItemId("Channel Odysee", typeof(Channel))))); // canal v0.1.0
+        Assert.False(provider.Supports(Item(channel: _library.GetNewItemId("Channel Odysee", typeof(Channel))))); // v0.1.0 channel
         Assert.Empty(_requested);
         Assert.Empty(_queries);
         Assert.Equal(new[] { ImageType.Primary }, provider.GetSupportedImages(Item()));
@@ -258,10 +258,11 @@ public sealed class OdyseeImageProviderTests : IDisposable
 
         var provider = Create();
         Assert.True(provider.Supports(Folder()));
-        Assert.False(provider.Supports(Folder(externalId: new string('b', 32))));                                // forgé
-        Assert.False(provider.Supports(Folder(externalId: _identity.GetSlotFolderExternalId(_fixture.Scope, "trending")))); // dossier fixe
-        Assert.False(provider.Supports(Folder(providerKey: OdyseeConstants.ChannelName)));                     // clé des vidéos
-        Assert.False(provider.Supports(Folder(channel: Guid.NewGuid())));                                       // autre canal
+        Assert.False(provider.Supports(Folder(externalId: new string('b', 32))));                                // forged
+        Assert.False(provider.Supports(Folder(externalId: _identity.GetSlotFolderExternalId(_fixture.Scope, "trending")))); // fixed folder
+        Assert.False(provider.Supports(Folder(providerKey: OdyseeConstants.ChannelName)));                     // videos key
+        Assert.False(provider.Supports(Folder(channel: Guid.NewGuid())));                                       // other channel
+        Assert.True(provider.Supports(Folder(externalId: _identity.GetSlotFolderExternalId(_fixture.Scope, Jellyfin.Plugin.Odysee.Domain.ItemIdentity.SubscriptionFolderKey(channelId))))); // "Subscriptions" sub-folder (v0.3.0)
 
         _thumbnails.Remember(channelId, "https://" + OriginHost + "/avatar.png");
         _respond = _ => Image(ImageBuilders.Png(390, 220));

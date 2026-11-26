@@ -6,7 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Fourni par le serveur Jellyfin à l'exécution : jamais copié dans le dossier du plugin. -->
+    <!-- Provided by the Jellyfin server at runtime: never copied into the plugin folder. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
@@ -22,7 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Page d'administration statique : ressource embarquée, servie par IHasWebPages (ADR-006 §1). -->
+    <!-- Static administration page: embedded resource, served by IHasWebPages (ADR-006 §1). -->
     <EmbeddedResource Include="Configuration/configPage.html" />
   </ItemGroup>
 

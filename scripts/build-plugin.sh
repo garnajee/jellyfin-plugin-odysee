@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # PROTOTYPE phase 0
-# Compile le plugin (Release) et dépose dans artifacts/plugin/ UNIQUEMENT :
+# Builds the plugin (Release) and drops ONLY these into artifacts/plugin/:
 #   - Jellyfin.Plugin.Odysee.dll
 #   - meta.json
-# artifacts/plugin/ est monté en lecture seule par docker/test/compose.yml sur
-# /config/data/plugins/Odysee_0.0.1.0 : le dossier est vidé mais jamais supprimé (point de montage).
+# artifacts/plugin/ is mounted read-only by docker/test/compose.yml on
+# /config/data/plugins/Odysee_0.0.1.0: the folder is emptied but never deleted (mount point).
 #
-# Format attendu (jellyfin v12.4, Emby.Server.Implementations/Plugins/PluginManager.cs) :
-#   - un sous-dossier par plugin dans <PluginsPath> ; meta.json lu par LoadManifest (L720-757) ;
-#   - "assemblies" = liste blanche des DLL chargées (TryGetPluginDlls, L893-940) ;
-#   - targetAbi : borne inférieure seulement (_appVersion >= targetAbi).
+# Expected format (jellyfin v12.4, Emby.Server.Implementations/Plugins/PluginManager.cs):
+#   - one sub-folder per plugin in <PluginsPath>; meta.json read by LoadManifest (L720-757);
+#   - "assemblies" = allow-list of the DLLs loaded (TryGetPluginDlls, L893-940);
+#   - targetAbi: lower bound only (_appVersion >= targetAbi).
 #
-# ATTENTION version : CreatePluginInstance (L633-653) réécrit meta.json (SaveManifest) quand
-# manifest.Version == version de l'assembly ("0.0.1.0") ; sur un montage en LECTURE SEULE, l'IOException
-# n'est pas interceptée par SaveManifest (seul ArgumentException l'est, L372-385) et le plugin passe en
-# Malfunctioned. On écrit donc version "0.0.1" (≠ "0.0.1.0") pour qu'aucune écriture ne soit tentée.
+# WARNING version: CreatePluginInstance (L633-653) rewrites meta.json (SaveManifest) when
+# manifest.Version == the assembly version ("0.0.1.0"); on a READ-ONLY mount, the IOException
+# is not caught by SaveManifest (only ArgumentException is, L372-385) and the plugin goes to
+# Malfunctioned. So we write version "0.0.1" (not "0.0.1.0") so that no write is attempted.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,23 +33,23 @@ rm -rf "$PUBLISH_DIR"
 dotnet publish "$PROJECT" -c Release -o "$PUBLISH_DIR" --nologo
 
 if [[ ! -f "$PUBLISH_DIR/$DLL" ]]; then
-  echo "ERREUR : $DLL absent de $PUBLISH_DIR" >&2
+  echo "ERROR: $DLL missing from $PUBLISH_DIR" >&2
   exit 1
 fi
 
-# Contrôle : toute autre DLL publiée serait une dépendance non fournie par Jellyfin à examiner.
+# Check: any other published DLL would be a dependency not provided by Jellyfin, to be reviewed.
 EXTRA_DLLS="$(find "$PUBLISH_DIR" -maxdepth 1 -name '*.dll' ! -name "$DLL" -exec basename {} \; | sort || true)"
 if [[ -n "$EXTRA_DLLS" ]]; then
-  echo "ERREUR : DLL supplémentaires publiées (dépendances à valider avant de les copier) :" >&2
+  echo "ERROR: extra DLLs published (dependencies to validate before copying them):" >&2
   echo "$EXTRA_DLLS" >&2
   exit 1
 fi
 
-echo "==> Préparation de $OUT_DIR (vidé, dossier conservé)"
+echo "==> Preparing $OUT_DIR (emptied, folder kept)"
 mkdir -p "$OUT_DIR"
 case "$OUT_DIR" in
   "$ROOT"/artifacts/plugin) ;;
-  *) echo "ERREUR : chemin de sortie inattendu : $OUT_DIR" >&2; exit 1 ;;
+  *) echo "ERROR: unexpected output path: $OUT_DIR" >&2; exit 1 ;;
 esac
 find "$OUT_DIR" -mindepth 1 -delete
 
@@ -60,10 +60,10 @@ cat > "$OUT_DIR/meta.json" <<EOF
 {
   "category": "Channel",
   "changelog": "Prototype phase 0",
-  "description": "Prototype de faisabilité phase 0. Contenus gratuits uniquement, lecture directe MP4, aucun transcodage.",
+  "description": "Phase 0 feasibility prototype. Free content only, direct MP4 playback, no transcoding.",
   "guid": "$PLUGIN_GUID",
   "name": "$PLUGIN_NAME",
-  "overview": "Parcourir et lire les vidéos gratuites d'Odysee (prototype)",
+  "overview": "Browse and play free Odysee videos (prototype)",
   "owner": "garnajee",
   "targetAbi": "$TARGET_ABI",
   "timestamp": "$TIMESTAMP",
@@ -74,11 +74,11 @@ cat > "$OUT_DIR/meta.json" <<EOF
 }
 EOF
 
-echo "==> Contenu de $OUT_DIR"
+echo "==> Contents of $OUT_DIR"
 ls -la "$OUT_DIR"
 if command -v shasum >/dev/null 2>&1; then
   shasum -a 256 "$OUT_DIR/$DLL"
 elif command -v sha256sum >/dev/null 2>&1; then
   sha256sum "$OUT_DIR/$DLL"
 fi
-echo "OK. Ligne de journal attendue au démarrage de Jellyfin : « Loaded plugin: $PLUGIN_NAME $MANIFEST_VERSION »"
+echo "OK. Expected log line at Jellyfin startup: "Loaded plugin: $PLUGIN_NAME $MANIFEST_VERSION""

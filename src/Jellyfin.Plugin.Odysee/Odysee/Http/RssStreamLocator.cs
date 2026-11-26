@@ -1,5 +1,5 @@
-// Voie RSS : HEAD sur https://odysee.com/$/rss/media/{name}/{claimId}/{sd6}.mp4 SANS suivre la redirection,
-// lecture du Location signé (player.odycdn.com, rss_exp ≈ +600 s). Testé le 2026-11-19 (api-inventory §4.3).
+// RSS route: HEAD on https://odysee.com/$/rss/media/{name}/{claimId}/{sd6}.mp4 WITHOUT following the redirect,
+// reading the signed Location (player.odycdn.com, rss_exp ~ +600 s). Tested on 2026-11-19 (api-inventory §4.3).
 using System;
 using System.Net;
 using System.Net.Http;
@@ -13,14 +13,14 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Odysee.Http;
 
 /// <summary>
-/// <see cref="IOdyseeStreamLocator"/> par la pièce jointe RSS publique. N'accepte qu'un
-/// <see cref="VerifiedFreeClaim"/> : aucune URL RSS sans garde, par construction.
+/// <see cref="IOdyseeStreamLocator"/> through the public RSS attachment. Only accepts a
+/// <see cref="VerifiedFreeClaim"/>: no RSS URL without the guard, by construction.
 /// </summary>
 /// <remarks>
-/// Un seul <c>HEAD</c>, jamais de réessai (ADR-001 §5), client sans redirection. Le <c>Location</c> est validé par
-/// <see cref="OdyseeUrls.TryValidateSignedRedirect"/> (RS-M9) ; une cible refusée lève
-/// <see cref="OdyseeApiErrorKind.UntrustedRedirect"/>. Aucun cache ici : l'appelant ne met en cache que le résultat
-/// d'un appel réussi, donc jamais un 3xx refusé.
+/// A single <c>HEAD</c>, never retried (ADR-001 §5), client without redirects. The <c>Location</c> is validated by
+/// <see cref="OdyseeUrls.TryValidateSignedRedirect"/> (RS-M9); a refused target raises
+/// <see cref="OdyseeApiErrorKind.UntrustedRedirect"/>. No cache here: the caller only caches the result
+/// of a successful call, hence never a refused 3xx.
 /// </remarks>
 public sealed class RssStreamLocator : IOdyseeStreamLocator
 {
@@ -34,11 +34,11 @@ public sealed class RssStreamLocator : IOdyseeStreamLocator
     /// <summary>
     /// Initializes a new instance of the <see cref="RssStreamLocator"/> class.
     /// </summary>
-    /// <param name="httpClientFactory">Fabrique HTTP.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
-    /// <param name="metrics">Compteurs (optionnel).</param>
-    /// <param name="recentErrors">Dernières erreurs (optionnel).</param>
+    /// <param name="httpClientFactory">HTTP factory.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
+    /// <param name="metrics">Counters (optional).</param>
+    /// <param name="recentErrors">Latest errors (optional).</param>
     public RssStreamLocator(
         IHttpClientFactory httpClientFactory,
         ILogger<RssStreamLocator> logger,
@@ -66,7 +66,7 @@ public sealed class RssStreamLocator : IOdyseeStreamLocator
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                // Observé pour les claims protégés (api-inventory §4.3) ; ici le claim a passé la garde.
+                // Observed for protected claims (api-inventory §4.3); here the claim passed the guard.
                 return null;
             }
 
@@ -76,7 +76,7 @@ public sealed class RssStreamLocator : IOdyseeStreamLocator
                 throw OdyseeHttpErrors.FromResponse(Operation, response, _timeProvider.GetUtcNow());
             }
 
-            // Un Location relatif n'est pas résolu : il ne peut pas désigner un hôte CDN de la liste blanche.
+            // A relative Location is not resolved: it cannot designate an allow-listed CDN host.
             if (!OdyseeUrls.TryValidateSignedRedirect(response.Headers.Location, out var signed) || signed is null)
             {
                 throw OdyseeHttpErrors.InvalidRedirect(Operation);

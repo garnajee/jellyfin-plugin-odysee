@@ -26,7 +26,7 @@ public class LatencyTests
         Assert.Equal(95, latency.P95Milliseconds, 3);
         Assert.Null(metrics.Latency(OdyseeCapability.Search));
 
-        metrics.RecordCall(OdyseeCapability.Search, true); // non mesurée : aucune mesure inventée
+        metrics.RecordCall(OdyseeCapability.Search, true); // not measured: no invented measurement
         Assert.Null(metrics.Latency(OdyseeCapability.Search));
         Assert.Equal(101, metrics.Snapshot().Calls[OdyseeCapability.Catalog]);
     }
@@ -52,20 +52,20 @@ public class RecentErrorsTests
         var errors = new RecentErrors(new FixedTimeProvider(Claims.Now));
         for (var i = 0; i < 60; i++)
         {
-            errors.Record(OdyseeCapability.Catalog, "Http 503", "claim_search", "erreur " + i);
+            errors.Record(OdyseeCapability.Catalog, "Http 503", "claim_search", "error " + i);
         }
 
         var snapshot = errors.Snapshot();
         Assert.Equal(RecentErrors.Capacity, snapshot.Count);
-        Assert.Equal("erreur 59", snapshot[0].Message);
-        Assert.Equal("erreur 10", snapshot[^1].Message);
+        Assert.Equal("error 59", snapshot[0].Message);
+        Assert.Equal("error 10", snapshot[^1].Message);
         Assert.All(snapshot, e => Assert.Equal(Claims.Now, e.TimestampUtc));
     }
 
     [Fact]
     public void Record_NeverKeepsSecrets()
     {
-        // ADR-006 V4 : fixtures d'erreurs contenant des URL signées et des jetons.
+        // ADR-006 V4: error fixtures containing signed URLs and tokens.
         var errors = new RecentErrors();
         errors.Record(OdyseeCapability.Stream, "Http 403", "rss.head", "GET https://player.odycdn.com/v6/streams/a/b.mp4?rss_sig=SECRET1&rss_exp=1 failed");
         errors.Record(OdyseeCapability.Auth, "Http 401", "sso.token", "{\"access_token\":\"SECRET2\",\"refresh_token\":\"SECRET3\"} for bob.SECRET4@example.com");

@@ -21,8 +21,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
 /// <summary>
-/// <c>StreamGuardFilter</c> (ADR-003 §3a, §6 ; V4, V5 ter, V6) : refus anonyme ou par clé API identique à un Id
-/// inconnu, liste de refus, aucune action hors liste ne reçoit de ticket.
+/// <c>StreamGuardFilter</c> (ADR-003 §3a, §6; V4, V5 ter, V6): anonymous or API-key refusal identical to an unknown
+/// Id, deny list, no action outside the list receives a ticket.
 /// </summary>
 public class StreamGuardFilterTests
 {
@@ -72,7 +72,7 @@ public class StreamGuardFilterTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("00000000000000000000000000000000")] // clé API (VÉRIFIÉ L0.3)
+    [InlineData("00000000000000000000000000000000")] // API key (VERIFIED L0.3)
     [InlineData("11111111222233334444555555555555")] // utilisateur inconnu
     public async Task AnonymousApiKeyOrUnknownUser_RunTheHostActionWithAnUnknownId_OnStreamAndDeniedActions(string? userId)
     {
@@ -83,7 +83,7 @@ public class StreamGuardFilterTests
             var called = false;
             await filter.OnActionExecutionAsync(context, () => Next(context, ref called));
 
-            // L'hôte répond comme pour un Id inconnu (même statut, type et corps) : l'Id lié n'est plus celui de l'élément.
+            // The host answers as for an unknown Id (same status, type and body): the bound Id is no longer the item's.
             Assert.True(called);
             Assert.Null(context.Result);
             var replaced = Assert.IsType<Guid>(context.ActionArguments["itemId"]);
@@ -123,7 +123,7 @@ public class StreamGuardFilterTests
     [Fact]
     public async Task ActionOutsideTheDenyList_ForAnOdyseeItem_RunsWithoutATicket()
     {
-        // V5 ter (RS-M1) : une action de l'hôte non listée n'obtient aucun ticket, donc aucune 302 du point loopback.
+        // V5 ter (RS-M1): an unlisted host action gets no ticket, hence no 302 from the loopback endpoint.
         var (filter, tickets) = Create(authentic: true);
         var context = Context("Items", "GetItem", null, staticValue: false);
         var called = false;
@@ -205,7 +205,7 @@ public class StreamGuardFilterTests
         return (filter, tickets);
     }
 
-    /// <summary>Méthodes de référence pour les descripteurs (attributs lus par nom de type).</summary>
+    /// <summary>Reference methods for the descriptors (attributes read by type name).</summary>
     internal sealed class Dummy
     {
         public static void Plain()
@@ -234,7 +234,7 @@ public class StreamGuardFilterTests
     }
 }
 
-/// <summary>Vérificateur d'Id externes avec la clé de test (octets 0..31).</summary>
+/// <summary>External Id verifier with the test key (bytes 0..31).</summary>
 internal sealed class TestVerifier : IItemIdentityVerifier
 {
     public bool IsAuthentic(string? externalId, string? claimId)
@@ -247,15 +247,16 @@ internal sealed class TestVerifier : IItemIdentityVerifier
 
     public bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope)
         => ClaimAccessGuard.IsClaimId(channelClaimId) && externalId is not null
-           && string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, ItemIdentity.CreatorFolderKey(channelClaimId!)), StringComparison.Ordinal);
+           && (string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, ItemIdentity.CreatorFolderKey(channelClaimId!)), StringComparison.Ordinal)
+               || string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, ItemIdentity.SubscriptionFolderKey(channelClaimId!)), StringComparison.Ordinal));
 
     public bool IsAuthenticSlotFolder(string? externalId, string scope, string folderKey)
         => externalId is not null
            && string.Equals(externalId, ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, folderKey), StringComparison.Ordinal);
 }
 
-/// <summary>Faux générique par <see cref="DispatchProxy"/> : chaque appel passe par <see cref="Handler"/>.</summary>
-#pragma warning disable CA1852 // DispatchProxy génère un sous-type : la classe ne peut pas être scellée.
+/// <summary>Generic fake via <see cref="DispatchProxy"/>: every call goes through <see cref="Handler"/>.</summary>
+#pragma warning disable CA1852 // DispatchProxy generates a subtype: the class cannot be sealed.
 internal class Proxy : DispatchProxy
 {
     public Func<MethodInfo, object?[]?, object?> Handler { get; set; } = (_, _) => null;

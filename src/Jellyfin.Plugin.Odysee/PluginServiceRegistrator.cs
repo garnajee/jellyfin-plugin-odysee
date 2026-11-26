@@ -26,8 +26,8 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee;
 
 /// <summary>
-/// Enregistre les services du plugin (ADR-001 §3). Appelé par <c>PluginManager.RegisterServices</c> ; constructeur
-/// sans paramètre requis (<c>IPluginServiceRegistrator.cs</c> L11-18, v12.4).
+/// Registers the plugin services (ADR-001 §3). Called by <c>PluginManager.RegisterServices</c>; constructor
+/// without required parameters (<c>IPluginServiceRegistrator.cs</c> L11-18, v12.4).
 /// </summary>
 public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
@@ -36,18 +36,19 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         ArgumentNullException.ThrowIfNull(serviceCollection);
 
-        // Horloge : TryAdd pour ne jamais remplacer un enregistrement de l'hôte.
+        // Clock: TryAdd to never replace a host registration.
         serviceCollection.TryAddSingleton(TimeProvider.System);
 
-        // Pas de services.AddMemoryCache() : l'hôte enregistre déjà IMemoryCache (ApplicationHost.cs L503, v12.4) ;
-        // le catalogue utilise le cache propre et borné du plugin (BoundedMemoryCache, audit F11, ADR-005 §4).
+        // No services.AddMemoryCache(): the host already registers IMemoryCache (ApplicationHost.cs L503, v12.4);
+        // the catalog uses the plugin's own bounded cache (BoundedMemoryCache, audit F11, ADR-005 §4).
 
-        // Configuration, secrets, identité, diagnostics.
+        // Configuration, secrets, identity, diagnostics.
         serviceCollection.AddSingleton<IPluginConfigurationAccessor, PluginConfigurationAccessor>();
         serviceCollection.AddSingleton<IOdyseeSettings, PluginOdyseeSettings>();
         serviceCollection.AddSingleton<IPluginKeyStore, PluginKeyStore>();
 
-        // Canaux privés (ADR-002 §9) : emplacements persistants, correspondance emplacement ↔ canal ↔ Id.
+        // Private channels (ADR-002 §9): persistent slots, slot <-> channel <-> Id mapping.
+        serviceCollection.AddSingleton<DisabledUsers>();
         serviceCollection.AddSingleton<UserSlotStore>();
         serviceCollection.AddSingleton<IPrivateChannelStatus>(provider => provider.GetRequiredService<UserSlotStore>());
         serviceCollection.AddSingleton<PrivateChannelDirectory>();
@@ -60,7 +61,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<PluginMetrics>();
         serviceCollection.AddSingleton<RecentErrors>();
 
-        // Clients HTTP sortants : aucune redirection suivie (ADR-001 §4), User-Agent identifiable.
+        // Outgoing HTTP clients: no redirect followed (ADR-001 §4), identifiable User-Agent.
         serviceCollection.AddSingleton<OdyseeRequestThrottle>();
         serviceCollection.AddTransient<OdyseeThrottleHandler>();
         serviceCollection.AddHttpClient(OdyseeConstants.HttpClientName, ConfigureClient)
@@ -70,7 +71,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
             .ConfigurePrimaryHttpMessageHandler(CreateNoRedirectHandler)
             .AddHttpMessageHandler<OdyseeThrottleHandler>();
 
-        // Clients Odysee remplaçables, une interface par capacité (ADR-001 §2).
+        // Replaceable Odysee clients, one interface per capability (ADR-001 §2).
         serviceCollection.AddSingleton<IOdyseeCatalogApi, SdkProxyClient>();
         serviceCollection.AddSingleton<LighthouseClient>();
         serviceCollection.AddSingleton<IOdyseeTextSearchApi>(provider => provider.GetRequiredService<LighthouseClient>());
@@ -80,7 +81,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<FolderCatalog>();
         serviceCollection.AddSingleton<OdyseeItemLookup>();
 
-        // Lecture (lot L7, ADR-003) : source dynamique, relais natif vers le point loopback, budget partagé.
+        // Playback (batch L7, ADR-003): dynamic source, native relay to the loopback endpoint, shared budget.
         serviceCollection.AddSingleton(provider =>
         {
             var options = new RateLimiterOptions();
@@ -94,33 +95,37 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton(_ => new RedirectTargetValidator(
             (host, ct) => SafeConnector.SystemResolver(host, ct),
             OdyseeUrls.AllowedRedirectHosts));
-#pragma warning disable CA2000 // Le gestionnaire appartient au client (disposeHandler: true), lui-même singleton.
+#pragma warning disable CA2000 // The handler belongs to the client (disposeHandler: true), itself a singleton.
         serviceCollection.AddSingleton(_ => new ProbeHttpClient(SafeImageFetcher.CreateHandler(SafeConnector.SystemResolver, SafeConnector.SystemConnector)));
 #pragma warning restore CA2000
         serviceCollection.AddSingleton<CodecStore>();
         serviceCollection.AddSingleton<SignedUrlResolver>();
         serviceCollection.AddSingleton<DynamicSourceFactory>();
         serviceCollection.AddHostedService<SourceModelMigrationService>();
+        serviceCollection.AddSingleton<IStoredItemHost, LibraryStoredItemHost>();
+        serviceCollection.AddSingleton<StoredItemMaintenance>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<StoredItemMaintenance>());
 
-        // Listage des dossiers des canaux privés (IChannelManager résolu à la demande).
+        // Listing of the private channel folders (IChannelManager resolved on demand).
         serviceCollection.AddSingleton<PrivateChannelLister>();
 
-        // Conservation (ADR-002 §3, §9) : registres par emplacement, hôte, contenu du dossier et service de fond.
+        // Retention (ADR-002 §3, §9): per-slot registries, host, folder content and background service.
         serviceCollection.AddSingleton<RetentionRegistries>();
         serviceCollection.AddSingleton<IRetentionHost, RetentionHost>();
         serviceCollection.AddSingleton<RetentionCatalog>();
+        serviceCollection.AddSingleton<HistoryResyncSignal>();
         serviceCollection.AddHostedService<RetentionService>();
 
-        // Chaînes, favoris et Abonnements (v0.2.0 étape B, ADR-002 §10) : registre par emplacement, cœur Jellyfin lu par
-        // IUserDataManager (aucun système de favoris parallèle), suivi des cœurs pour relire « Abonnements ».
+        // Channels, favorites and Subscriptions (v0.2.0 step B, ADR-002 §10): per-slot registry, Jellyfin heart read by
+        // IUserDataManager (no parallel favorites system), heart tracking to re-read "Subscriptions".
         serviceCollection.AddSingleton<ChannelRegistries>();
         serviceCollection.AddSingleton<ChannelCatalog>();
         serviceCollection.AddSingleton<IChannelFavoritesHost, ChannelFavoritesHost>();
         serviceCollection.AddSingleton<CreatorFolders>();
         serviceCollection.AddHostedService<CreatorFavoritesWatcher>();
 
-        // Historique (playlist privée par utilisateur) et maintenance des canaux privés (migration v0.1.0, nom affiché,
-        // libération et purge des emplacements des utilisateurs supprimés).
+        // History (private playlist per user) and private channel maintenance (v0.1.0 migration, display name,
+        // release and purge of the slots of deleted users).
         serviceCollection.AddSingleton<IHistoryHost, HistoryHost>();
         serviceCollection.AddHostedService<HistoryPlaylistService>();
         serviceCollection.AddSingleton<IPrivateChannelMaintenanceHost, PrivateChannelMaintenanceHost>();
@@ -128,18 +133,18 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<PrivateChannelMaintenance>());
         serviceCollection.AddTransient<IEventConsumer<UserDeletedEventArgs>, UserDeletedConsumer>();
 
-        // Recherche (ADR-002 §7, §8) : tout l'état est dans ces singletons ; le fournisseur lui-même, découvert par
-        // GetExports, n'est pas enregistré. Aucun ne dépend de IChannelManager (résolu à la demande par SearchHost).
+        // Search (ADR-002 §7, §8): all the state is in these singletons; the provider itself, discovered by
+        // GetExports, is not registered. None depends on IChannelManager (resolved on demand by SearchHost).
         serviceCollection.AddSingleton<SearchFolderStore>();
         serviceCollection.AddSingleton<ISearchClaimSource>(provider => provider.GetRequiredService<SearchFolderStore>());
         serviceCollection.AddSingleton<ISearchHost, SearchHost>();
-        serviceCollection.AddHttpContextAccessor(); // idempotent (TryAdd) : l'hôte l'enregistre déjà (Startup.cs L67)
+        serviceCollection.AddHttpContextAccessor(); // idempotent (TryAdd): the host already registers it (Startup.cs L67)
         serviceCollection.AddSingleton<ISearchPrincipalAccessor, SearchPrincipalAccessor>();
         serviceCollection.AddSingleton<SearchMaterializer>();
         serviceCollection.AddHostedService<SearchPurgeService>();
 
-        // Lot L6 : caches bornés et récupérateur d'images anti-SSRF (ADR-005). La taille du cache disque
-        // (50 à 500 Mo) vient de la configuration (lot L8) et s'applique à chaud (RuntimeSettingsService).
+        // Batch L6: bounded caches and anti-SSRF image fetcher (ADR-005). The disk cache size
+        // (50 to 500 MB) comes from the configuration (batch L8) and is applied live (RuntimeSettingsService).
         serviceCollection.AddSingleton(provider => new BoundedMemoryCache(BoundedMemoryCache.DefaultMaxBytes, provider.GetRequiredService<TimeProvider>()));
         serviceCollection.AddSingleton<ThumbnailUrlCache>();
         serviceCollection.AddSingleton(provider => new DiskCache(
@@ -150,24 +155,24 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<SafeImageFetcher>();
         serviceCollection.AddSingleton<IOdyseeThumbnailUrlBuilder, OdyseeThumbnailUrlBuilder>();
 
-        // Balayage du cache disque toutes les 5 min ; sa résolution au démarrage instancie le cache (purge des .tmp).
+        // Disk cache sweep every 5 min; resolving it at startup instantiates the cache (purge of .tmp files).
         serviceCollection.AddHostedService<CacheMaintenanceService>();
 
-        // Réglages d'administration appliqués à chaud (budget de débit, relais, taille du cache disque ; ADR-006 §2).
+        // Administration settings applied live (rate budget, relays, disk cache size; ADR-006 §2).
         serviceCollection.AddHostedService<RuntimeSettingsService>();
 
-        // IChannel n'est pas découvert par GetExports : ChannelManager reçoit IEnumerable<IChannel> (ChannelManager.cs L81).
-        // Un canal privé par emplacement, toujours MaxSlots instances (noms de fournisseur stables) : la capacité
-        // configurable ne limite que les nouvelles affectations, sans redémarrage. Ne jamais en retirer : un canal sans
-        // fournisseur est effacé par la tâche de l'hôte après l'analyse de la médiathèque (ChannelPostScanTask L44-60).
+        // IChannel is not discovered by GetExports: ChannelManager receives IEnumerable<IChannel> (ChannelManager.cs L81).
+        // One private channel per slot, always MaxSlots instances (stable provider names): the configurable
+        // capacity only limits new assignments, without a restart. Never remove any: a channel without a
+        // provider is deleted by the host's task after the library scan (ChannelPostScanTask L44-60).
         for (var slot = 0; slot < Domain.ItemIdentity.MaxSlots; slot++)
         {
             var index = slot;
             serviceCollection.AddSingleton<IChannel>(provider => ActivatorUtilities.CreateInstance<OdyseeChannel>(provider, index));
         }
 
-        // Filtres MVC globaux : isolation des canaux privés (avant tout), garde des routes de flux et de la liste de
-        // refus, réécriture de PlaybackInfo.
+        // Global MVC filters: private channel isolation (before anything else), guard of the stream routes and of the
+        // deny list, PlaybackInfo rewriting.
         serviceCollection.Configure<MvcOptions>(options =>
         {
             options.Filters.Add<PrivateChannelAccessFilter>(PrivateChannelAccessFilter.FilterOrder);

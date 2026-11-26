@@ -7,10 +7,10 @@ using System.Threading.Tasks;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Contenu du dossier « Conservées » d'un canal privé (ADR-002 §3 point 3, §9) : les claims du registre de l'emplacement
-/// qui ne sont pas en base, ou qui sont déjà enfants de ce dossier. Un élément encore présent dans « Tendances » ou la
-/// recherche n'est jamais « volé » (aucune bascule de parent). Hydratation par <c>claim_search</c> avec
-/// <c>claim_ids</c>, sans appel de flux.
+/// Content of the "Kept" folder of a private channel (ADR-002 §3 point 3, §9): the claims of the slot's registry
+/// that are not in the database, or that are already children of this folder. An item still present in "Trending" or in
+/// the search is never "stolen" (no parent switch). Hydration by <c>claim_search</c> with
+/// <c>claim_ids</c>, without a stream call.
 /// </summary>
 public sealed class RetentionCatalog
 {
@@ -22,10 +22,10 @@ public sealed class RetentionCatalog
     /// <summary>
     /// Initializes a new instance of the <see cref="RetentionCatalog"/> class.
     /// </summary>
-    /// <param name="registries">Registres de conservation.</param>
-    /// <param name="host">Opérations de l'hôte.</param>
-    /// <param name="identity">Identité des éléments.</param>
-    /// <param name="catalog">Hydratation des claims.</param>
+    /// <param name="registries">Retention registries.</param>
+    /// <param name="host">Host operations.</param>
+    /// <param name="identity">Item identity.</param>
+    /// <param name="catalog">Claim hydration.</param>
     public RetentionCatalog(RetentionRegistries registries, IRetentionHost host, IItemIdentityProvider identity, FolderCatalog catalog)
     {
         _registries = registries;
@@ -35,12 +35,12 @@ public sealed class RetentionCatalog
     }
 
     /// <summary>
-    /// Entrées du dossier « Conservées » d'un emplacement.
+    /// Entries of the "Kept" folder of a slot.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="scope">Portée courante de l'emplacement.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Les claims à matérialiser sous le dossier.</returns>
+    /// <param name="slot">Slot.</param>
+    /// <param name="scope">Current scope of the slot.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The claims to materialize under the folder.</returns>
     public async Task<IReadOnlyList<CatalogEntry>> GetEntriesAsync(int slot, string scope, CancellationToken cancellationToken)
     {
         var folderId = _host.GetKeptFolderId(slot);

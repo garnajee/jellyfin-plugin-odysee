@@ -10,22 +10,22 @@ using MediaBrowser.Controller.Configuration;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
 
-/// <summary>Adresse du point loopback : base d'URL et valeur <c>Host</c> attendue.</summary>
-/// <param name="BaseUrl">Base, ex. <c>http://127.0.0.1:8096</c> + BaseUrl de Jellyfin.</param>
-/// <param name="Host">Hôte avec port, ex. <c>127.0.0.1:8096</c>.</param>
-/// <param name="Rule">Règle appliquée (journal).</param>
+/// <summary>Loopback endpoint address: URL base and expected <c>Host</c> value.</summary>
+/// <param name="BaseUrl">Base, e.g. <c>http://127.0.0.1:8096</c> + Jellyfin BaseUrl.</param>
+/// <param name="Host">Host with port, e.g. <c>127.0.0.1:8096</c>.</param>
+/// <param name="Rule">Rule applied (log).</param>
 public sealed record RelayEndpoint(string BaseUrl, string Host, string Rule);
 
 /// <summary>
-/// Calcule à l'exécution l'adresse du point loopback (ADR-003 §4, VÉRIFIÉ L0.10) : interfaces d'écoute de Kestrel
-/// (<c>INetworkManager.GetAllBindInterfaces(false)</c>, <c>MediaBrowser.Common/Net/INetworkManager.cs</c> L38, v12.4) ;
-/// « toutes les interfaces » ou liste vide → 127.0.0.1 (ou [::1] si IPv4 est désactivé) ; une adresse de boucle locale
-/// liée → celle-ci ; sinon la première interface. Port HTTP de l'hôte et BaseUrl de la configuration réseau.
-/// HTTPS seul : NON VÉRIFIÉ (Kestrel écoute toujours le port HTTP d'après le code, non testé).
+/// Computes at runtime the loopback endpoint address (ADR-003 §4, VERIFIED L0.10): Kestrel listening interfaces
+/// (<c>INetworkManager.GetAllBindInterfaces(false)</c>, <c>MediaBrowser.Common/Net/INetworkManager.cs</c> L38, v12.4);
+/// "all interfaces" or empty list -> 127.0.0.1 (or [::1] if IPv4 is disabled); a bound loopback address
+/// -> that one; otherwise the first interface. HTTP port of the host and BaseUrl of the network configuration.
+/// HTTPS only: NOT VERIFIED (Kestrel always listens on the HTTP port according to the code, not tested).
 /// </summary>
 public sealed class RelayAddress
 {
-    /// <summary>Route du point loopback, relative à la base.</summary>
+    /// <summary>Loopback endpoint route, relative to the base.</summary>
     public const string RelayRoute = "/Odysee/Relay/";
 
     private readonly INetworkManager _network;
@@ -35,8 +35,8 @@ public sealed class RelayAddress
     /// <summary>
     /// Initializes a new instance of the <see cref="RelayAddress"/> class.
     /// </summary>
-    /// <param name="network">Réseau de l'hôte.</param>
-    /// <param name="appHost">Hôte (port HTTP).</param>
+    /// <param name="network">Host network.</param>
+    /// <param name="appHost">Host (HTTP port).</param>
     /// <param name="config">Configuration (IPv4, BaseUrl).</param>
     public RelayAddress(INetworkManager network, IServerApplicationHost appHost, IServerConfigurationManager config)
     {
@@ -46,9 +46,9 @@ public sealed class RelayAddress
     }
 
     /// <summary>
-    /// Adresse courante (recalculée à chaque appel : suit la configuration réseau).
+    /// Current address (recomputed on each call: follows the network configuration).
     /// </summary>
-    /// <returns>L'adresse.</returns>
+    /// <returns>The address.</returns>
     public RelayEndpoint Current()
     {
         var network = _config.GetNetworkConfiguration();
@@ -57,13 +57,13 @@ public sealed class RelayAddress
     }
 
     /// <summary>
-    /// Algorithme pur (testable).
+    /// Pure algorithm (testable).
     /// </summary>
-    /// <param name="binds">Adresses d'écoute.</param>
-    /// <param name="enableIPv4">IPv4 activé.</param>
-    /// <param name="port">Port HTTP.</param>
-    /// <param name="baseUrl">BaseUrl de Jellyfin (ex. <c>/jellyfin</c>).</param>
-    /// <returns>L'adresse.</returns>
+    /// <param name="binds">Listening addresses.</param>
+    /// <param name="enableIPv4">IPv4 enabled.</param>
+    /// <param name="port">HTTP port.</param>
+    /// <param name="baseUrl">Jellyfin BaseUrl (e.g. <c>/jellyfin</c>).</param>
+    /// <returns>The address.</returns>
     public static RelayEndpoint Compute(IReadOnlyList<IPAddress> binds, bool enableIPv4, int port, string? baseUrl)
     {
         ArgumentNullException.ThrowIfNull(binds);

@@ -125,9 +125,9 @@ public sealed class PluginKeyStoreTests : IDisposable
         Assert.Equal(KeyLoadStatus.Corrupt, result.Status);
         Assert.False(result.IsAvailable);
         Assert.Null(result.Key);
-        Assert.Equal(corrupt, File.ReadAllBytes(path)); // fichier intact, pas de régénération
+        Assert.Equal(corrupt, File.ReadAllBytes(path)); // file intact, no regeneration
 
-        // Le fournisseur d'identité refuse alors de calculer des Id (canal désactivé).
+        // The identity provider then refuses to compute Ids (channel disabled).
         var provider = new ItemIdentityProvider(NewStore(), new FakeCensus(), new FakeConfigurationAccessor(), new Jellyfin.Plugin.Odysee.Diagnostics.RecentErrors(), NullLogger<ItemIdentityProvider>.Instance);
         Assert.False(provider.IsAvailable);
         Assert.Equal(corrupt, File.ReadAllBytes(path));

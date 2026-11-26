@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Odysee;
 
-/// <summary>ADR-001 §5 / V3 : réessai unique, disjoncteur, erreurs typées sans secret.</summary>
+/// <summary>ADR-001 §5 / V3: single retry, circuit breaker, typed errors without secrets.</summary>
 public class OdyseeCallExecutorTests
 {
     private static OdyseeCallExecutor Create(FixedTimeProvider time, out int delays, PluginMetrics? metrics = null, RecentErrors? recent = null)
@@ -243,7 +243,7 @@ public class OdyseeCallExecutorTests
 
         time.Now += TimeSpan.FromSeconds(2);
         await Assert.ThrowsAsync<OdyseeApiException>(() => Fails(executor, () => new HttpRequestException("x"), false, out _));
-        Assert.True(executor.IsOpen); // l'essai a échoué : réouvert pour 60 s
+        Assert.True(executor.IsOpen); // the trial failed: reopened for 60 s
         await Assert.ThrowsAsync<OdyseeApiException>(() => executor.ExecuteAsync("claim_search", true, _ => Task.FromResult(1), CancellationToken.None));
 
         time.Now += OdyseeCallExecutor.OpenDuration + TimeSpan.FromSeconds(1);

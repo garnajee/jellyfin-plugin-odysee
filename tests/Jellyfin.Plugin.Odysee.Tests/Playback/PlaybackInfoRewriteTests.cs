@@ -10,9 +10,9 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
 /// <summary>
-/// Réécriture de <c>PlaybackInfo</c> (ADR-003 §1, §7 ; V5 quater, V12 ; RS-M2) : aucune source Odysee avec
-/// <c>Path</c>, <c>RequiredHttpHeaders</c> ou <c>TranscodingUrl</c>, erreurs comprises ; instance partagée intacte ;
-/// éligibilité d'après la valeur calculée par le serveur avant réécriture.
+/// <c>PlaybackInfo</c> rewrite (ADR-003 §1, §7; V5 quater, V12; RS-M2): no Odysee source with
+/// <c>Path</c>, <c>RequiredHttpHeaders</c> or <c>TranscodingUrl</c>, errors included; shared instance left intact;
+/// eligibility based on the value computed by the server before the rewrite.
 /// </summary>
 public class PlaybackInfoRewriteTests
 {
@@ -62,7 +62,7 @@ public class PlaybackInfoRewriteTests
         Assert.False(source.SupportsDirectPlay);
         Assert.True(source.SupportsDirectStream);
         AssertScrubbed(response);
-        Assert.Equal("h264", source.MediaStreams[0].Codec); // codecs conservés
+        Assert.Equal("h264", source.MediaStreams[0].Codec); // codecs kept
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class PlaybackInfoRewriteTests
     [Fact]
     public void EarlyReturnWithAnErrorCode_IsStillScrubbed()
     {
-        // MediaInfoController L184-187 : retour anticipé avec ErrorCode, sources non retouchées par l'hôte.
+        // MediaInfoController L184-187: early return with ErrorCode, sources not touched by the host.
         var response = new PlaybackInfoResponse { ErrorCode = PlaybackErrorCode.NoCompatibleStream, MediaSources = new[] { ServerSource(true, true) } };
         PlaybackInfoFilter.Rewrite(response, null, PlaybackPathMode.Flags, _item, "https://media.example", null);
         Assert.Equal(PlaybackErrorCode.NoCompatibleStream, response.ErrorCode);

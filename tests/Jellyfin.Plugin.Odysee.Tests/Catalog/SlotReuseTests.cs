@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>Revue sécurité v0.2, M1 et F2 : un emplacement n'est jamais réutilisé avec les lignes ou registres d'un autre.</summary>
+/// <summary>Security review v0.2, M1 and F2: a slot is never reused with the rows or registries of another.</summary>
 public sealed class SlotReuseTests : IDisposable
 {
     private static readonly Guid Alice = PrivateFixture.Owner;
@@ -32,7 +32,7 @@ public sealed class SlotReuseTests : IDisposable
     [Fact]
     public void SaveFailure_CancelsTheAssignment_SoNoScopeIsReusedForAnotherUser()
     {
-        // Dossier du plugin remplacé par un fichier : l'écriture échoue, même pour root (sonde inversée).
+        // Plugin folder replaced by a file: the write fails, even for root (inverted probe).
         Directory.Delete(_slots.Directory, true);
         File.WriteAllText(_slots.Directory, "x");
 
@@ -45,7 +45,7 @@ public sealed class SlotReuseTests : IDisposable
         File.Delete(_slots.Directory);
         Assert.Equal(0, _slots.Store.GetOrAssign(Alice));
         var aliceScope = _slots.Store.Scope(0);
-        Assert.NotEqual(ItemIdentity.SlotScope(0, 1), aliceScope); // jamais « génération 1 » prévisible
+        Assert.NotEqual(ItemIdentity.SlotScope(0, 1), aliceScope); // never a predictable "generation 1"
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class SlotReuseTests : IDisposable
         Assert.NotEqual(first, second);
         Assert.NotEqual(first + 1, second);
         Assert.Equal(new[] { second, first }, _slots.Store.KnownGenerations(0));
-        Assert.Equal(new[] { second, first }, _slots.Open().KnownGenerations(0)); // persistées
+        Assert.Equal(new[] { second, first }, _slots.Open().KnownGenerations(0)); // persisted
     }
 
     [Fact]
@@ -71,8 +71,8 @@ public sealed class SlotReuseTests : IDisposable
         Assert.Equal(1, _slots.Store.GetOrAssign(Alice));
         Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[0].State);
 
-        _slots.Store.LeftoverProbe = _ => throw new InvalidOperationException("base pas prête");
-        Assert.Null(_slots.Store.GetOrAssign(Bob)); // échec fermé, aucun changement d'état
+        _slots.Store.LeftoverProbe = _ => throw new InvalidOperationException("database not ready");
+        Assert.Null(_slots.Store.GetOrAssign(Bob)); // fail closed, no state change
         Assert.Equal(SlotState.Purging, _slots.Store.Snapshot()[0].State);
         Assert.Null(_slots.Store.FindSlot(Bob));
     }
@@ -84,11 +84,11 @@ public sealed class SlotReuseTests : IDisposable
         using var retention = new RetentionRegistries(_slots.Directory, NullLogger<RetentionRegistry>.Instance, _ => scope);
         using var channels = new ChannelRegistries(_slots.Directory, NullLogger<ChannelRegistry>.Instance, _ => scope);
         retention.For(0).Touch(Claims.FreeId, Claims.Now);
-        channels.For(0).Touch(new string('c', 40), "Chaîne d'Alice", Claims.Now);
+        channels.For(0).Touch(new string('c', 40), "Alice's channel", Claims.Now);
         await retention.For(0).FlushAsync(default);
         await channels.For(0).FlushAsync(default);
 
-        // Fichiers restaurés ou purge manquée : un nouvel occupant (autre portée) n'en hérite pas.
+        // Restored files or missed purge: a new occupant (other scope) does not inherit them.
         scope = "s00gB";
         using (var reopenedRetention = new RetentionRegistries(_slots.Directory, NullLogger<RetentionRegistry>.Instance, _ => scope))
         using (var reopenedChannels = new ChannelRegistries(_slots.Directory, NullLogger<ChannelRegistry>.Instance, _ => scope))
@@ -97,11 +97,11 @@ public sealed class SlotReuseTests : IDisposable
             Assert.Equal(0, reopenedChannels.For(0).Count);
         }
 
-        // Instance en mémoire réutilisée : même règle.
+        // In-memory instance reused: same rule.
         Assert.Empty(retention.For(0).Claims);
         Assert.Equal(0, channels.For(0).Count);
 
-        // Fichier sans portée (antérieur à la revue) : jamais adopté.
+        // File without a scope (predating the review): never adopted.
         File.WriteAllText(Path.Combine(_slots.Directory, "retention-s01.json"), "{\"Generation\":3,\"Claims\":{\"" + Claims.FreeId + "\":1}}");
         Assert.Empty(retention.For(1).Claims);
     }
@@ -117,10 +117,10 @@ public sealed class SlotReuseTests : IDisposable
         var path = Path.Combine(_slots.Directory, ChannelRegistries.FileNameOf(0));
         var keptPath = Path.Combine(_slots.Directory, "retention-s00.json");
 
-        scope = null; // emplacement libéré
+        scope = null; // slot released
         Assert.True(await channels.DeleteAsync(0, default));
         Assert.True(await retention.DeleteAsync(0, default));
-        registry.Touch(new string('d', 40), "Requête en vol", Claims.Now); // vidage en Task.Run d'une requête en vol
+        registry.Touch(new string('d', 40), "In-flight request", Claims.Now); // flush in Task.Run of an in-flight request
         kept.Touch(Claims.FreeId, Claims.Now);
         await registry.FlushAsync(default);
         await kept.FlushAsync(default);
@@ -161,8 +161,8 @@ public sealed class SlotReuseTests : IDisposable
     }
 
     /// <summary>
-    /// Régression D1 (validation v0.2 en conteneur) : Jellyfin donne à l'entité canal un <c>ChannelId</c> égal à son
-    /// propre Id ; elle ne doit pas être vérifiée comme dossier fixe, sinon son propriétaire ne la voit plus.
+    /// Regression D1 (v0.2 validation in a container): Jellyfin gives the channel entity a <c>ChannelId</c> equal to its
+    /// own Id; it must not be verified as a fixed folder, otherwise its owner no longer sees it.
     /// </summary>
     [Fact]
     public void TheChannelEntityItself_IsVisibleToItsOwnerAndForeignToOthers()

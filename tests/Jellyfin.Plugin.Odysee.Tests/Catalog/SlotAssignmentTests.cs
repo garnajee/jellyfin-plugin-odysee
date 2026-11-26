@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>Revue sécurité v0.2, M3 : un emplacement n'est affecté que par la requête interactive d'un utilisateur autorisé.</summary>
+/// <summary>Security review v0.2, M3: a slot is assigned only by the interactive request of an authorized user.</summary>
 public sealed class SlotAssignmentTests : IDisposable
 {
     private static readonly Guid Alice = PrivateFixture.Owner;
@@ -35,18 +35,18 @@ public sealed class SlotAssignmentTests : IDisposable
     [Fact]
     public void BackgroundTasksAndOtherPrincipals_NeverAssignASlot()
     {
-        _http.HttpContext = null; // tâche de fond, « Actualiser les chaînes »
+        _http.HttpContext = null; // background task, "Refresh channels"
         Assert.Null(_assignment.SlotFor(Alice));
 
-        As(Bob); // requête d'un autre utilisateur (ou tâche lancée depuis sa requête) au nom d'Alice
+        As(Bob); // request of another user (or task launched from their request) on behalf of Alice
         Assert.Null(_assignment.SlotFor(Alice));
 
-        As(Guid.Empty); // clé API
+        As(Guid.Empty); // API key
         Assert.Null(_assignment.SlotFor(Alice));
 
         var unknown = Guid.NewGuid();
         As(unknown);
-        Assert.Null(_assignment.SlotFor(unknown)); // utilisateur inexistant
+        Assert.Null(_assignment.SlotFor(unknown)); // nonexistent user
 
         Assert.Equal(0, _slots.Store.GetStatus().Assigned);
     }
@@ -61,7 +61,23 @@ public sealed class SlotAssignmentTests : IDisposable
         _users[Alice].SetPermission(PermissionKind.IsDisabled, false);
         Assert.Equal(0, _assignment.SlotFor(Alice));
         _http.HttpContext = null;
-        Assert.Equal(0, _assignment.SlotFor(Alice)); // déjà affecté : le sien, sans nouvelle affectation
+        Assert.Equal(0, _assignment.SlotFor(Alice)); // already assigned: their own, without a new assignment
+    }
+
+    [Fact]
+    public void UserDisabledInOdysee_GetsNoSlot_EvenFromTheirOwnRequest_AndLosesAccessToAnExistingOne()
+    {
+        // v0.3.0: the path of the channel visibility and of the ody: search (SearchHost.SlotOf).
+        _slots.Disabled.Add(Bob);
+        As(Bob);
+        Assert.Null(_assignment.SlotFor(Bob));
+        Assert.Equal(0, _slots.Store.GetStatus().Assigned);
+
+        As(Alice);
+        Assert.Equal(0, _assignment.SlotFor(Alice));
+        _slots.Disabled.Add(Alice);
+        Assert.Null(_assignment.SlotFor(Alice)); // existing slot no longer usable (released and purged by the maintenance)
+        Assert.Equal(0, _slots.Store.FindAssignedSlot(Alice));
     }
 
     [Fact]
@@ -70,15 +86,15 @@ public sealed class SlotAssignmentTests : IDisposable
         var bob = _users[Bob];
         bob.SetPermission(PermissionKind.EnableAllChannels, false);
         As(Bob);
-        Assert.Null(_assignment.SlotFor(Bob)); // aucun canal autorisé
+        Assert.Null(_assignment.SlotFor(Bob)); // no authorized channel
 
         bob.SetPreference(PreferenceKind.EnabledChannels, new[] { _slots.ChannelDirectory.ChannelId(2) });
-        Assert.Equal(2, _assignment.SlotFor(Bob)); // seul l'emplacement dont le canal est autorisé
+        Assert.Equal(2, _assignment.SlotFor(Bob)); // only the slot whose channel is authorized
 
         var alice = _users[Alice];
         alice.SetPreference(PreferenceKind.BlockedChannels, new[] { _slots.ChannelDirectory.ChannelId(0) });
         As(Alice);
-        Assert.Equal(1, _assignment.SlotFor(Alice)); // canal bloqué évité
+        Assert.Equal(1, _assignment.SlotFor(Alice)); // blocked channel avoided
     }
 
     private static User NewUser(string name, Guid id)

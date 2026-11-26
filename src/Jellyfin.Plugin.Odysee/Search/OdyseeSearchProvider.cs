@@ -1,7 +1,7 @@
-// Fournisseur de recherche interne (fusionné avec SqlSearchProvider par SearchManager v12.4 L78-121, L266-297).
-// Découverte : ApplicationHost.FindParts → GetExports<ISearchProvider>() (v12.4 L748), injection par constructeur :
-// l'instance ne porte AUCUN état ; tout vit dans des singletons enregistrés par PluginServiceRegistrator. Aucun
-// paramètre ne dépend, même indirectement, de IChannelManager (ADR-002 §7, constat de démarrage du 2026-11-23).
+// Internal search provider (merged with SqlSearchProvider by SearchManager v12.4 L78-121, L266-297).
+// Discovery: ApplicationHost.FindParts -> GetExports<ISearchProvider>() (v12.4 L748), constructor injection:
+// the instance carries NO state; everything lives in singletons registered by PluginServiceRegistrator. No
+// parameter depends, even indirectly, on IChannelManager (ADR-002 §7, startup finding of 2026-11-23).
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,14 +20,14 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Search;
 
 /// <summary>
-/// Recherche Odysee (lighthouse) exposée dans la recherche globale de Jellyfin (ADR-002 §7 et §8).
+/// Odysee search (lighthouse) exposed in Jellyfin's global search (ADR-002 §7 and §8).
 /// </summary>
 public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 {
-    /// <summary>Attente maximale d'une recherche (ADR-002 §8) : couvre la création et le rafraîchissement des éléments.</summary>
+    /// <summary>Maximum wait of a search (ADR-002 §8): covers the creation and refresh of the items.</summary>
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(6);
 
-    /// <summary>Score maximal : modéré pour ne pas écraser les correspondances locales (SQL : 100/80/75/50).</summary>
+    /// <summary>Maximum score: moderate so as not to crush local matches (SQL: 100/80/75/50).</summary>
     internal const float MaxScore = 40f;
 
     private const int MinTermLength = 3;
@@ -49,16 +49,16 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     /// <summary>
     /// Initializes a new instance of the <see cref="OdyseeSearchProvider"/> class.
     /// </summary>
-    /// <param name="store">Dossiers de recherche en mémoire.</param>
-    /// <param name="materializer">Matérialisation.</param>
-    /// <param name="host">Opérations de l'hôte.</param>
-    /// <param name="principal">Identité de la requête.</param>
-    /// <param name="identity">Identité des éléments (recherche muette sans clé d'identité).</param>
-    /// <param name="lookup">Id du canal.</param>
-    /// <param name="metrics">Compteurs.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="time">Horloge.</param>
-    /// <param name="settings">Réglages (interrupteur général).</param>
+    /// <param name="store">In-memory search folders.</param>
+    /// <param name="materializer">Materialization.</param>
+    /// <param name="host">Host operations.</param>
+    /// <param name="principal">Request identity.</param>
+    /// <param name="identity">Item identity (silent search without an identity key).</param>
+    /// <param name="lookup">Channel Id.</param>
+    /// <param name="metrics">Counters.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="time">Clock.</param>
+    /// <param name="settings">Settings (master switch).</param>
     [ActivatorUtilitiesConstructor]
     public OdyseeSearchProvider(
         SearchFolderStore store,
@@ -112,12 +112,12 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     public MetadataPluginType Type => MetadataPluginType.SearchProvider;
 
     /// <inheritdoc />
-    public int Priority => 200; // après SqlSearchProvider (100)
+    public int Priority => 200; // after SqlSearchProvider (100)
 
     /// <inheritdoc />
     /// <remarks>
-    /// Préfixe obligatoire (v0.2.0 étape B) : sans <c>ody:</c> (réglable), faux, donc aucun appel Odysee ni élément
-    /// créé ; la recherche SQL de l'hôte reste seule. Compteur <see cref="PluginCounter.SearchPrefixMiss"/>.
+    /// Mandatory prefix (v0.2.0 step B): without <c>ody:</c> (configurable), false, hence no Odysee call or item
+    /// created; the host's SQL search stays alone. Counter <see cref="PluginCounter.SearchPrefixMiss"/>.
     /// </remarks>
     public bool CanSearch(SearchProviderQuery query)
     {
@@ -140,12 +140,12 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     }
 
     /// <summary>
-    /// Retire le préfixe de recherche Odysee d'un terme : insensible à la casse, espaces tolérés avant, dans et après le
-    /// préfixe (<c>ody:linux</c>, <c>  ODY : linux</c>).
+    /// Strips the Odysee search prefix from a term: case-insensitive, spaces tolerated before, inside and after the
+    /// prefix (<c>ody:linux</c>, <c>  ODY : linux</c>).
     /// </summary>
-    /// <param name="term">Terme brut.</param>
-    /// <param name="prefix">Préfixe (<c>ody:</c> par défaut).</param>
-    /// <returns>Le terme sans le préfixe (espaces de bord retirés), ou null si le terme ne commence pas par le préfixe.</returns>
+    /// <param name="term">Raw term.</param>
+    /// <param name="prefix">Prefix (<c>ody:</c> by default).</param>
+    /// <returns>The term without the prefix (edge spaces removed), or null if the term does not start with the prefix.</returns>
     public static string? StripPrefix(string? term, string prefix)
     {
         ArgumentException.ThrowIfNullOrEmpty(prefix);
@@ -174,23 +174,23 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     }
 
     /// <summary>
-    /// Filtre strict : le web lance ~7 requêtes /Items?searchTerm= en parallèle et Android TV ~15 ; on ne répond
-    /// qu'aux requêtes susceptibles d'afficher des vidéos de canal (type Jellyfin « Video »).
+    /// Strict filter: the web client fires ~7 /Items?searchTerm= requests in parallel and Android TV ~15; we answer
+    /// only requests likely to display channel videos (Jellyfin type "Video").
     /// </summary>
-    /// <param name="query">Requête.</param>
-    /// <param name="isOdyseeChannel">Indique si un Id est celui d'un canal privé du plugin.</param>
-    /// <returns>Vrai si éligible.</returns>
+    /// <param name="query">Query.</param>
+    /// <param name="isOdyseeChannel">Tells whether an Id is that of a private channel of the plugin.</param>
+    /// <returns>True if eligible.</returns>
     public static bool IsEligible(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel)
         => IsEligible(query, isOdyseeChannel, ConfigurationValidator.DefaultSearchPrefix);
 
     /// <summary>
-    /// Filtre strict avec préfixe : le terme doit commencer par <paramref name="prefix"/>, et ce qui suit compter au moins
-    /// 3 caractères.
+    /// Strict filter with prefix: the term must start with <paramref name="prefix"/>, and what follows must be at least
+    /// 3 characters.
     /// </summary>
-    /// <param name="query">Requête.</param>
-    /// <param name="isOdyseeChannel">Indique si un Id est celui d'un canal privé du plugin.</param>
-    /// <param name="prefix">Préfixe de recherche Odysee.</param>
-    /// <returns>Vrai si éligible.</returns>
+    /// <param name="query">Query.</param>
+    /// <param name="isOdyseeChannel">Tells whether an Id is that of a private channel of the plugin.</param>
+    /// <param name="prefix">Odysee search prefix.</param>
+    /// <returns>True if eligible.</returns>
     public static bool IsEligible(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel, string prefix)
     {
         ArgumentNullException.ThrowIfNull(isOdyseeChannel);
@@ -225,10 +225,10 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     }
 
     /// <summary>
-    /// Normalise un terme (minuscules, espaces compactés) ; null s'il est trop court.
+    /// Normalizes a term (lowercase, compacted spaces); null if too short.
     /// </summary>
-    /// <param name="term">Terme brut.</param>
-    /// <returns>Terme normalisé ou null.</returns>
+    /// <param name="term">Raw term.</param>
+    /// <returns>Normalized term or null.</returns>
     public static string? NormalizeTerm(string? term)
     {
         if (string.IsNullOrWhiteSpace(term))
@@ -246,11 +246,11 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     }
 
     /// <summary>
-    /// Terme de recherche conservé tel que saisi (casse d'origine, espaces compactés) : les URL et les Id de claim
-    /// y sont analysés avant toute mise en minuscules.
+    /// Search term kept as typed (original case, compacted spaces): URLs and claim Ids
+    /// are analyzed there before any lowercasing.
     /// </summary>
-    /// <param name="term">Terme brut.</param>
-    /// <returns>Le terme, ou null.</returns>
+    /// <param name="term">Raw term.</param>
+    /// <returns>The term, or null.</returns>
     internal static string? LookupTerm(string? term)
     {
         if (string.IsNullOrWhiteSpace(term))
@@ -264,39 +264,39 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 
     /// <inheritdoc />
     /// <remarks>
-    /// Ne lève JAMAIS, annulation comprise (RS-M4) : SearchManager journalise toute exception en Warning AVEC le terme
-    /// (<c>SearchManager.cs</c> L319-323). Rend la liste partielle disponible à l'échéance ou à l'annulation.
+    /// NEVER throws, cancellation included (RS-M4): SearchManager logs any exception as Warning WITH the term
+    /// (<c>SearchManager.cs</c> L319-323). Returns the partial list available at the deadline or on cancellation.
     /// </remarks>
     public async Task<IReadOnlyList<SearchResult>> SearchAsync(SearchProviderQuery query, CancellationToken cancellationToken)
     {
         SearchEntry? entry = null;
         try
         {
-            // Préfixe revérifié ici (SearchManager appelle CanSearch d'abord) : sans lui, ni quota, ni entrée, ni appel.
+            // Prefix re-checked here (SearchManager calls CanSearch first): without it, no quota, no entry, no call.
             var stripped = query is null ? null : StripPrefix(query.SearchTerm, Prefix);
             if (query is null || NormalizeTerm(stripped) is not { } term || LookupTerm(stripped) is not { } lookup || query.UserId is not Guid requested || requested == Guid.Empty || !IsActive || !_identity.IsAvailable)
             {
                 return Array.Empty<SearchResult>();
             }
 
-            // RS-M5 : identité lue dans le principal seul. userId de requête différent, clé API ou aucun contexte : anonyme.
+            // RS-M5: identity read from the principal only. Different request userId, API key or no context: anonymous.
             var principal = _principal.Resolve(out var reason);
             var effective = principal is Guid p && p == requested ? p : Guid.Empty;
             if (principal is not null && effective == Guid.Empty)
             {
-                reason = "userId différent";
+                reason = "different userId";
             }
 
-            _logger.LogDebug("Recherche Odysee : identité de recherche : {Identity} (raison : {Reason})", effective == Guid.Empty ? "anonyme" : "session", reason);
+            _logger.LogDebug("Odysee search: search identity: {Identity} (reason: {Reason})", effective == Guid.Empty ? "anonymous" : "session", reason);
 
-            // Contrôle d'accès (SearchManager ne filtre pas les fournisseurs internes) : toutes les identités en jeu.
+            // Access control (SearchManager does not filter internal providers): all identities involved.
             if (!_host.IsVisibleTo(requested) || (principal is Guid other && other != requested && !_host.IsVisibleTo(other)))
             {
                 return Array.Empty<SearchResult>();
             }
 
-            // Les résultats vivent dans le canal privé de l'utilisateur (ADR-002 §9) : identité de session obligatoire
-            // (plus de recherche anonyme), emplacement obligatoire (pool plein : aucun résultat).
+            // Results live in the user's private channel (ADR-002 §9): session identity required
+            // (no more anonymous search), slot required (pool full: no result).
             if (effective == Guid.Empty || _host.SlotOf(effective) is not { } slot)
             {
                 return Array.Empty<SearchResult>();
@@ -321,7 +321,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 
             try
             {
-                // L'entrée « en vol » n'est jamais retirée ici : seule la matérialisation la termine.
+                // The "in flight" entry is never removed here: only materialization ends it.
                 await entry.Done.Task.WaitAsync(_wait, _time, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception)
@@ -333,8 +333,8 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         }
         catch (Exception ex)
         {
-            // Jamais l'exception (elle peut porter le terme) : type et empreinte seulement.
-            _logger.LogDebug("Recherche Odysee : erreur ({Type}) [{Fingerprint}]", ex.GetType().Name, entry?.Fingerprint[..8]);
+            // Never the exception (it may carry the term): type and fingerprint only.
+            _logger.LogDebug("Odysee search: error ({Type}) [{Fingerprint}]", ex.GetType().Name, entry?.Fingerprint[..8]);
             return entry is null ? Array.Empty<SearchResult>() : Build(entry, query?.Limit);
         }
     }

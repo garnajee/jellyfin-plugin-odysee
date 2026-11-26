@@ -17,55 +17,62 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Historique Odysee d'un utilisateur (ADR-002 §9) : playlist Jellyfin PRIVÉE « Historique Odysee » tenue par le plugin
-/// par <see cref="IPlaylistManager"/> (VÉRIFIÉ spike v0.2 S6 : visible du seul propriétaire, persistante). Elle
-/// référence, la plus récente d'abord, toutes les vidéos du canal privé de l'utilisateur qu'il a commencées ou vues,
-/// quelle que soit leur origine (Tendances, Récents, Recherche, Conservées). Mise à jour après
-/// <c>UserDataSaved</c> (anti-rebond par emplacement) et reconstruite au démarrage puis toutes les 6 h.
+/// Odysee history of a user (ADR-002 §9): PRIVATE Jellyfin playlist "Odysee history" maintained by the plugin
+/// through <see cref="IPlaylistManager"/> (VERIFIED spike v0.2 S6: visible only to the owner, persistent). It
+/// references, most recent first, all the videos of the user's private channel that they started or watched,
+/// whatever their origin (Trending, Recent, Search, Kept). Updated after
+/// <c>UserDataSaved</c> (debounced per slot), after <see cref="HistoryResyncSignal"/> (a video recreated under "Kept":
+/// right away, then once more after <see cref="LateResync"/>) and rebuilt at startup then every 6 h.
 /// <para>
-/// <c>AddItemToPlaylistAsync</c> accepte l'élément du canal d'un autre utilisateur (spike S6) : seuls des éléments du
-/// canal de l'emplacement, authentiques pour sa portée, sont ajoutés.
+/// <c>AddItemToPlaylistAsync</c> accepts the item of another user's channel (spike S6): only items of the slot's
+/// channel, authentic for its scope, are added.
 /// </para>
 /// </summary>
 public sealed class HistoryPlaylistService : BackgroundService
 {
-    /// <summary>Nom de la playlist (neutre : il apparaît en clair sur le disque).</summary>
-    public const string PlaylistName = "Historique Odysee";
-
-    /// <summary>Nombre maximal de vidéos dans la playlist.</summary>
+    /// <summary>Maximum number of videos in the playlist.</summary>
     public const int MaxEntries = 200;
 
-    /// <summary>Anti-rebond après un enregistrement de données utilisateur.</summary>
+    /// <summary>Debounce after a user data save.</summary>
     public static readonly TimeSpan Debounce = TimeSpan.FromSeconds(10);
 
-    /// <summary>Période de reconstruction complète.</summary>
+    /// <summary>Period of the full rebuild.</summary>
     public static readonly TimeSpan Period = TimeSpan.FromHours(6);
+
+    /// <summary>
+    /// Second resynchronization after a <see cref="HistoryResyncSignal"/>: the user data of a recreated video (same Id)
+    /// is reattached by the metadata refresh the host queues after creating it (<c>ChannelManager.cs</c> L1187-1190,
+    /// <c>MetadataService.SaveItemAsync</c> L312-318, v12.4), which may complete after the first, debounced pass.
+    /// </summary>
+    public static readonly TimeSpan LateResync = TimeSpan.FromMinutes(2);
 
     private readonly IHistoryHost _host;
     private readonly PrivateChannelDirectory _directory;
     private readonly IUserDataManager _userDataManager;
-    private readonly ILibraryManager? _libraryManager;
+    private readonly HistoryResyncSignal? _resync;
     private readonly ILogger<HistoryPlaylistService> _logger;
     private readonly TimeProvider _time;
     private readonly IOdyseeSettings? _settings;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
     private readonly int[] _pending = new int[Domain.ItemIdentity.MaxSlots];
+    private readonly int[] _latePending = new int[Domain.ItemIdentity.MaxSlots];
+    private string? _language;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HistoryPlaylistService"/> class.
     /// </summary>
-    /// <param name="host">Opérations de l'hôte.</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="userDataManager">Données utilisateur (événement).</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="time">Horloge.</param>
-    /// <param name="settings">Réglages.</param>
-    /// <param name="libraryManager">Bibliothèque : une vidéo recréée (Conservées) ou rafraîchie (UserData rattachées)
-    /// redéclenche la mise à jour, car la suppression d'un élément le retire des playlists.</param>
-    public HistoryPlaylistService(IHistoryHost host, PrivateChannelDirectory directory, IUserDataManager userDataManager, ILogger<HistoryPlaylistService> logger, TimeProvider time, IOdyseeSettings? settings = null, ILibraryManager? libraryManager = null)
+    /// <param name="host">Host operations.</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="userDataManager">User data (event).</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="time">Clock.</param>
+    /// <param name="settings">Settings.</param>
+    /// <param name="resync">Resynchronization requests: a video recreated under "Kept" triggers the update again, because
+    /// deleting an item removes it from playlists (the host raises no library event for channel items).</param>
+    public HistoryPlaylistService(IHistoryHost host, PrivateChannelDirectory directory, IUserDataManager userDataManager, ILogger<HistoryPlaylistService> logger, TimeProvider time, IOdyseeSettings? settings = null, HistoryResyncSignal? resync = null)
     {
-        _libraryManager = libraryManager;
+        _resync = resync;
         _host = host;
         _directory = directory;
         _userDataManager = userDataManager;
@@ -74,19 +81,39 @@ public sealed class HistoryPlaylistService : BackgroundService
         _settings = settings;
     }
 
-    /// <summary>Gets la dernière mise à jour planifiée (tests).</summary>
+    /// <summary>Gets the last scheduled update (tests).</summary>
     internal Task? LastScheduled { get; private set; }
+
+    /// <summary>Gets the last scheduled late resynchronization (tests).</summary>
+    internal Task? LastLateScheduled { get; private set; }
+
+    /// <summary>
+    /// Name of the playlist in the configured language (neutral: it appears in clear on disk).
+    /// </summary>
+    /// <param name="language">Language (null: English).</param>
+    /// <returns>The name.</returns>
+    public static string PlaylistName(string? language) => Domain.PluginText.Get(language, Domain.TextKey.HistoryPlaylist);
+
+    /// <summary>
+    /// Indicates whether a name is one the plugin gave to the playlist (any language): a name chosen by the user is never
+    /// replaced.
+    /// </summary>
+    /// <param name="name">Current name.</param>
+    /// <returns>True if the plugin may rename it.</returns>
+    internal static bool IsPluginName(string? name)
+        => name is not null && Domain.PluginText.Languages.Any(l => string.Equals(name, PlaylistName(l), StringComparison.Ordinal));
 
     /// <inheritdoc />
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved += OnUserDataSaved;
-        if (_libraryManager is not null)
+        if (_resync is not null)
         {
-            _libraryManager.ItemAdded += OnItemChanged;
-            _libraryManager.ItemUpdated += OnItemChanged;
+            _resync.Requested += OnResyncRequested;
         }
 
+        _language = _settings?.Language;
+        ConfigurationEvents.Applied += OnConfigurationApplied;
         return base.StartAsync(cancellationToken);
     }
 
@@ -94,12 +121,12 @@ public sealed class HistoryPlaylistService : BackgroundService
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         _userDataManager.UserDataSaved -= OnUserDataSaved;
-        if (_libraryManager is not null)
+        if (_resync is not null)
         {
-            _libraryManager.ItemAdded -= OnItemChanged;
-            _libraryManager.ItemUpdated -= OnItemChanged;
+            _resync.Requested -= OnResyncRequested;
         }
 
+        ConfigurationEvents.Applied -= OnConfigurationApplied;
         await _stopping.CancelAsync().ConfigureAwait(false);
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -113,9 +140,9 @@ public sealed class HistoryPlaylistService : BackgroundService
     }
 
     /// <summary>
-    /// Planifie la mise à jour de l'historique d'un emplacement (anti-rebond).
+    /// Schedules the history update of a slot (debounced).
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
+    /// <param name="slot">Slot.</param>
     internal void Schedule(int slot)
     {
         if (Interlocked.Exchange(ref _pending[slot], 1) == 1)
@@ -133,17 +160,51 @@ public sealed class HistoryPlaylistService : BackgroundService
             }
             catch (OperationCanceledException)
             {
-                // Arrêt du serveur.
+                // Server shutdown.
             }
         });
     }
 
     /// <summary>
-    /// Met la playlist d'un emplacement en accord avec l'activité de son propriétaire ; ne lève jamais.
+    /// Resynchronizes a slot after its stored videos changed: debounced pass now, then a single later pass
+    /// (<see cref="LateResync"/>) once the host has reattached the user data of recreated videos.
     /// </summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Vrai si la playlist a été créée ou modifiée.</returns>
+    /// <param name="slot">Slot.</param>
+    internal void RequestResync(int slot)
+    {
+        if (slot < 0 || slot >= _pending.Length || _directory.Slots.Scope(slot) is null)
+        {
+            return;
+        }
+
+        _logger.LogDebug("Odysee history of slot {Slot}: resynchronization requested", slot);
+        Schedule(slot);
+        if (Interlocked.Exchange(ref _latePending[slot], 1) == 1)
+        {
+            return;
+        }
+
+        LastLateScheduled = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(LateResync, _time, _stopping.Token).ConfigureAwait(false);
+                Interlocked.Exchange(ref _latePending[slot], 0);
+                Schedule(slot);
+            }
+            catch (OperationCanceledException)
+            {
+                // Server shutdown.
+            }
+        });
+    }
+
+    /// <summary>
+    /// Brings the playlist of a slot in line with the activity of its owner; never throws.
+    /// </summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>True if the playlist was created or modified.</returns>
     public async Task<bool> SyncAsync(int slot, CancellationToken cancellationToken)
     {
         if (_settings is { Enabled: false })
@@ -160,6 +221,7 @@ public sealed class HistoryPlaylistService : BackgroundService
             }
 
             var desired = _host.GetWatched(slot, owner).Take(MaxEntries).ToList();
+            _logger.LogDebug("Odysee history of slot {Slot}: {Count} watched videos", slot, desired.Count);
             var known = _directory.Slots.Snapshot()[slot].PlaylistId;
             var current = known is { } id ? _host.GetPlaylistEntries(id, owner) : null;
             if (current is null)
@@ -169,24 +231,36 @@ public sealed class HistoryPlaylistService : BackgroundService
                     return false;
                 }
 
-                var created = await _host.CreatePlaylistAsync(owner, desired).ConfigureAwait(false);
+                var created = await _host.CreatePlaylistAsync(owner, desired, PlaylistName(_settings?.Language)).ConfigureAwait(false);
                 _directory.Slots.SetPlaylist(slot, created);
-                _logger.LogInformation("Historique Odysee créé pour l'emplacement {Slot} : {Count} vidéos", slot, desired.Count);
+                _logger.LogInformation("Odysee history created for slot {Slot}: {Count} videos", slot, desired.Count);
                 return true;
+            }
+
+            // Language change (v0.3.0): renamed in place (same playlist, same Id), only if the name is still one the plugin
+            // gave; checked before the unchanged-entries shortcut.
+            var renamed = false;
+            var name = PlaylistName(_settings?.Language);
+            if (_host.GetPlaylistName(known!.Value, owner) is { } currentName && IsPluginName(currentName)
+                && !string.Equals(currentName, name, StringComparison.Ordinal))
+            {
+                await _host.RenamePlaylistAsync(known.Value, owner, name).ConfigureAwait(false);
+                _logger.LogInformation("Odysee history of slot {Slot} renamed for the configured language", slot);
+                renamed = true;
             }
 
             if (current.SequenceEqual(desired))
             {
-                return false;
+                return renamed;
             }
 
             await _host.ReplaceEntriesAsync(known!.Value, owner, current, desired).ConfigureAwait(false);
-            _logger.LogDebug("Historique Odysee de l'emplacement {Slot} mis à jour : {Count} vidéos", slot, desired.Count);
+            _logger.LogDebug("Odysee history of slot {Slot} updated: {Count} videos", slot, desired.Count);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning("Historique Odysee non mis à jour ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Odysee history not updated ({ErrorType})", ex.GetType().Name);
             return false;
         }
         finally
@@ -213,24 +287,40 @@ public sealed class HistoryPlaylistService : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // Arrêt du serveur.
+            // Server shutdown.
         }
     }
 
-    private void OnItemChanged(object? sender, ItemChangeEventArgs e)
+    private void OnConfigurationApplied(object? sender, EventArgs e)
     {
         try
         {
-            if (e.Item is { IsFolder: false } item
-                && _directory.SlotOfChannel(item.ChannelId) is { } slot
-                && _directory.Slots.Scope(slot) is not null)
+            var language = _settings?.Language;
+            if (string.Equals(Interlocked.Exchange(ref _language, language), language, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            foreach (var slot in _directory.Slots.Snapshot().Where(s => s.State == SlotState.Assigned).Select(s => s.Slot))
             {
                 Schedule(slot);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogWarning("Historique Odysee : événement ignoré ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Odysee history: language change ignored ({ErrorType})", ex.GetType().Name);
+        }
+    }
+
+    private void OnResyncRequested(object? sender, HistoryResyncEventArgs e)
+    {
+        try
+        {
+            RequestResync(e.Slot);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _logger.LogWarning("Odysee history: resynchronization request ignored ({ErrorType})", ex.GetType().Name);
         }
     }
 
@@ -247,47 +337,61 @@ public sealed class HistoryPlaylistService : BackgroundService
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            _logger.LogWarning("Historique Odysee : événement ignoré ({ErrorType})", ex.GetType().Name);
+            _logger.LogWarning("Odysee history: event ignored ({ErrorType})", ex.GetType().Name);
         }
     }
 }
 
-/// <summary>Opérations de l'hôte pour l'historique (API officielles seulement).</summary>
+/// <summary>Host operations for the history (official APIs only).</summary>
 public interface IHistoryHost
 {
-    /// <summary>Propriétaire d'un emplacement parmi les utilisateurs existants.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <returns>L'Id, ou null.</returns>
+    /// <summary>Owner of a slot among the existing users.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <returns>The Id, or null.</returns>
     Guid? FindOwner(int slot);
 
-    /// <summary>Vidéos authentiques du canal de l'emplacement commencées ou vues par le propriétaire, la plus récente d'abord.</summary>
-    /// <param name="slot">Emplacement.</param>
-    /// <param name="owner">Propriétaire.</param>
-    /// <returns>Les Id.</returns>
+    /// <summary>Authentic videos of the slot's channel started or watched by the owner, most recent first.</summary>
+    /// <param name="slot">Slot.</param>
+    /// <param name="owner">Owner.</param>
+    /// <returns>The Ids.</returns>
     IReadOnlyList<Guid> GetWatched(int slot, Guid owner);
 
-    /// <summary>Entrées d'une playlist du propriétaire (null si elle n'existe plus ou ne lui appartient pas).</summary>
+    /// <summary>Entries of a playlist of the owner (null if it no longer exists or is not theirs).</summary>
     /// <param name="playlistId">Playlist.</param>
-    /// <param name="owner">Propriétaire.</param>
-    /// <returns>Les Id des éléments, dans l'ordre.</returns>
+    /// <param name="owner">Owner.</param>
+    /// <returns>The Ids of the items, in order.</returns>
     IReadOnlyList<Guid>? GetPlaylistEntries(Guid playlistId, Guid owner);
 
-    /// <summary>Crée la playlist privée.</summary>
-    /// <param name="owner">Propriétaire.</param>
-    /// <param name="items">Éléments, dans l'ordre.</param>
-    /// <returns>L'Id de la playlist.</returns>
-    Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items);
+    /// <summary>Creates the private playlist.</summary>
+    /// <param name="owner">Owner.</param>
+    /// <param name="items">Items, in order.</param>
+    /// <param name="name">Name in the configured language.</param>
+    /// <returns>The Id of the playlist.</returns>
+    Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name);
 
-    /// <summary>Remplace les entrées de la playlist.</summary>
+    /// <summary>Name of a playlist of the owner (null if it no longer exists or is not theirs).</summary>
     /// <param name="playlistId">Playlist.</param>
-    /// <param name="owner">Propriétaire.</param>
-    /// <param name="current">Entrées actuelles.</param>
-    /// <param name="desired">Entrées voulues.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="owner">Owner.</param>
+    /// <returns>The name, or null.</returns>
+    string? GetPlaylistName(Guid playlistId, Guid owner);
+
+    /// <summary>Renames a playlist of the owner in place (same Id).</summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <param name="owner">Owner.</param>
+    /// <param name="name">New name.</param>
+    /// <returns>A task.</returns>
+    Task RenamePlaylistAsync(Guid playlistId, Guid owner, string name);
+
+    /// <summary>Replaces the entries of the playlist.</summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <param name="owner">Owner.</param>
+    /// <param name="current">Current entries.</param>
+    /// <param name="desired">Desired entries.</param>
+    /// <returns>A task.</returns>
     Task ReplaceEntriesAsync(Guid playlistId, Guid owner, IReadOnlyList<Guid> current, IReadOnlyList<Guid> desired);
 }
 
-/// <summary>Implémentation sur <see cref="IPlaylistManager"/>, <see cref="ILibraryManager"/> et les données utilisateur.</summary>
+/// <summary>Implementation on <see cref="IPlaylistManager"/>, <see cref="ILibraryManager"/> and user data.</summary>
 public sealed class HistoryHost : IHistoryHost
 {
     private readonly ILibraryManager _libraryManager;
@@ -302,14 +406,14 @@ public sealed class HistoryHost : IHistoryHost
     /// <summary>
     /// Initializes a new instance of the <see cref="HistoryHost"/> class.
     /// </summary>
-    /// <param name="libraryManager">Bibliothèque.</param>
-    /// <param name="userManager">Utilisateurs.</param>
-    /// <param name="userDataManager">Données utilisateur.</param>
+    /// <param name="libraryManager">Library.</param>
+    /// <param name="userManager">Users.</param>
+    /// <param name="userDataManager">User data.</param>
     /// <param name="playlists">Playlists.</param>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="lister">Propriétaires des emplacements.</param>
-    /// <param name="lookup">Portée des éléments.</param>
-    /// <param name="verifier">Authenticité des éléments.</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="lister">Slot owners.</param>
+    /// <param name="lookup">Item scope.</param>
+    /// <param name="verifier">Item authenticity.</param>
     public HistoryHost(
         ILibraryManager libraryManager,
         IUserManager userManager,
@@ -342,25 +446,25 @@ public sealed class HistoryHost : IHistoryHost
         }
 
         var channelId = _directory.ChannelId(slot);
-        var watched = new List<(Guid Id, DateTime When)>();
-        foreach (var item in _libraryManager.GetItemList(new InternalItemsQuery
+        var candidates = _libraryManager.GetItemList(new InternalItemsQuery
         {
             ChannelIds = new[] { channelId },
             IncludeItemTypes = new[] { BaseItemKind.Video },
             Recursive = true,
-        }))
-        {
-            if (item.IsFolder || item.ChannelId != channelId
-                || !item.ProviderIds.TryGetValue(Domain.ItemIdentity.ProviderKey, out var claimId)
-                || !_verifier.IsAuthentic(item.ExternalId, claimId, scope))
-            {
-                continue;
-            }
+        }).Where(item => !item.IsFolder && item.ChannelId == channelId
+            && item.ProviderIds.TryGetValue(Domain.ItemIdentity.ProviderKey, out var claimId)
+            && _verifier.IsAuthentic(item.ExternalId, claimId, scope)).ToList();
 
-            var data = _userDataManager.GetUserData(user, item);
-            if (data is not null && (data.PlaybackPositionTicks > 0 || data.Played))
+        // GetUserDataBatch, not GetUserData: GetUserData reads only the rows held by the item object
+        // (UserDataManager.cs L369-375, v12.4), which are missing on a video the host recreated (same Id) until another
+        // user data save; the batch reads its cache, then the database (L197-259), where the host reattached them (O2).
+        var data = candidates.Count == 0 ? new Dictionary<Guid, UserItemData>() : _userDataManager.GetUserDataBatch(candidates, user);
+        var watched = new List<(Guid Id, DateTime When)>();
+        foreach (var item in candidates)
+        {
+            if (data.TryGetValue(item.Id, out var userData) && (userData.PlaybackPositionTicks > 0 || userData.Played))
             {
-                watched.Add((item.Id, data.LastPlayedDate ?? DateTime.MinValue));
+                watched.Add((item.Id, userData.LastPlayedDate ?? DateTime.MinValue));
             }
         }
 
@@ -368,17 +472,25 @@ public sealed class HistoryHost : IHistoryHost
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Read like <c>GET /Playlists/{id}/Items</c> does (<c>IPlaylistManager.GetPlaylistForUser</c>, a database query,
+    /// <c>PlaylistsController.cs</c> L525-541, v12.4), not through the cached object of <c>GetItemById</c>: deleting a
+    /// video removes its link from the database but not from that cached object, so a video recreated with the same Id
+    /// (Kept) looked still present and was never added back (container validation, O2).
+    /// </remarks>
     public IReadOnlyList<Guid>? GetPlaylistEntries(Guid playlistId, Guid owner)
-        => _libraryManager.GetItemById(playlistId) is Playlist playlist && playlist.OwnerUserId == owner
-            ? playlist.LinkedChildren.Where(c => c.ItemId is not null).Select(c => c.ItemId!.Value).ToList()
-            : null;
+    {
+        var playlist = _playlists.GetPlaylistForUser(playlistId, owner) as Playlist
+            ?? _libraryManager.GetItemById(playlistId) as Playlist;
+        return playlist is not null && playlist.OwnerUserId == owner ? LinkedIds(playlist) : null;
+    }
 
     /// <inheritdoc />
-    public async Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items)
+    public async Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name)
     {
         var result = await _playlists.CreatePlaylist(new PlaylistCreationRequest
         {
-            Name = HistoryPlaylistService.PlaylistName,
+            Name = name,
             ItemIdList = OwnItems(owner, items),
             MediaType = MediaType.Video,
             UserId = owner,
@@ -389,12 +501,31 @@ public sealed class HistoryHost : IHistoryHost
     }
 
     /// <inheritdoc />
+    public string? GetPlaylistName(Guid playlistId, Guid owner)
+        => _libraryManager.GetItemById(playlistId) is Playlist playlist && playlist.OwnerUserId == owner ? playlist.Name : null;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <c>IPlaylistManager.UpdatePlaylist</c> with only <c>Name</c> set (<c>IPlaylistManager.cs</c> L34,
+    /// <c>PlaylistManager.cs</c> L604-638, v12.4): entries, shares and visibility unchanged.
+    /// </remarks>
+    public Task RenamePlaylistAsync(Guid playlistId, Guid owner, string name)
+        => _playlists.UpdatePlaylist(new PlaylistUpdateRequest { Id = playlistId, UserId = owner, Name = name });
+
+    /// <inheritdoc />
     public async Task ReplaceEntriesAsync(Guid playlistId, Guid owner, IReadOnlyList<Guid> current, IReadOnlyList<Guid> desired)
     {
         var id = playlistId.ToString("N", CultureInfo.InvariantCulture);
-        if (current.Count > 0)
+
+        // RemoveItemFromPlaylistAsync edits the cached object of GetItemById (PlaylistManager.cs L276-293, v12.4), which may
+        // still hold links the database no longer has (see GetPlaylistEntries): they are removed too, never duplicated.
+        var cached = _libraryManager.GetItemById(playlistId) is Playlist playlist && playlist.OwnerUserId == owner
+            ? LinkedIds(playlist)
+            : new List<Guid>();
+        var removals = current.Concat(cached).Distinct().ToList();
+        if (removals.Count > 0)
         {
-            await _playlists.RemoveItemFromPlaylistAsync(id, current.Select(c => c.ToString("N", CultureInfo.InvariantCulture)).ToList()).ConfigureAwait(false);
+            await _playlists.RemoveItemFromPlaylistAsync(id, removals.Select(c => c.ToString("N", CultureInfo.InvariantCulture)).ToList()).ConfigureAwait(false);
         }
 
         var own = OwnItems(owner, desired);
@@ -404,7 +535,10 @@ public sealed class HistoryHost : IHistoryHost
         }
     }
 
-    // Défense en profondeur : seuls les éléments du canal privé du propriétaire (spike S6).
+    private static List<Guid> LinkedIds(Playlist playlist)
+        => playlist.LinkedChildren.Where(c => c.ItemId is not null).Select(c => c.ItemId!.Value).ToList();
+
+    // Defense in depth: only items of the owner's private channel (spike S6).
     private List<Guid> OwnItems(Guid owner, IReadOnlyList<Guid> items)
         => items.Where(id => _lookup.GetOdyseeItem(id) is { } item && !_directory.IsForeign(_directory.SlotOfItem(item), owner)).ToList();
 }

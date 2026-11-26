@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Images;
 
-/// <summary>Fabrique d'en-têtes d'images minimaux (non décodables, suffisants pour l'inspection d'en-tête).</summary>
+/// <summary>Factory of minimal image headers (not decodable, sufficient for header inspection).</summary>
 internal static class ImageBuilders
 {
     public static byte[] Png(uint width, uint height)
@@ -75,16 +75,16 @@ internal static class ImageBuilders
         return data;
     }
 
-    /// <summary>GIF : écran logique, puis une image par entrée de <paramref name="frames"/>.</summary>
+    /// <summary>GIF: logical screen, then one image per entry of <paramref name="frames"/>.</summary>
     public static byte[] Gif(ushort screenWidth, ushort screenHeight, IReadOnlyList<(ushort W, ushort H)> frames, bool terminate = true)
     {
         var bytes = new List<byte>("GIF89a"u8.ToArray());
         bytes.AddRange([(byte)screenWidth, (byte)(screenWidth >> 8), (byte)screenHeight, (byte)(screenHeight >> 8), 0x00, 0, 0]);
         foreach (var (w, h) in frames)
         {
-            // Extension de contrôle graphique : 21 F9 04 <4 octets> 00.
+            // Graphic control extension: 21 F9 04 <4 bytes> 00.
             bytes.AddRange([0x21, 0xF9, 0x04, 0, 0, 0, 0, 0x00]);
-            // Descripteur d'image : 2C x y largeur hauteur drapeaux, taille LZW, un sous-bloc de 2 octets, terminateur.
+            // Image descriptor: 2C x y width height flags, LZW size, one 2-byte sub-block, terminator.
             bytes.AddRange([0x2C, 0, 0, 0, 0, (byte)w, (byte)(w >> 8), (byte)h, (byte)(h >> 8), 0x00, 0x02, 0x02, 0x44, 0x01, 0x00]);
         }
 

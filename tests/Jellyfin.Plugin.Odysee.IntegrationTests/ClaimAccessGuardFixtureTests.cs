@@ -16,13 +16,13 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.IntegrationTests;
 
 /// <summary>
-/// Garde financière rejouée sur des réponses <c>claim_search</c> réelles anonymisées (capture du 2026-11-22,
-/// <c>tests/fixtures/odysee/</c>), et preuve par gestionnaire HTTP espion qu'aucun appel RSS ni <c>get</c> n'est émis
-/// pour un claim protégé (ADR-002 V9, ADR-003 V9, ADR-008 §2).
+/// Financial guard replayed on real anonymized <c>claim_search</c> responses (capture of 2026-11-22,
+/// <c>tests/fixtures/odysee/</c>), and proof by a spy HTTP handler that no RSS call nor <c>get</c> is issued
+/// for a protected claim (ADR-002 V9, ADR-003 V9, ADR-008 §2).
 /// </summary>
 public class ClaimAccessGuardFixtureTests
 {
-    /// <summary>Instant de la capture : les dates de publication des fixtures sont évaluées à cet instant.</summary>
+    /// <summary>Capture instant: the fixtures' publication dates are evaluated at this instant.</summary>
     private static readonly DateTimeOffset _capturedAt = new(2026, 11, 22, 20, 12, 30, TimeSpan.Zero);
 
     [Theory]
@@ -43,8 +43,8 @@ public class ClaimAccessGuardFixtureTests
     [Fact]
     public void PaidFixture_IsAnLbcFeeAboveZero()
     {
-        // Le test de mutation du contrôle de prix n'a de sens que si la fixture payante porte bien un « fee » LBC > 0
-        // (le paiement fiat c:purchase laisse « fee » absent).
+        // The price-check mutation test only makes sense if the paid fixture really carries an LBC "fee" > 0
+        // (the fiat c:purchase payment leaves "fee" absent).
         var fee = Fixtures.SingleClaim("claim_search.paid.json").Value!.Fee!;
         Assert.Equal("LBC", fee.Currency);
         Assert.True(decimal.Parse(fee.Amount.GetString()!, System.Globalization.CultureInfo.InvariantCulture) > 0);
@@ -53,7 +53,7 @@ public class ClaimAccessGuardFixtureTests
     [Fact]
     public void FreeFixture_HasAPastScheduledShowTag_AndStaysPlayable()
     {
-        // Constat réel : un claim gratuit publié porte c:scheduled:show ; seule une date future ou illisible le refuse.
+        // Real-world finding: a published free claim carries c:scheduled:show; only a future or unreadable date refuses it.
         var claim = Fixtures.SingleClaim("claim_search.free.json");
         Assert.Contains("c:scheduled:show", claim.Value!.Tags!);
         Assert.True(ClaimAccessGuard.Evaluate(claim, _capturedAt).IsAllowed);
@@ -100,8 +100,8 @@ public class ClaimAccessGuardFixtureTests
     }
 
     /// <summary>
-    /// Cas sans capture réelle (location, non répertorié, programmé) : DÉRIVÉS EN MÉMOIRE de la fixture réelle d'un
-    /// claim gratuit, dont on ne change que les tags ou la date (étiquetés « dérivés », pas capturés).
+    /// Cases without a real capture (rental, unlisted, scheduled): DERIVED IN MEMORY from the real fixture of a
+    /// free claim, changing only the tags or the date (labelled "derived", not captured).
     /// </summary>
     public static TheoryData<string, ClaimAccessReason> DerivedProtectedCases() => new()
     {
@@ -141,7 +141,7 @@ public class ClaimAccessGuardFixtureTests
 
         var result = await resolver.ResolveAsync(claim.ClaimId!, CancellationToken.None);
 
-        // La raison exacte exclut un refus pour une cause étrangère (aller-retour JSON du claim dérivé).
+        // The exact reason rules out a refusal for an unrelated cause (JSON round trip of the derived claim).
         Assert.Equal(reason, result.Reason);
         Assert.NotEqual(SignedUrlStatus.Ok, result.Status);
         Assert.Null(result.Url);
@@ -210,7 +210,7 @@ public class ClaimAccessGuardFixtureTests
         return (new ReservedResolver(resolver, limiter), spy);
     }
 
-    /// <summary>Résolution avec une réservation déjà faite (budget disponible) : seule la garde peut refuser.</summary>
+    /// <summary>Resolution with a reservation already made (budget available): only the guard can refuse.</summary>
     private sealed record ReservedResolver(SignedUrlResolver Inner, RateLimiter Limiter)
     {
         public Task<SignedUrlResult> ResolveAsync(string claimId, CancellationToken cancellationToken)

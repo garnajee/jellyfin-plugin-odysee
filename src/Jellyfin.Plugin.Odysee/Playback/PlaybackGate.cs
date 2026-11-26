@@ -12,36 +12,36 @@ using Microsoft.AspNetCore.Http;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
 
-/// <summary>Élément Odysee authentique visé par une requête.</summary>
-/// <param name="Item">Élément de la bibliothèque.</param>
-/// <param name="ClaimId">Claim (de <c>ProviderIds</c>, Id externe vérifié par HMAC).</param>
-/// <param name="Unavailable">Élément affiché comme indisponible (payant, membres, location ; A5).</param>
+/// <summary>Authentic Odysee item targeted by a request.</summary>
+/// <param name="Item">Library item.</param>
+/// <param name="ClaimId">Claim (from <c>ProviderIds</c>, external Id verified by HMAC).</param>
+/// <param name="Unavailable">Item shown as unavailable (paid, members, rental; A5).</param>
 public sealed record OdyseeTarget(BaseItem Item, string ClaimId, bool Unavailable);
 
-/// <summary>Issue notée pendant une requête (rappel dynamique) pour la réponse <c>PlaybackInfo</c>.</summary>
+/// <summary>Outcome noted during a request (dynamic callback) for the <c>PlaybackInfo</c> response.</summary>
 public enum PlaybackOutcome
 {
-    /// <summary>Rien à signaler.</summary>
+    /// <summary>Nothing to report.</summary>
     None,
 
-    /// <summary>Claim refusé par la garde : <c>NotAllowed</c>.</summary>
+    /// <summary>Claim refused by the guard: <c>NotAllowed</c>.</summary>
     GuardRefused,
 
-    /// <summary>429 d'Odysee ou budget gelé : <c>RateLimitExceeded</c>.</summary>
+    /// <summary>Odysee 429 or frozen budget: <c>RateLimitExceeded</c>.</summary>
     RateLimited,
 }
 
 /// <summary>
-/// Point commun des filtres et du rappel dynamique : identification d'un élément Odysee authentique (RS-F6, RS-M3),
-/// identité de l'appelant lue uniquement dans le principal (RS-M5), empreinte d'utilisateur pour le budget et les
-/// statistiques, mémoire des refus de la garde (la liste vide du rappel reste 5 min dans le cache de l'hôte).
+/// Common point of the filters and the dynamic callback: identification of an authentic Odysee item (RS-F6, RS-M3),
+/// caller identity read only from the principal (RS-M5), user fingerprint for the budget and the
+/// statistics, memory of guard refusals (the callback's empty list stays 5 min in the host's cache).
 /// </summary>
 public sealed class PlaybackGate : IDisposable
 {
-    /// <summary>Clé de <c>HttpContext.Items</c> portant l'issue notée par le rappel.</summary>
+    /// <summary>Key of <c>HttpContext.Items</c> carrying the outcome noted by the callback.</summary>
     public const string OutcomeItemKey = "Odysee.Playback.Outcome";
 
-    /// <summary>Durée de mémoire d'un refus de la garde (supérieure aux 5 min du cache de l'hôte).</summary>
+    /// <summary>How long a guard refusal is remembered (longer than the host cache's 5 min).</summary>
     public static readonly TimeSpan RefusalMemory = TimeSpan.FromMinutes(10);
 
     private readonly OdyseeItemLookup _lookup;
@@ -54,9 +54,9 @@ public sealed class PlaybackGate : IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="PlaybackGate"/> class.
     /// </summary>
-    /// <param name="lookup">Recherche d'éléments Odysee.</param>
-    /// <param name="verifier">Vérification des Id externes.</param>
-    /// <param name="time">Horloge (null = système).</param>
+    /// <param name="lookup">Odysee item lookup.</param>
+    /// <param name="verifier">External Id verification.</param>
+    /// <param name="time">Clock (null = system).</param>
     public PlaybackGate(OdyseeItemLookup lookup, IItemIdentityVerifier verifier, TimeProvider? time = null)
     {
         _lookup = lookup;
@@ -65,41 +65,41 @@ public sealed class PlaybackGate : IDisposable
     }
 
     /// <summary>
-    /// Élément Odysee par son Id interne (argument d'action lié).
+    /// Odysee item by its internal Id (bound action argument).
     /// </summary>
     /// <param name="itemId">Id.</param>
-    /// <returns>La cible, ou null si l'élément n'est pas un élément Odysee authentique.</returns>
+    /// <returns>The target, or null if the item is not an authentic Odysee item.</returns>
     public OdyseeTarget? FromItemId(Guid itemId) => ToTarget(_lookup.GetOdyseeItem(itemId));
 
     /// <summary>
-    /// Élément Odysee par son Id externe (rappel dynamique).
+    /// Odysee item by its external Id (dynamic callback).
     /// </summary>
-    /// <param name="externalId">Id externe.</param>
-    /// <returns>La cible, ou null.</returns>
+    /// <param name="externalId">External Id.</param>
+    /// <returns>The target, or null.</returns>
     public OdyseeTarget? FromExternalId(string externalId) => ToTarget(_lookup.FindByExternalId(externalId));
 
     /// <summary>
-    /// Indique si l'élément est un élément du canal Odysee (même non authentique), pour refuser sans fuite.
+    /// Tells whether the item is an item of the Odysee channel (even if not authentic), to refuse without leaking.
     /// </summary>
     /// <param name="itemId">Id.</param>
-    /// <returns>Vrai si l'élément appartient au canal.</returns>
+    /// <returns>True if the item belongs to the channel.</returns>
     public bool IsChannelItem(Guid itemId) => _lookup.GetOdyseeItem(itemId) is not null;
 
     /// <summary>
-    /// Indique si l'élément Odysee appartient au canal privé d'un autre utilisateur que <paramref name="userId"/>.
+    /// Tells whether the Odysee item belongs to the private channel of a user other than <paramref name="userId"/>.
     /// </summary>
-    /// <param name="item">Élément Odysee.</param>
-    /// <param name="userId">Utilisateur du principal (null : anonyme ou clé API).</param>
-    /// <returns>Vrai si l'utilisateur n'en est pas le propriétaire.</returns>
+    /// <param name="item">Odysee item.</param>
+    /// <param name="userId">Principal's user (null: anonymous or API key).</param>
+    /// <returns>True if the user is not its owner.</returns>
     public bool IsForeign(BaseItem item, Guid? userId)
         => _lookup.IsForeign(item, userId);
 
     /// <summary>
-    /// Utilisateur du principal : Guid non vide du claim <c>Jellyfin-UserId</c>, sinon null (anonyme ou clé API,
-    /// dont le Guid vaut <c>000…0</c>, VÉRIFIÉ L0.3).
+    /// Principal's user: non-empty Guid of the <c>Jellyfin-UserId</c> claim, otherwise null (anonymous or API key,
+    /// whose Guid is <c>000...0</c>, VERIFIED L0.3).
     /// </summary>
-    /// <param name="principal">Principal de la requête.</param>
-    /// <returns>L'Id, ou null.</returns>
+    /// <param name="principal">Request principal.</param>
+    /// <returns>The Id, or null.</returns>
     public static Guid? PrincipalUserId(ClaimsPrincipal? principal)
     {
         var raw = principal?.FindFirst(OdyseeConstants.UserIdClaimType)?.Value;
@@ -107,11 +107,11 @@ public sealed class PlaybackGate : IDisposable
     }
 
     /// <summary>
-    /// Empreinte opaque d'un utilisateur (HMAC sous une clé de démarrage, domaine <c>odysee:stats:user:</c>,
-    /// 8 caractères) : clé du budget et des statistiques, jamais l'Id ni le nom.
+    /// Opaque fingerprint of a user (HMAC under a startup key, domain <c>odysee:stats:user:</c>,
+    /// 8 characters): key of the budget and statistics, never the Id or the name.
     /// </summary>
-    /// <param name="userId">Utilisateur.</param>
-    /// <returns>L'empreinte.</returns>
+    /// <param name="userId">User.</param>
+    /// <returns>The fingerprint.</returns>
     public string UserKey(Guid userId)
     {
         byte[] mac;
@@ -124,7 +124,7 @@ public sealed class PlaybackGate : IDisposable
         return Convert.ToHexString(mac, 0, 4).ToLowerInvariant();
     }
 
-    /// <summary>Note un refus de la garde pour ce claim.</summary>
+    /// <summary>Notes a guard refusal for this claim.</summary>
     /// <param name="claimId">Claim.</param>
     public void NoteGuardRefusal(string claimId)
     {
@@ -140,17 +140,17 @@ public sealed class PlaybackGate : IDisposable
         _guardRefused[claimId] = now + RefusalMemory;
     }
 
-    /// <summary>Indique si la garde a refusé ce claim récemment.</summary>
+    /// <summary>Tells whether the guard recently refused this claim.</summary>
     /// <param name="claimId">Claim.</param>
-    /// <returns>Vrai si refusé.</returns>
+    /// <returns>True if refused.</returns>
     public bool WasRefusedByGuard(string claimId)
         => _guardRefused.TryGetValue(claimId, out var until) && until > _time.GetUtcNow();
 
     /// <summary>
-    /// Note une issue pour la requête en cours (lue par le filtre de <c>PlaybackInfo</c>).
+    /// Notes an outcome for the current request (read by the <c>PlaybackInfo</c> filter).
     /// </summary>
-    /// <param name="context">Contexte HTTP (null hors requête).</param>
-    /// <param name="outcome">Issue.</param>
+    /// <param name="context">HTTP context (null outside a request).</param>
+    /// <param name="outcome">Outcome.</param>
     public static void NoteOutcome(HttpContext? context, PlaybackOutcome outcome)
     {
         if (context is not null && outcome != PlaybackOutcome.None)

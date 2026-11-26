@@ -7,8 +7,8 @@ using MediaBrowser.Controller.Channels;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Transforme les claims retenus d'un dossier en éléments de canal : lisibles (source dynamique fournie à la lecture,
-/// ADR-003 §2) ou affichés comme indisponibles (aucune source, jamais d'appel de flux ; arbitrage A5).
+/// Turns the retained claims of a folder into channel items: playable (dynamic source supplied at playback time,
+/// ADR-003 §2) or shown as unavailable (no source, never a stream call; trade-off A5).
 /// </summary>
 public sealed class CatalogItemMapper
 {
@@ -19,9 +19,9 @@ public sealed class CatalogItemMapper
     /// <summary>
     /// Initializes a new instance of the <see cref="CatalogItemMapper"/> class.
     /// </summary>
-    /// <param name="identity">Identité des éléments (Id externes à clé secrète).</param>
-    /// <param name="settings">Réglages.</param>
-    /// <param name="timeProvider">Horloge (null = système).</param>
+    /// <param name="identity">Item identity (external Ids with a secret key).</param>
+    /// <param name="settings">Settings.</param>
+    /// <param name="timeProvider">Clock (null = system).</param>
     public CatalogItemMapper(IItemIdentityProvider identity, IOdyseeSettings settings, TimeProvider? timeProvider = null)
     {
         _identity = identity;
@@ -30,25 +30,25 @@ public sealed class CatalogItemMapper
     }
 
     /// <summary>
-    /// Gets a value indicating whether <c>Studios</c> reçoit le titre de la chaîne. Faux tant que L0.12 (entités Studio
-    /// créées par l'hôte, route <c>/Studios/{nom}/Images</c> anonyme) n'est pas vérifié en conteneur (plan, L0.12).
+    /// Gets a value indicating whether <c>Studios</c> receives the channel title. False until L0.12 (Studio entities
+    /// created by the host, anonymous <c>/Studios/{name}/Images</c> route) is verified in a container (plan, L0.12).
     /// </summary>
     internal static bool PopulateStudios => false;
 
     /// <summary>
-    /// Convertit les entrées d'un dossier ; la garde est réévaluée pour chaque claim (défense en profondeur).
+    /// Converts the entries of a folder; the guard is re-evaluated for each claim (defense in depth).
     /// </summary>
-    /// <param name="entries">Entrées retenues par <see cref="FolderCatalog"/>.</param>
-    /// <returns>Les éléments de canal.</returns>
+    /// <param name="entries">Entries retained by <see cref="FolderCatalog"/>.</param>
+    /// <returns>The channel items.</returns>
     public List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries)
         => Map(entries, _identity.GetItemExternalId);
 
     /// <summary>
-    /// Convertit les entrées d'un dossier d'un canal privé : Id externes de la portée de l'emplacement.
+    /// Converts the entries of a private channel folder: external Ids of the slot scope.
     /// </summary>
-    /// <param name="entries">Entrées retenues.</param>
-    /// <param name="scope">Portée de l'emplacement (<see cref="ItemIdentity.SlotScope"/>).</param>
-    /// <returns>Les éléments de canal.</returns>
+    /// <param name="entries">Retained entries.</param>
+    /// <param name="scope">Slot scope (<see cref="ItemIdentity.SlotScope"/>).</param>
+    /// <returns>The channel items.</returns>
     public List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries, string scope)
     {
         ArgumentException.ThrowIfNullOrEmpty(scope);
@@ -58,13 +58,12 @@ public sealed class CatalogItemMapper
     private List<ChannelItemInfo> Map(IReadOnlyList<CatalogEntry> entries, Func<string, string> externalId)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        var rating = _settings.OfficialRating;
         var now = _timeProvider.GetUtcNow();
         var items = new List<ChannelItemInfo>(entries.Count);
 
         foreach (var entry in entries)
         {
-            // La raison portée par l'entrée n'est pas crue sur parole.
+            // The reason carried by the entry is not taken on trust.
             var decision = ClaimAccessGuard.Evaluate(entry.Claim, now);
             var claimId = entry.Claim.ClaimId!;
             switch (decision.Availability)
@@ -73,16 +72,16 @@ public sealed class CatalogItemMapper
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         externalId(claimId),
-                        rating,
-                        includeStudios: PopulateStudios));
+                        includeStudios: PopulateStudios,
+                        language: _settings.Language));
                     break;
                 case ClaimAvailability.Unavailable when _settings.ShowRestrictedAsUnavailable:
                     items.Add(ClaimMapper.ToChannelItem(
                         entry.Claim,
                         externalId(claimId),
-                        rating,
                         decision.Reason,
-                        PopulateStudios));
+                        PopulateStudios,
+                        _settings.Language));
                     break;
                 default:
                     break;

@@ -24,8 +24,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
 /// <summary>
-/// Rappel dynamique (ADR-003 §2, §5) : aucun appel réseau sans réservation ; sous réservation, résolution RSS puis
-/// sonde bornée, codecs conservés ; sonde sans 206 → URL signée non mise en cache (RS-M9).
+/// Dynamic callback (ADR-003 §2, §5): no network call without a reservation; under a reservation, RSS resolution then
+/// bounded probe, codecs kept; probe without 206 -> signed URL not cached (RS-M9).
 /// </summary>
 public sealed class DynamicSourceFactoryTests : IDisposable
 {
@@ -33,7 +33,7 @@ public sealed class DynamicSourceFactoryTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "odysee-dsf-" + Guid.NewGuid().ToString("N"));
     private readonly List<IDisposable> _disposables = new();
 
-    // Canal privé de test : emplacement 0 (génération tirée au hasard à l'affectation), Id externe fixé par Create().
+    // Test private channel: slot 0 (generation drawn at random on assignment), external Id set by Create().
     private string _externalId = ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), "s00g1", Claims.FreeId);
 
     public void Dispose()
@@ -96,7 +96,7 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         Assert.Equal(cdnBefore, s.Cdn.Requests.Count);
         Assert.Equal(odyseeBefore, s.Odysee.Requests.Count);
 
-        // L'URL validée par le 206 de la sonde est réutilisée par le relais : aucun claim distinct en plus.
+        // The URL validated by the probe's 206 is reused by the relay: no additional distinct claim.
         Assert.True((await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None)).FromCache);
     }
 
@@ -112,7 +112,7 @@ public sealed class DynamicSourceFactoryTests : IDisposable
         Assert.True(s.Resolver.HasProbeFailed(Claims.FreeId));
         Assert.Equal(PlaybackOutcome.GuardRefused, s.Http.HttpContext!.Items[PlaybackGate.OutcomeItemKey]);
 
-        // Revue L7, F1 : ni nouvelle source ni nouvelle sonde, ni URL pour le relais.
+        // Review L7, F1: no new source nor new probe, and no URL for the relay.
         var rssBefore = s.Odysee.Requests.Count;
         Assert.Empty(await s.Factory.GetMediaSourcesAsync(_externalId, CancellationToken.None));
         Assert.Equal(SignedUrlStatus.ProbeFailed, (await s.Resolver.ResolveAsync(Claims.FreeId, true, CancellationToken.None)).Status);
@@ -312,7 +312,7 @@ public sealed class DynamicSourceFactoryTests : IDisposable
     }
 }
 
-/// <summary>Petit MP4 faststart HEVC + AAC construit en mémoire.</summary>
+/// <summary>Small faststart HEVC + AAC MP4 built in memory.</summary>
 internal static class Mp4Fixture
 {
     public static byte[] FaststartHevc()

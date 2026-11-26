@@ -12,7 +12,7 @@ using Jellyfin.Plugin.Odysee.Security;
 
 namespace Jellyfin.Plugin.Odysee.Tests;
 
-/// <summary>Gestionnaire HTTP factice : aucune requête réseau.</summary>
+/// <summary>Fake HTTP handler: no network request.</summary>
 internal sealed class FakeHttpMessageHandler : HttpMessageHandler
 {
     private readonly Func<HttpRequestMessage, string?, HttpResponseMessage> _responder;
@@ -64,8 +64,6 @@ internal sealed class FixedTimeProvider : TimeProvider
 
 internal sealed class FakeSettings : IOdyseeSettings
 {
-    public string OfficialRating { get; set; } = "PG-13";
-
     public bool ShowRestrictedAsUnavailable { get; set; } = true;
 
     public bool Enabled { get; set; } = true;
@@ -77,9 +75,13 @@ internal sealed class FakeSettings : IOdyseeSettings
     public bool OdyseeSearchEnabled { get; set; } = true;
 
     public string SearchPrefix { get; set; } = "ody:";
+
+    public string Language { get; set; } = "en";
+
+    public int LanguageEpoch { get; set; }
 }
 
-/// <summary>Magasin de clés en mémoire, à clés déterministes (octets 0..31 décalés par le nom).</summary>
+/// <summary>In-memory key store, with deterministic keys (bytes 0..31 shifted by the name).</summary>
 internal sealed class FakeKeyStore : IPluginKeyStore
 {
     private readonly Dictionary<Guid, int> _generations = new();
@@ -87,7 +89,7 @@ internal sealed class FakeKeyStore : IPluginKeyStore
 
     public KeyLoadStatus NextStatus { get; set; } = KeyLoadStatus.Loaded;
 
-    /// <summary>Gets or sets a value indicating whether le fichier de clé « existe » (<see cref="KeyFileExists"/>).</summary>
+    /// <summary>Gets or sets a value indicating whether the key file "exists" (<see cref="KeyFileExists"/>).</summary>
     public bool FileExists { get; set; } = true;
 
     public int CreateCalls { get; private set; }
@@ -121,7 +123,7 @@ internal sealed class FakeKeyStore : IPluginKeyStore
         FileExists = true;
         NextStatus = KeyLoadStatus.Loaded;
         var key = KeyFor(name);
-        key[0] ^= 0x5A; // clé neuve, différente de l'ancienne
+        key[0] ^= 0x5A; // new key, different from the old one
         _replaced = key;
         return TestKeys.Result(KeyLoadStatus.Created, key);
     }
@@ -135,7 +137,7 @@ internal sealed class FakeKeyStore : IPluginKeyStore
 
 internal static class TestKeys
 {
-    /// <summary>Clé de test : octets 0..31.</summary>
+    /// <summary>Test key: bytes 0..31.</summary>
     public static byte[] Sequential()
     {
         var key = new byte[32];
@@ -163,7 +165,7 @@ internal static class Claims
 
     public static readonly DateTimeOffset Now = new(2026, 11, 19, 12, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Claim gratuit et lisible, d'après la réponse réelle décrite dans api-inventory §3.</summary>
+    /// <summary>Free, playable claim, based on the real response described in api-inventory §3.</summary>
     public static OdyseeClaim Free(string? id = null) => new()
     {
         ClaimId = id ?? FreeId,
@@ -193,7 +195,7 @@ internal static class Claims
         => JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { items = claims, page = 1, page_size = claims.Length }, id = 1 });
 }
 
-/// <summary>Identité en mémoire, clé de test fixe (octets 0..31).</summary>
+/// <summary>In-memory identity, fixed test key (bytes 0..31).</summary>
 internal sealed class FakeIdentity : Jellyfin.Plugin.Odysee.Catalog.IItemIdentityProvider
 {
     public bool IsAvailable { get; set; } = true;
@@ -201,35 +203,35 @@ internal sealed class FakeIdentity : Jellyfin.Plugin.Odysee.Catalog.IItemIdentit
     public Guid GetFolderId(string folderName)
         => IsAvailable
             ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), folderName)
-            : throw new InvalidOperationException("Clé d'identité indisponible.");
+            : throw new InvalidOperationException("Identity key unavailable.");
 
     public string GetItemExternalId(string claimId)
         => IsAvailable
             ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), claimId)
-            : throw new InvalidOperationException("Clé d'identité indisponible.");
+            : throw new InvalidOperationException("Identity key unavailable.");
 
     public string GetSlotItemExternalId(string scope, string claimId)
         => IsAvailable
             ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), scope, claimId)
-            : throw new InvalidOperationException("Clé d'identité indisponible.");
+            : throw new InvalidOperationException("Identity key unavailable.");
 
     public string GetSlotFolderExternalId(string scope, string folderKey)
         => IsAvailable
             ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, folderKey)
-            : throw new InvalidOperationException("Clé d'identité indisponible.");
+            : throw new InvalidOperationException("Identity key unavailable.");
 }
 
-/// <summary>Emplacements de canaux privés sur un dossier temporaire, clé déterministe.</summary>
+/// <summary>Private channel slots over a temporary folder, deterministic key.</summary>
 internal sealed class TestSlots : IDisposable
 {
     public TestSlots(int capacity = 12)
     {
         Directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "odysee-slots-" + Guid.NewGuid().ToString("N"));
-        Keys = new FakeKeyStore { FileExists = false }; // première installation : la clé est créée…
+        Keys = new FakeKeyStore { FileExists = false }; // first installation: the key is created...
         Capacity = capacity;
         Store = Open();
         _ = Store.IsAvailable;
-        Keys.FileExists = true; // … et existe ensuite (redémarrages)
+        Keys.FileExists = true; // ... and exists afterwards (restarts)
         Library = System.Reflection.DispatchProxy.Create<MediaBrowser.Controller.Library.ILibraryManager, LibraryProxy>();
         ChannelDirectory = new Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory(Store, Library);
     }
@@ -246,8 +248,11 @@ internal sealed class TestSlots : IDisposable
 
     public Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory ChannelDirectory { get; }
 
-    /// <summary>Ouvre un nouveau magasin sur le même dossier (redémarrage).</summary>
-    public Jellyfin.Plugin.Odysee.Catalog.UserSlotStore Open() => new(Keys, Directory, () => Capacity, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Odysee.Catalog.UserSlotStore>.Instance);
+    /// <summary>Gets the users for whom the plugin is disabled (v0.3.0).</summary>
+    public HashSet<Guid> Disabled { get; } = new();
+
+    /// <summary>Opens a new store over the same folder (restart).</summary>
+    public Jellyfin.Plugin.Odysee.Catalog.UserSlotStore Open() => new(Keys, Directory, () => Capacity, Microsoft.Extensions.Logging.Abstractions.NullLogger<Jellyfin.Plugin.Odysee.Catalog.UserSlotStore>.Instance, Disabled.Contains);
 
     /// <summary>Directory over a given library manager.</summary>
     public Jellyfin.Plugin.Odysee.Catalog.PrivateChannelDirectory DirectoryOver(MediaBrowser.Controller.Library.ILibraryManager library) => new(Store, library);
@@ -264,7 +269,7 @@ internal sealed class TestSlots : IDisposable
     }
 }
 
-/// <summary>Configuration en mémoire.</summary>
+/// <summary>In-memory configuration.</summary>
 internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
 {
     public PluginConfiguration Current { get; } = new();
@@ -283,6 +288,24 @@ internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
         Current.UserChannelMigrationVersion = version;
     }
 
+    public void SetItemRatingVersion(int version)
+    {
+        Writes++;
+        Current.ItemRatingVersion = version;
+    }
+
+    public void SetItemTextLanguage(string language)
+    {
+        Writes++;
+        Current.ItemTextLanguage = language;
+    }
+
+    public void SetDisabledUserIds(IReadOnlyCollection<Guid> userIds)
+    {
+        Writes++;
+        Current.DisabledUserIds = System.Linq.Enumerable.ToArray(userIds);
+    }
+
     public void AcceptIdentityReset(string value)
     {
         Writes++;
@@ -291,7 +314,7 @@ internal sealed class FakeConfigurationAccessor : IPluginConfigurationAccessor
     }
 }
 
-/// <summary>Recensement en mémoire.</summary>
+/// <summary>In-memory census.</summary>
 internal sealed class FakeCensus : Jellyfin.Plugin.Odysee.Catalog.IOdyseeItemCensus
 {
     public List<Jellyfin.Plugin.Odysee.Catalog.StoredOdyseeItem> Items { get; } = new();
@@ -303,12 +326,12 @@ internal sealed class FakeCensus : Jellyfin.Plugin.Odysee.Catalog.IOdyseeItemCen
     public IReadOnlyList<Jellyfin.Plugin.Odysee.Catalog.StoredOdyseeItem> GetStoredItems(int limit)
     {
         Calls++;
-        return Throw ? throw new InvalidOperationException("base pas prête") : Items;
+        return Throw ? throw new InvalidOperationException("database not ready") : Items;
     }
 }
 
-/// <summary>Faux <c>ILibraryManager</c> : seul <c>GetNewItemId</c> est calculé (formule de l'hôte), le reste renvoie la valeur par défaut.</summary>
-#pragma warning disable CA1852 // DispatchProxy génère un sous-type : la classe ne peut pas être scellée.
+/// <summary>Fake <c>ILibraryManager</c>: only <c>GetNewItemId</c> is computed (host formula), the rest returns the default value.</summary>
+#pragma warning disable CA1852 // DispatchProxy generates a subtype: the class cannot be sealed.
 internal class LibraryProxy : System.Reflection.DispatchProxy
 {
     protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
@@ -324,7 +347,7 @@ internal class LibraryProxy : System.Reflection.DispatchProxy
 }
 #pragma warning restore CA1852
 
-/// <summary>Canal privé de test : emplacement 0 affecté à <see cref="Owner"/>, sur une bibliothèque factice donnée.</summary>
+/// <summary>Test private channel: slot 0 assigned to <see cref="Owner"/>, over a given fake library.</summary>
 internal sealed class PrivateFixture
 {
     public static readonly Guid Owner = new("aaaaaaaa-0000-4000-8000-000000000001");
@@ -345,11 +368,11 @@ internal sealed class PrivateFixture
 
     public Jellyfin.Plugin.Odysee.Catalog.OdyseeItemLookup Lookup { get; }
 
-    /// <summary>Gets l'Id du canal de l'emplacement 0 (formule de l'hôte, indépendante de la bibliothèque factice).</summary>
+    /// <summary>Gets the Id of the channel of slot 0 (host formula, independent of the fake library).</summary>
     public Guid ChannelId => Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeChannelId(Slots.Store.ProviderName(0));
 
     public string Scope => Slots.Store.Scope(0)!;
 
-    /// <summary>Id externe authentique d'un claim dans le canal de test.</summary>
+    /// <summary>Authentic external Id of a claim in the test channel.</summary>
     public string ExternalId(string claimId) => Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeSlotItemExternalId(TestKeys.Sequential(), Scope, claimId);
 }

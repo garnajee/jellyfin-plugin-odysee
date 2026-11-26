@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Playback;
 
-/// <summary>Source dynamique (ADR-003 §2, V3) et adresse du point loopback (ADR-003 §4, V14).</summary>
+/// <summary>Dynamic source (ADR-003 §2, V3) and loopback endpoint address (ADR-003 §4, V14).</summary>
 public class DynamicSourceTests
 {
     private const string Path = "http://127.0.0.1:8096/Odysee/Relay/" + Claims.FreeId;
@@ -18,13 +18,13 @@ public class DynamicSourceTests
         var source = DynamicSourceFactory.BuildSource(Path, "marker", "Titre", 42, null);
         Assert.Equal(Path, source.Path);
         Assert.Equal(MediaProtocol.Http, source.Protocol);
-        Assert.False(source.IsRemote); // L0.1 : jamais IsRemote pour l'adresse loopback
+        Assert.False(source.IsRemote); // L0.1: never IsRemote for the loopback address
         Assert.Equal("mp4", source.Container);
         Assert.Equal("marker", source.RequiredHttpHeaders["User-Agent"]);
         Assert.True(source.SupportsDirectPlay);
         Assert.False(source.SupportsTranscoding);
         Assert.False(source.SupportsProbing);
-        Assert.Null(source.Id); // normalisé par l'hôte à l'Id de l'élément
+        Assert.Null(source.Id); // normalized by the host to the item's Id
         Assert.Equal(42, source.RunTimeTicks);
         Assert.DoesNotContain("odycdn", source.Path, System.StringComparison.OrdinalIgnoreCase);
     }
@@ -73,7 +73,7 @@ public class DynamicSourceTests
     [Fact]
     public void RelayAddress_PreciseInterface_IsTheFirstBind_LoopbackPreferred()
     {
-        // L0.10 : Kestrel lié à 172.25.0.2 seulement ; 127.0.0.1 en dur échouerait.
+        // L0.10: Kestrel bound to 172.25.0.2 only; a hard-coded 127.0.0.1 would fail.
         Assert.Equal("http://172.25.0.2:8096", RelayAddress.Compute(new[] { IPAddress.Parse("172.25.0.2") }, true, 8096, null).BaseUrl);
         Assert.Equal("127.0.0.1:8096", RelayAddress.Compute(new[] { IPAddress.Parse("172.25.0.2"), IPAddress.Loopback }, true, 8096, null).Host);
         Assert.Equal("[fd00::5]:8096", RelayAddress.Compute(new[] { IPAddress.Parse("fd00::5") }, true, 8096, null).Host);

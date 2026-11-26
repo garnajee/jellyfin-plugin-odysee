@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Caching;
 
-/// <summary>ADR-005 §4 (F11) : cache mémoire propre et borné.</summary>
+/// <summary>ADR-005 §4 (F11): clean, bounded memory cache.</summary>
 public class BoundedMemoryCacheTests
 {
     private readonly FixedTimeProvider _time = new(new DateTimeOffset(2026, 11, 23, 12, 0, 0, TimeSpan.Zero));

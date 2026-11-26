@@ -5,12 +5,12 @@ using System.Net.Sockets;
 namespace Jellyfin.Plugin.Odysee.Security;
 
 /// <summary>
-/// Politique d'adresses du récupérateur d'images (ADR-005 §2, RS-F3) : seules les adresses publiques sont acceptées.
-/// IPv4 : liste de refus. IPv6 : liste blanche <c>2000::/3</c> moins des sous-plages. Fonction pure.
+/// Address policy of the image fetcher (ADR-005 §2, RS-F3): only public addresses are accepted.
+/// IPv4: deny list. IPv6: allow list <c>2000::/3</c> minus sub-ranges. Pure function.
 /// </summary>
 public static class IpAddressPolicy
 {
-    // Plages IPv4 refusées (ADR-005 §2) : (adresse de base, longueur du préfixe).
+    // Refused IPv4 ranges (ADR-005 §2): (base address, prefix length).
     private static readonly (uint Base, int Bits)[] _deniedV4 =
     [
         (V4(0, 0, 0, 0), 8),
@@ -34,8 +34,8 @@ public static class IpAddressPolicy
         (V4(255, 255, 255, 255), 32),
     ];
 
-    // Sous-plages de 2000::/3 refusées : (octets de tête, longueur du préfixe).
-    // 2001::/23 contient Teredo (2001::/32), 2001:2::/48, ORCHID (2001:10::/28, 2001:20::/28) et les blocs IETF.
+    // Refused sub-ranges of 2000::/3: (leading bytes, prefix length).
+    // 2001::/23 contains Teredo (2001::/32), 2001:2::/48, ORCHID (2001:10::/28, 2001:20::/28) and the IETF blocks.
     private static readonly (byte[] Prefix, int Bits)[] _deniedV6InGlobal =
     [
         ([0x20, 0x01, 0x00, 0x00], 23),
@@ -45,10 +45,10 @@ public static class IpAddressPolicy
     ];
 
     /// <summary>
-    /// Indique si l'adresse est une destination publique autorisée.
+    /// Indicates whether the address is an allowed public destination.
     /// </summary>
-    /// <param name="address">Adresse (IPv4 ou IPv6).</param>
-    /// <returns>Vrai si l'adresse est autorisée.</returns>
+    /// <param name="address">Address (IPv4 or IPv6).</param>
+    /// <returns>True if the address is allowed.</returns>
     public static bool IsAllowed(IPAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
@@ -67,7 +67,7 @@ public static class IpAddressPolicy
             return IsAllowedV4(address.MapToIPv4());
         }
 
-        // Une adresse à portée (zone, ex. fe80::1%eth0) n'est jamais une destination publique.
+        // A scoped address (zone, e.g. fe80::1%eth0) is never a public destination.
         if (address.ScopeId != 0)
         {
             return false;
@@ -79,8 +79,8 @@ public static class IpAddressPolicy
             return false;
         }
 
-        // Liste blanche : 2000::/3. Tout le reste (::, ::1, ::/96 dont IPv4-compatible, fc00::/7, fe80::/10, ff00::/8,
-        // 64:ff9b::/96 NAT64, 5f00::/16...) est refusé.
+        // Allow list: 2000::/3. Everything else (::, ::1, ::/96 including IPv4-compatible, fc00::/7, fe80::/10, ff00::/8,
+        // 64:ff9b::/96 NAT64, 5f00::/16...) is refused.
         if ((bytes[0] & 0xE0) != 0x20)
         {
             return false;

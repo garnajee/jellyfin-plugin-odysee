@@ -11,13 +11,13 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
 /// <summary>
-/// Affectation d'un emplacement de canal privé (revue sécurité v0.2, M3) : un emplacement n'est affecté qu'à un
-/// utilisateur qui existe (<see cref="IUserManager.GetUserById"/>), n'est pas désactivé, a accès au canal selon sa
-/// politique de canaux, ET dont c'est la requête interactive en cours (principal de <see cref="IHttpContextAccessor"/>
-/// égal à cet utilisateur). Jamais depuis une tâche de fond (« Actualiser les chaînes », balayage) ni pour un Guid
-/// quelconque fourni par l'hôte : <c>HttpContext</c> se propage aux tâches lancées depuis une requête
-/// (<c>AsyncLocal</c>), c'est donc l'égalité du principal qui compte, pas sa présence. Un utilisateur qui a déjà un
-/// emplacement le garde.
+/// Assignment of a private channel slot (security review v0.2, M3): a slot is only assigned to a
+/// user who exists (<see cref="IUserManager.GetUserById"/>), is not disabled, has access to the channel according to their
+/// channel policy, AND whose interactive request is the one in progress (principal of <see cref="IHttpContextAccessor"/>
+/// equal to that user). Never from a background task ("Refresh channels", sweep) nor for an arbitrary
+/// Guid supplied by the host: <c>HttpContext</c> propagates to tasks started from a request
+/// (<c>AsyncLocal</c>), so it is the equality of the principal that counts, not its presence. A user who already has a
+/// slot keeps it.
 /// </summary>
 public sealed class SlotAssignment
 {
@@ -29,10 +29,10 @@ public sealed class SlotAssignment
     /// <summary>
     /// Initializes a new instance of the <see cref="SlotAssignment"/> class.
     /// </summary>
-    /// <param name="directory">Canaux privés.</param>
-    /// <param name="http">Requête en cours.</param>
-    /// <param name="services">Conteneur (utilisateurs résolus à la demande : jamais de dépendance circulaire avec le
-    /// gestionnaire de canaux qui construit les canaux).</param>
+    /// <param name="directory">Private channels.</param>
+    /// <param name="http">Current request.</param>
+    /// <param name="services">Container (users resolved on demand: never a circular dependency with the
+    /// channel manager that builds the channels).</param>
     public SlotAssignment(PrivateChannelDirectory directory, IHttpContextAccessor http, IServiceProvider services)
         : this(directory, http, new Lazy<IUserManager>(() => services.GetRequiredService<IUserManager>(), LazyThreadSafetyMode.ExecutionAndPublication))
     {
@@ -48,10 +48,10 @@ public sealed class SlotAssignment
     }
 
     /// <summary>
-    /// Emplacement de l'utilisateur ; affecté seulement si toutes les conditions sont réunies.
+    /// Slot of the user; assigned only if all the conditions are met.
     /// </summary>
-    /// <param name="userId">Utilisateur.</param>
-    /// <returns>L'emplacement, ou null (aucune affectation).</returns>
+    /// <param name="userId">User.</param>
+    /// <returns>The slot, or null (no assignment).</returns>
     public int? SlotFor(Guid userId)
     {
         if (userId == Guid.Empty)
@@ -75,15 +75,15 @@ public sealed class SlotAssignment
     }
 
     /// <summary>
-    /// Politique de canaux de l'utilisateur pour un canal, comme <c>Channel.IsVisible</c> de l'hôte (<c>Channel.cs</c>
-    /// L28-42, v12.4, lu au spike S7, ADR-002 §9) : une liste <c>BlockedChannels</c> non vide remplace le contrôle
-    /// « tous les canaux » / canaux autorisés. API : <c>UserEntityExtensions.HasPermission</c> / <c>GetPreferenceValues</c>
-    /// (paquet Jellyfin.Data 12.4.0), <c>PermissionKind.EnableAllChannels</c>, <c>PreferenceKind.EnabledChannels</c>,
+    /// Channel policy of the user for a channel, like the host's <c>Channel.IsVisible</c> (<c>Channel.cs</c>
+    /// L28-42, v12.4, read in spike S7, ADR-002 §9): a non-empty <c>BlockedChannels</c> list replaces the
+    /// "all channels" / allowed channels check. API: <c>UserEntityExtensions.HasPermission</c> / <c>GetPreferenceValues</c>
+    /// (Jellyfin.Data 12.4.0 package), <c>PermissionKind.EnableAllChannels</c>, <c>PreferenceKind.EnabledChannels</c>,
     /// <c>PreferenceKind.BlockedChannels</c> (Jellyfin.Database.Implementations 12.4.0).
     /// </summary>
-    /// <param name="user">Utilisateur.</param>
-    /// <param name="channelId">Canal.</param>
-    /// <returns>Vrai si autorisé.</returns>
+    /// <param name="user">User.</param>
+    /// <param name="channelId">Channel.</param>
+    /// <returns>True if allowed.</returns>
     internal static bool IsChannelAllowed(User user, Guid channelId)
     {
         if (channelId == Guid.Empty)

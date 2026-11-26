@@ -5,55 +5,50 @@ using System.Collections.Generic;
 namespace Jellyfin.Plugin.Odysee.Domain;
 
 /// <summary>
-/// Politique de contenu : tags matures, tags de contrôle Odysee, classification et libellés « indisponible »
-/// (ADR-002 §5 et §6, arbitrages A4 et A5 de <c>docs/decisions.md</c>).
+/// Content policy: mature tags, Odysee control tags, classification and "unavailable" labels
+/// (ADR-002 §5 and §6, arbitrations A4 and A5 of <c>docs/decisions.md</c>).
 /// </summary>
 public static class ContentPolicy
 {
-    /// <summary>
-    /// Classification appliquée par défaut aux éléments Odysee (arbitrage A4, 2026-11-20).
-    /// </summary>
-    public const string DefaultOfficialRating = "PG-13";
-
-    /// <summary>Tag ajouté aux éléments affichés comme indisponibles (ADR-002 §6).</summary>
+    /// <summary>Tag added to items displayed as unavailable (ADR-002 §6).</summary>
     public const string UnavailableTag = "odysee:indisponible";
 
-    /// <summary>Préfixe des tags de contrôle (<c>INTERNAL_TAG_PREFIX</c>, tags.ts).</summary>
+    /// <summary>Prefix of the control tags (<c>INTERNAL_TAG_PREFIX</c>, tags.ts).</summary>
     public const string ControlTagPrefix = "c:";
 
-    /// <summary>Contenu réservé aux membres (<c>MEMBERS_ONLY_CONTENT_TAG</c>), comparé en préfixe.</summary>
+    /// <summary>Members-only content (<c>MEMBERS_ONLY_CONTENT_TAG</c>), compared as a prefix.</summary>
     public const string MembersTagPrefix = "c:members";
 
-    /// <summary>Achat fiat (<c>PURCHASE_TAG</c>), comparé en préfixe (ADR-003 §9 : <c>c:purchase*</c>).</summary>
+    /// <summary>Fiat purchase (<c>PURCHASE_TAG</c>), compared as a prefix (ADR-003 §9: <c>c:purchase*</c>).</summary>
     public const string PurchaseTagPrefix = "c:purchase";
 
-    /// <summary>Ancienne forme de l'achat fiat (<c>PURCHASE_TAG_OLD</c>).</summary>
+    /// <summary>Old form of the fiat purchase (<c>PURCHASE_TAG_OLD</c>).</summary>
     public const string LegacyPurchaseTagPrefix = "purchase:";
 
-    /// <summary>Location fiat (<c>RENTAL_TAG</c>), comparée en préfixe.</summary>
+    /// <summary>Fiat rental (<c>RENTAL_TAG</c>), compared as a prefix.</summary>
     public const string RentalTagPrefix = "c:rental";
 
-    /// <summary>Ancienne forme de la location (<c>RENTAL_TAG_OLD</c>).</summary>
+    /// <summary>Old form of the rental (<c>RENTAL_TAG_OLD</c>).</summary>
     public const string LegacyRentalTagPrefix = "rental:";
 
-    /// <summary>Non répertorié (<c>VISIBILITY_TAGS.UNLISTED</c>), comparé en préfixe.</summary>
+    /// <summary>Unlisted (<c>VISIBILITY_TAGS.UNLISTED</c>), compared as a prefix.</summary>
     public const string UnlistedTagPrefix = "c:unlisted";
 
-    /// <summary>Privé (<c>VISIBILITY_TAGS.PRIVATE</c>, encore une ébauche côté Odysee), comparé en préfixe.</summary>
+    /// <summary>Private (<c>VISIBILITY_TAGS.PRIVATE</c>, still a draft on the Odysee side), compared as a prefix.</summary>
     public const string PrivateTagPrefix = "c:private";
 
-    /// <summary>Publication programmée (<c>SCHEDULED_TAGS</c> : <c>c:scheduled:hide</c>, <c>c:scheduled:show</c>,
-    /// <c>c:scheduled-livestream</c>), comparée en préfixe.</summary>
+    /// <summary>Scheduled publication (<c>SCHEDULED_TAGS</c>: <c>c:scheduled:hide</c>, <c>c:scheduled:show</c>,
+    /// <c>c:scheduled-livestream</c>), compared as a prefix.</summary>
     public const string ScheduledTagPrefix = "c:scheduled";
 
     /// <summary>
-    /// Tags matures, recopiés de <c>MATURE_TAGS</c> dans <c>OdyseeTeam/odysee-frontend</c>,
-    /// <c>ui/constants/tags.ts</c>, commit <c>b092a747eee79dacd23001716da0aaebdf96b0a6</c> (lu le 2026-11-20).
-    /// Comparaison exacte sur le tag normalisé par <see cref="TagNormalizer"/>.
+    /// Mature tags, copied from <c>MATURE_TAGS</c> in <c>OdyseeTeam/odysee-frontend</c>,
+    /// <c>ui/constants/tags.ts</c>, commit <c>b092a747eee79dacd23001716da0aaebdf96b0a6</c> (read on 2026-11-20).
+    /// Exact comparison on the tag normalized by <see cref="TagNormalizer"/>.
     /// </summary>
     /// <remarks>
-    /// Exhaustivité NON VÉRIFIÉE : seuls les tags du claim sont vus ; une chaîne entière marquée mature, ou une vidéo
-    /// mal marquée, passe ce filtre (ADR-002 §5).
+    /// Exhaustiveness NOT VERIFIED: only the claim's tags are seen; an entire channel marked mature, or a badly
+    /// marked video, passes this filter (ADR-002 §5).
     /// </remarks>
     public static readonly FrozenSet<string> MatureTags = new[]
     {
@@ -79,23 +74,23 @@ public static class ContentPolicy
     }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Gets les tags exclus côté requête <c>claim_search not_tags</c> pour les listes de découverte (correspondance exacte côté
-    /// Odysee ; la garde rattrape les variantes et les préfixes).
+    /// Gets the tags excluded on the <c>claim_search not_tags</c> query side for the discovery lists (exact match on the
+    /// Odysee side; the guard catches the variants and prefixes).
     /// </summary>
     public static IReadOnlyList<string> CatalogExcludedTags { get; } = BuildCatalogExcludedTags();
 
     /// <summary>
-    /// Indique si un tag normalisé est mature.
+    /// Indicates whether a normalized tag is mature.
     /// </summary>
-    /// <param name="normalizedTag">Tag normalisé.</param>
-    /// <returns>Vrai si mature.</returns>
+    /// <param name="normalizedTag">Normalized tag.</param>
+    /// <returns>True if mature.</returns>
     public static bool IsMatureTag(string normalizedTag) => MatureTags.Contains(normalizedTag);
 
     /// <summary>
-    /// Disponibilité correspondant à une raison de la garde.
+    /// Availability matching a guard reason.
     /// </summary>
-    /// <param name="reason">Raison.</param>
-    /// <returns>La disponibilité.</returns>
+    /// <param name="reason">Reason.</param>
+    /// <returns>The availability.</returns>
     public static ClaimAvailability GetAvailability(ClaimAccessReason reason) => reason switch
     {
         ClaimAccessReason.Allowed => ClaimAvailability.Playable,
@@ -105,31 +100,46 @@ public static class ContentPolicy
     };
 
     /// <summary>
-    /// Préfixe de titre d'un élément indisponible (ADR-002 §6).
+    /// Title prefix of an unavailable item (ADR-002 §6), in the configured language.
     /// </summary>
-    /// <param name="reason">Raison de la garde.</param>
-    /// <returns>Le préfixe, ou null si la raison ne correspond pas à un élément affiché comme indisponible.</returns>
-    public static string? GetUnavailableTitlePrefix(ClaimAccessReason reason) => reason switch
+    /// <param name="reason">Guard reason.</param>
+    /// <param name="language">Language (null: English).</param>
+    /// <returns>The prefix, or null when the reason is not shown as unavailable.</returns>
+    public static string? GetUnavailableTitlePrefix(ClaimAccessReason reason, string? language = null)
+        => PrefixKey(reason) is { } key ? PluginText.Get(language, key) : null;
+
+    /// <summary>
+    /// First description line of an unavailable item (ADR-002 §6), in the configured language.
+    /// </summary>
+    /// <param name="reason">Guard reason.</param>
+    /// <param name="language">Language (null: English).</param>
+    /// <returns>The text, or null when the reason is not shown as unavailable.</returns>
+    public static string? GetUnavailableNotice(ClaimAccessReason reason, string? language = null)
+        => NoticeKey(reason) is { } key ? PluginText.Get(language, key) : null;
+
+    /// <summary>
+    /// Text key of the title prefix of an unavailable item.
+    /// </summary>
+    /// <param name="reason">Guard reason.</param>
+    /// <returns>The key, or null.</returns>
+    public static TextKey? PrefixKey(ClaimAccessReason reason) => reason switch
     {
-        ClaimAccessReason.Paid or ClaimAccessReason.Purchase => "[Payant]",
-        ClaimAccessReason.MembersOnly => "[Membres]",
-        ClaimAccessReason.Rental => "[Location]",
+        ClaimAccessReason.Paid or ClaimAccessReason.Purchase => TextKey.PaidPrefix,
+        ClaimAccessReason.MembersOnly => TextKey.MembersPrefix,
+        ClaimAccessReason.Rental => TextKey.RentalPrefix,
         _ => null,
     };
 
     /// <summary>
-    /// Première ligne de la description d'un élément indisponible (ADR-002 §6).
+    /// Text key of the notice of an unavailable item.
     /// </summary>
-    /// <param name="reason">Raison de la garde.</param>
-    /// <returns>Le texte, ou null si la raison ne correspond pas à un élément affiché comme indisponible.</returns>
-    public static string? GetUnavailableNotice(ClaimAccessReason reason) => reason switch
+    /// <param name="reason">Guard reason.</param>
+    /// <returns>The key, or null.</returns>
+    public static TextKey? NoticeKey(ClaimAccessReason reason) => reason switch
     {
-        ClaimAccessReason.Paid or ClaimAccessReason.Purchase
-            => "Contenu payant sur Odysee : lecture impossible dans Jellyfin. Aucun achat n'est jamais effectué par Jellyfin.",
-        ClaimAccessReason.MembersOnly
-            => "Contenu réservé aux membres sur Odysee : lecture impossible dans Jellyfin. Aucune adhésion n'est jamais souscrite par Jellyfin.",
-        ClaimAccessReason.Rental
-            => "Contenu en location sur Odysee : lecture impossible dans Jellyfin. Aucune location n'est jamais effectuée par Jellyfin.",
+        ClaimAccessReason.Paid or ClaimAccessReason.Purchase => TextKey.PaidNotice,
+        ClaimAccessReason.MembersOnly => TextKey.MembersNotice,
+        ClaimAccessReason.Rental => TextKey.RentalNotice,
         _ => null,
     };
 
@@ -153,15 +163,15 @@ public static class ContentPolicy
     }
 }
 
-/// <summary>Disponibilité d'un claim pour Jellyfin.</summary>
+/// <summary>Availability of a claim for Jellyfin.</summary>
 public enum ClaimAvailability
 {
-    /// <summary>Exclu : jamais présenté (mature, non répertorié, programmé, mal formé, non lisible).</summary>
+    /// <summary>Excluded: never presented (mature, unlisted, scheduled, malformed, not readable).</summary>
     Excluded = 0,
 
-    /// <summary>Présentable comme indisponible (payant, membres, location), sans aucune source de lecture (A5).</summary>
+    /// <summary>Presentable as unavailable (paid, members, rental), without any playback source (A5).</summary>
     Unavailable,
 
-    /// <summary>Lisible : gratuit, public, vidéo MP4.</summary>
+    /// <summary>Readable: free, public, MP4 video.</summary>
     Playable,
 }

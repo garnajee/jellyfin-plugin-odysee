@@ -5,30 +5,30 @@ using Microsoft.AspNetCore.Http;
 
 namespace Jellyfin.Plugin.Odysee.Security;
 
-/// <summary>Raison d'un refus du point loopback (journal et statistiques ; jamais renvoyée au client).</summary>
+/// <summary>Reason for a refusal at the loopback endpoint (log and statistics; never returned to the client).</summary>
 public enum LoopbackRefusal
 {
-    /// <summary>Aucun refus.</summary>
+    /// <summary>No refusal.</summary>
     None,
 
-    /// <summary>Connexion ni de boucle locale ni du serveur à lui-même.</summary>
+    /// <summary>Connection neither loopback nor from the server to itself.</summary>
     NotLocal,
 
-    /// <summary>En-tête de transfert présent (proxy inverse).</summary>
+    /// <summary>Forwarding header present (reverse proxy).</summary>
     ForwardingHeader,
 
-    /// <summary><c>Host</c> différent de l'adresse d'écoute calculée.</summary>
+    /// <summary><c>Host</c> different from the computed listening address.</summary>
     ForeignHost,
 }
 
 /// <summary>
-/// Filet du point loopback (ADR-003 §3b, RS-F5) : connexion locale, aucun en-tête de transfert, <c>Host</c> égal à
-/// l'adresse d'écoute réelle. Il ne protège pas seul : un proxy du même hôte en configuration par défaut passe ces
-/// contrôles ; la vraie protection est le couple marqueur + ticket à usage unique.
+/// Safety net of the loopback endpoint (ADR-003 §3b, RS-F5): local connection, no forwarding header, <c>Host</c> equal to
+/// the actual listening address. It does not protect alone: a proxy on the same host in its default configuration passes
+/// these checks; the real protection is the marker + single-use ticket pair.
 /// </summary>
 public static class LoopbackGuard
 {
-    /// <summary>En-têtes de transfert refusés (ADR-003 §3b).</summary>
+    /// <summary>Refused forwarding headers (ADR-003 §3b).</summary>
     public static readonly IReadOnlyList<string> ForwardingHeaders =
     [
         "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Forwarded-Port", "X-Forwarded-Prefix",
@@ -37,11 +37,11 @@ public static class LoopbackGuard
     ];
 
     /// <summary>
-    /// Vérifie la requête.
+    /// Checks the request.
     /// </summary>
-    /// <param name="context">Contexte HTTP.</param>
-    /// <param name="expectedHost">Hôte attendu (adresse et port d'écoute, ex. <c>127.0.0.1:8096</c> ou <c>[::1]:8096</c>).</param>
-    /// <returns>La raison du refus, ou <see cref="LoopbackRefusal.None"/>.</returns>
+    /// <param name="context">HTTP context.</param>
+    /// <param name="expectedHost">Expected host (listening address and port, e.g. <c>127.0.0.1:8096</c> or <c>[::1]:8096</c>).</param>
+    /// <returns>The reason for the refusal, or <see cref="LoopbackRefusal.None"/>.</returns>
     public static LoopbackRefusal Check(HttpContext context, string expectedHost)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -65,11 +65,11 @@ public static class LoopbackGuard
     }
 
     /// <summary>
-    /// Compare l'hôte reçu à l'hôte attendu (insensible à la casse ; port 80 implicite accepté).
+    /// Compares the received host with the expected host (case-insensitive; implicit port 80 accepted).
     /// </summary>
-    /// <param name="actual">Valeur de <c>Host</c>.</param>
-    /// <param name="expected">Hôte attendu avec port.</param>
-    /// <returns>Vrai si identiques.</returns>
+    /// <param name="actual">Value of <c>Host</c>.</param>
+    /// <param name="expected">Expected host with port.</param>
+    /// <returns>True if identical.</returns>
     public static bool IsExpectedHost(string? actual, string expected)
     {
         ArgumentException.ThrowIfNullOrEmpty(expected);

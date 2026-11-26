@@ -16,8 +16,8 @@ using Xunit;
 namespace Jellyfin.Plugin.Odysee.IntegrationTests;
 
 /// <summary>
-/// Rejeu des réponses réelles anonymisées par les clients remplaçables (lot L3) : le gestionnaire HTTP espion ne touche
-/// jamais le réseau.
+/// Replay of real anonymized responses through the replaceable clients (batch L3): the spy HTTP handler never touches
+/// the network.
 /// </summary>
 public class ClientFixtureReplayTests
 {

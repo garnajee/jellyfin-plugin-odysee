@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Security;
 
-/// <summary>ADR-005 V1 et V2 ter : table de la politique d'adresses (RS-F3).</summary>
+/// <summary>ADR-005 V1 and V2 ter: address policy table (RS-F3).</summary>
 public class IpAddressPolicyTests
 {
     [Fact]
@@ -88,10 +88,10 @@ public class IpAddressPolicyTests
     [InlineData("::")]
     [InlineData("::1")]
     [InlineData("::2")]
-    [InlineData("::8.8.8.8")] // IPv4-compatible : refusé (ADR : ::/96 hors de 2000::/3)
+    [InlineData("::8.8.8.8")] // IPv4-compatible: refused (ADR: ::/96 outside 2000::/3)
     [InlineData("::10.0.0.1")]
-    [InlineData("64:ff9b::a00:1")] // NAT64 vers 10.0.0.1
-    [InlineData("64:ff9b::808:808")] // NAT64 vers 8.8.8.8 : refusé aussi
+    [InlineData("64:ff9b::a00:1")] // NAT64 to 10.0.0.1
+    [InlineData("64:ff9b::808:808")] // NAT64 to 8.8.8.8: refused too
     [InlineData("64:ff9b:1::1")]
     [InlineData("100::1")]
     [InlineData("5f00::1")]
@@ -114,11 +114,11 @@ public class IpAddressPolicyTests
     [InlineData("2001:3::1")]
     [InlineData("2001:10::1")]
     [InlineData("2001:20::1")]
-    [InlineData("2001:1ff:ffff::1")] // dernière adresse de 2001::/23
+    [InlineData("2001:1ff:ffff::1")] // last address of 2001::/23
     [InlineData("2001:db8::1")]
     [InlineData("2001:db8:ffff::1")]
     [InlineData("2002::1")]
-    [InlineData("2002:808:808::1")] // 6to4 vers 8.8.8.8
+    [InlineData("2002:808:808::1")] // 6to4 to 8.8.8.8
     [InlineData("2002:ffff::1")]
     [InlineData("3fff::1")]
     [InlineData("3fff:fff:ffff::1")]
@@ -126,7 +126,7 @@ public class IpAddressPolicyTests
         => Assert.False(IpAddressPolicy.IsAllowed(IPAddress.Parse(text)));
 
     [Theory]
-    [InlineData("2001:200::1")] // juste après 2001::/23
+    [InlineData("2001:200::1")] // just after 2001::/23
     [InlineData("2001:4860:4860::8888")]
     [InlineData("2001:db7:ffff::1")]
     [InlineData("2001:db9::1")]
@@ -135,12 +135,12 @@ public class IpAddressPolicyTests
     [InlineData("2606:4700:4700::1111")]
     [InlineData("2a00:1450:4007:80f::200e")]
     [InlineData("3ffe::1")]
-    [InlineData("3fff:1000::1")] // juste après 3fff::/20
-    [InlineData("3fff:f000::1")] // 3fff::/20 s'arrête avant : 3fff:0fff
+    [InlineData("3fff:1000::1")] // just after 3fff::/20
+    [InlineData("3fff:f000::1")] // 3fff::/20 stops before it: 3fff:0fff
     [InlineData("3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")]
     public void GlobalIPv6_IsAccepted(string text)
     {
-        // 3fff:ffff:... est hors de 3fff::/20 (3fff:0000-0fff) donc accepté ; 3fff:1000:: aussi.
+        // 3fff:ffff:... is outside 3fff::/20 (3fff:0000-0fff) hence accepted; so is 3fff:1000::.
         Assert.True(IpAddressPolicy.IsAllowed(IPAddress.Parse(text)));
     }
 

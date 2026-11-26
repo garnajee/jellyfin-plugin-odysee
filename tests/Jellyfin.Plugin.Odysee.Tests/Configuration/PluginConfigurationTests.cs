@@ -1,10 +1,8 @@
 using System;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using Jellyfin.Plugin.Odysee.Catalog;
 using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
-using MediaBrowser.Controller.Channels;
 using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Configuration;
@@ -18,12 +16,12 @@ public class PluginConfigurationTests
     [Fact]
     public void Configuration_HasNoSecretProperty()
     {
-        // Audit F6, ADR-006 §2 : la configuration est renvoyée à tout administrateur par /Plugins/{id}/Configuration.
+        // Audit F6, ADR-006 §2: the configuration is returned to any administrator by /Plugins/{id}/Configuration.
         var properties = typeof(PluginConfiguration).GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static);
         Assert.NotEmpty(properties);
         foreach (var property in properties)
         {
-            Assert.False(_secretName.IsMatch(property.Name), "Propriété suspecte : " + property.Name);
+            Assert.False(_secretName.IsMatch(property.Name), "Suspicious property: " + property.Name);
             Assert.NotEqual(typeof(byte[]), property.PropertyType);
         }
 
@@ -42,31 +40,25 @@ public class PluginConfigurationTests
     public void Defaults_FollowArbitrations()
     {
         var configuration = new PluginConfiguration();
-        Assert.Equal("PG-13", configuration.OfficialRating); // A4
         Assert.True(configuration.ShowRestrictedAsUnavailable); // A5
-        Assert.Equal(ContentPolicy.DefaultOfficialRating, PluginConfiguration.DefaultOfficialRating);
+        Assert.Equal(0, configuration.ItemRatingVersion);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("PG\n13")]
-    [InlineData("0123456789012345678901234567890123456789")]
-    public void Validator_ResetsInvalidRating(string? rating)
+    [Fact]
+    public void RatingSetting_IsGone()
     {
-        var configuration = new PluginConfiguration { OfficialRating = rating! };
-        var corrected = ConfigurationValidator.Normalize(configuration);
-        Assert.Equal("PG-13", configuration.OfficialRating);
-        Assert.Contains(nameof(PluginConfiguration.OfficialRating), corrected);
+        // A4 revoked by the user (2026-11-25): no rating setting, no default rating anywhere.
+        Assert.Null(typeof(PluginConfiguration).GetProperty("OfficialRating"));
+        Assert.Null(typeof(PluginConfiguration).GetField("DefaultOfficialRating"));
+        Assert.Null(typeof(ContentPolicy).GetField("DefaultOfficialRating"));
+        Assert.Null(typeof(IOdyseeSettings).GetProperty("OfficialRating"));
     }
 
     [Fact]
     public void Validator_TrimsValues_AndSetsVersion()
     {
-        var configuration = new PluginConfiguration { OfficialRating = "  R  ", PlaybackPathMode = " pathapikey ", SourceModelVersion = -3 };
+        var configuration = new PluginConfiguration { PlaybackPathMode = " pathapikey ", SourceModelVersion = -3 };
         ConfigurationValidator.Normalize(configuration);
-        Assert.Equal("R", configuration.OfficialRating);
         Assert.Equal("PathApiKey", configuration.PlaybackPathMode);
         Assert.Equal(0, configuration.SourceModelVersion);
         Assert.Equal(PluginConfiguration.CurrentConfigVersion, configuration.ConfigVersion);
@@ -140,7 +132,7 @@ public class PluginConfigurationTests
     [Fact]
     public void LegacyXml_WithSecret_IsReadWithoutIt_AndNotWrittenBack()
     {
-        // L'ancien champ est ignoré à la lecture, donc absent à la première sauvegarde (migration ConfigVersion).
+        // The old field is ignored on read, hence absent on the first save (ConfigVersion migration).
         const string legacy = "<?xml version=\"1.0\"?><PluginConfiguration xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><AssumedVideoCodec>h264</AssumedVideoCodec><PlayTokenSecret>SECRETVALUE</PlayTokenSecret><PlayTokenLifetimeHours>8</PlayTokenLifetimeHours></PluginConfiguration>";
         var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
         using var text = new System.IO.StringReader(legacy);
@@ -157,30 +149,87 @@ public class PluginConfigurationTests
         Assert.Contains("<ConfigVersion>1</ConfigVersion>", writer.ToString(), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("PG-13", ChannelParentalRating.UsPG13)]
-    [InlineData("pg-13", ChannelParentalRating.UsPG13)]
-    [InlineData("G", ChannelParentalRating.GeneralAudience)]
-    [InlineData("PG", ChannelParentalRating.UsPG)]
-    [InlineData("R", ChannelParentalRating.UsR)]
-    [InlineData("NC-17", ChannelParentalRating.Adult)]
-    [InlineData("FSK-12", ChannelParentalRating.UsPG13)]
-    [InlineData(null, ChannelParentalRating.UsPG13)]
-    public void ChannelRating_FollowsItemRating(string? rating, ChannelParentalRating expected)
-        => Assert.Equal(expected, OdyseeChannel.MapParentalRating(rating));
+    [Fact]
+    public void V03Settings_SurviveTheXmlRoundTrip_AndTheFormerRatingIsIgnored()
+    {
+        var id = Guid.Parse("0f0e0d0c-0b0a-4908-8706-050403020100");
+        var configuration = new PluginConfiguration { Language = "fr", DisabledUserIds = new[] { id }, ItemRatingVersion = 1, ItemTextLanguage = "fr" };
+        var serializer = new System.Xml.Serialization.XmlSerializer(typeof(PluginConfiguration));
+        using var writer = new System.IO.StringWriter();
+        serializer.Serialize(writer, configuration);
+        var xml = writer.ToString().Replace("<ConfigVersion>", "<OfficialRating>PG-13</OfficialRating><ConfigVersion>", StringComparison.Ordinal);
+
+        using var text = new System.IO.StringReader(xml);
+        using var reader = System.Xml.XmlReader.Create(text, new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+        var read = (PluginConfiguration)serializer.Deserialize(reader)!;
+        Assert.Equal("fr", read.Language);
+        Assert.Equal(new[] { id }, read.DisabledUserIds);
+        Assert.Equal(1, read.ItemRatingVersion);
+        Assert.Equal("fr", read.ItemTextLanguage);
+    }
+
+    [Fact]
+    public void GenericSave_NeverChangesPluginManagedFields_NorTheDisabledUsers()
+    {
+        var current = new PluginConfiguration
+        {
+            IdentityCheckValue = "0123456789abcdef",
+            SourceModelVersion = 1,
+            UserChannelMigrationVersion = 1,
+            ItemRatingVersion = 1,
+            ItemTextLanguage = "en",
+            DisabledUserIds = new[] { Guid.NewGuid() },
+        };
+        var incoming = new PluginConfiguration { Language = "fr", DisabledUserIds = new[] { Guid.NewGuid(), Guid.NewGuid() }, ItemTextLanguage = "fr" };
+
+        Plugin.KeepPluginManagedFields(incoming, current);
+
+        Assert.Same(current.DisabledUserIds, incoming.DisabledUserIds); // no disable without the purge confirmation endpoint
+        Assert.Equal("0123456789abcdef", incoming.IdentityCheckValue);
+        Assert.Equal(1, incoming.ItemRatingVersion);
+        Assert.Equal("en", incoming.ItemTextLanguage);
+        Assert.Equal("fr", incoming.Language); // an ordinary setting
+    }
+
+    [Fact]
+    public void LanguageEpoch_IsNeverTakenFromARequest_AndGrowsAtEachLanguageChange()
+    {
+        var current = new PluginConfiguration { Language = "en", LanguageEpoch = 4 };
+
+        var forged = new PluginConfiguration { Language = "en", LanguageEpoch = 99 };
+        Plugin.KeepPluginManagedFields(forged, current);
+        Assert.Equal(4, forged.LanguageEpoch); // same language: unchanged, the forged value is ignored
+
+        var sameAfterNormalization = new PluginConfiguration { Language = "xx", LanguageEpoch = 0 };
+        Plugin.KeepPluginManagedFields(sameAfterNormalization, current);
+        Assert.Equal(4, sameAfterNormalization.LanguageEpoch); // "xx" is normalized to "en": no change
+
+        // en -> fr -> en within the 3 h cache lifetime: three distinct epochs, hence three distinct DataVersions.
+        var settings = new PluginOdyseeSettings(new StubAccessor(current));
+        var versions = new System.Collections.Generic.List<int> { settings.LanguageEpoch };
+        foreach (var language in new[] { "fr", "en" })
+        {
+            var incoming = new PluginConfiguration { Language = language, LanguageEpoch = 0 };
+            Plugin.KeepPluginManagedFields(incoming, current);
+            current.Language = incoming.Language;
+            current.LanguageEpoch = incoming.LanguageEpoch;
+            versions.Add(settings.LanguageEpoch);
+        }
+
+        Assert.Equal(new[] { 4, 5, 6 }, versions);
+    }
 
     [Fact]
     public void Settings_ReadFromAccessor()
     {
-        var accessor = new StubAccessor(new PluginConfiguration { OfficialRating = "R", ShowRestrictedAsUnavailable = false });
+        var accessor = new StubAccessor(new PluginConfiguration { ShowRestrictedAsUnavailable = false });
         var settings = new PluginOdyseeSettings(accessor);
-        Assert.Equal("R", settings.OfficialRating);
         Assert.False(settings.ShowRestrictedAsUnavailable);
     }
 
     [Fact]
     public void Accessor_OutsideServer_ReturnsDefaults()
-        => Assert.Equal("PG-13", new PluginConfigurationAccessor().Current.OfficialRating);
+        => Assert.True(new PluginConfigurationAccessor().Current.ShowRestrictedAsUnavailable);
 
     private sealed class StubAccessor : IPluginConfigurationAccessor
     {
@@ -193,6 +242,12 @@ public class PluginConfigurationTests
         public void AcceptIdentityReset(string value) => Current.IdentityResetAcceptedValue = value;
 
         public void SetUserChannelMigrationVersion(int version) => Current.UserChannelMigrationVersion = version;
+
+        public void SetItemRatingVersion(int version) => Current.ItemRatingVersion = version;
+
+        public void SetItemTextLanguage(string language) => Current.ItemTextLanguage = language;
+
+        public void SetDisabledUserIds(System.Collections.Generic.IReadOnlyCollection<Guid> userIds) => Current.DisabledUserIds = System.Linq.Enumerable.ToArray(userIds);
     }
 
     [Theory]
@@ -213,4 +268,24 @@ public class PluginConfigurationTests
         Assert.True(new PluginConfiguration().OdyseeSearchEnabled);
         Assert.Equal("ody:", new PluginConfiguration().SearchPrefix);
     }
+
+    [Theory]
+    [InlineData(null, "en", true)]
+    [InlineData("", "en", true)]
+    [InlineData("en", "en", false)]
+    [InlineData(" FR ", "fr", false)]
+    [InlineData("de", "en", true)]
+    public void Validator_BoundsTheLanguage(string? language, string expected, bool corrected)
+    {
+        var configuration = new PluginConfiguration { Language = language! };
+        var names = ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(expected, configuration.Language);
+        Assert.Equal(corrected, System.Linq.Enumerable.Contains(names, nameof(PluginConfiguration.Language)));
+        Assert.Equal("en", new PluginConfiguration().Language);
+        Assert.Equal(expected, new PluginOdyseeSettings(new StubAccessor(new PluginConfiguration { Language = language! })).Language);
+    }
+
+    [Fact]
+    public void SupportedLanguages_MatchTheDictionaries()
+        => Assert.Equal(PluginText.Languages, ConfigurationValidator.SupportedLanguages);
 }

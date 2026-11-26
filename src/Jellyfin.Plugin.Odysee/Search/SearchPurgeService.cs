@@ -11,14 +11,14 @@ using Microsoft.Extensions.Logging;
 namespace Jellyfin.Plugin.Odysee.Search;
 
 /// <summary>
-/// Purge des résultats de recherche expirés (ADR-002 §7, §9) : toutes les 15 min, relit le dossier « Recherche » de
-/// chaque canal privé dont l'ensemble des recherches vivantes a changé (expiration après 1 h sans usage, éviction) ;
-/// le listage supprime par l'API officielle les vidéos qui n'y figurent plus (les vidéos regardées passent dans
-/// « Conservées »). Aucun terme n'est jamais en base.
+/// Purge of expired search results (ADR-002 §7, §9): every 15 min, re-reads the "Search" folder of
+/// each private channel whose set of live searches changed (expiry after 1 h without use, eviction);
+/// the listing deletes through the official API the videos no longer in it (watched videos move to
+/// "Kept"). No term is ever in the database.
 /// </summary>
 public sealed class SearchPurgeService : BackgroundService
 {
-    /// <summary>Période de la purge.</summary>
+    /// <summary>Purge period.</summary>
     public static readonly TimeSpan Period = TimeSpan.FromMinutes(15);
 
     private readonly SearchFolderStore _store;
@@ -32,12 +32,12 @@ public sealed class SearchPurgeService : BackgroundService
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchPurgeService"/> class.
     /// </summary>
-    /// <param name="store">Recherches en mémoire.</param>
-    /// <param name="host">Opérations de l'hôte.</param>
-    /// <param name="slots">Emplacements.</param>
-    /// <param name="logger">Journal.</param>
-    /// <param name="time">Horloge.</param>
-    /// <param name="settings">Réglages (interrupteur général).</param>
+    /// <param name="store">In-memory searches.</param>
+    /// <param name="host">Host operations.</param>
+    /// <param name="slots">Slots.</param>
+    /// <param name="logger">Logger.</param>
+    /// <param name="time">Clock.</param>
+    /// <param name="settings">Settings (master switch).</param>
     public SearchPurgeService(SearchFolderStore store, ISearchHost host, UserSlotStore slots, ILogger<SearchPurgeService> logger, TimeProvider time, IOdyseeSettings? settings = null)
     {
         _settings = settings;
@@ -48,9 +48,9 @@ public sealed class SearchPurgeService : BackgroundService
         _time = time;
     }
 
-    /// <summary>Une passe de purge ; ne lève jamais.</summary>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Le nombre de dossiers « Recherche » relus.</returns>
+    /// <summary>One purge pass; never throws.</summary>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The number of "Search" folders re-read.</returns>
     public async Task<int> PurgeOnceAsync(CancellationToken cancellationToken)
     {
         var relisted = 0;
@@ -69,20 +69,20 @@ public sealed class SearchPurgeService : BackgroundService
 
             try
             {
-                // Premier passage après le démarrage : la table est vide, les résultats d'avant le redémarrage partent.
+                // First pass after startup: the table is empty, results from before the restart go.
                 await _host.ListSearchFolderAsync(slot, cancellationToken).ConfigureAwait(false);
                 _signatures[slot] = signature;
                 relisted++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogWarning("Purge des résultats de recherche impossible ({Type})", ex.GetType().Name);
+                _logger.LogWarning("Purge of search results failed ({Type})", ex.GetType().Name);
             }
         }
 
         if (relisted > 0)
         {
-            _logger.LogDebug("Dossiers « Recherche » relus : {Count}", relisted);
+            _logger.LogDebug("\"Search\" folders re-read: {Count}", relisted);
         }
 
         return relisted;
@@ -93,7 +93,7 @@ public sealed class SearchPurgeService : BackgroundService
     {
         try
         {
-            // Délai initial : la base peut ne pas être prête au démarrage.
+            // Initial delay: the database may not be ready at startup.
             await Task.Delay(TimeSpan.FromMinutes(2), _time, stoppingToken).ConfigureAwait(false);
             using var timer = new PeriodicTimer(Period, _time);
             do
@@ -104,7 +104,7 @@ public sealed class SearchPurgeService : BackgroundService
         }
         catch (OperationCanceledException)
         {
-            // Arrêt du serveur.
+            // Server shutdown.
         }
     }
 }

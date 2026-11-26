@@ -7,16 +7,16 @@ using Jellyfin.Plugin.Odysee.Caching;
 
 namespace Jellyfin.Plugin.Odysee.Playback;
 
-/// <summary>Résultat de sonde conservé pour un claim.</summary>
-/// <param name="SdHash">Empreinte du fichier sondé (un <c>sd_hash</c> est immuable).</param>
-/// <param name="Codecs">Codecs lus.</param>
-/// <param name="Size">Taille du fichier (octets), si connue.</param>
+/// <summary>Probe result kept for a claim.</summary>
+/// <param name="SdHash">Fingerprint of the probed file (an <c>sd_hash</c> is immutable).</param>
+/// <param name="Codecs">Codecs read.</param>
+/// <param name="Size">File size (bytes), if known.</param>
 public sealed record CodecRecord(string SdHash, CodecInfo Codecs, long? Size);
 
 /// <summary>
-/// Codecs connus par claim (ADR-003 §5) : JSON de moins de 1 Kio sous <c>CachePath/odysee/codecs/</c>, compté dans
-/// le cache disque borné (500 Mo, ADR-005), sans expiration fonctionnelle mais purgé par la politique LRU. Une entrée
-/// par claim ; un <c>sd_hash</c> différent (fichier remplacé) l'invalide.
+/// Known codecs per claim (ADR-003 §5): JSON under 1 KiB in <c>CachePath/odysee/codecs/</c>, counted in
+/// the bounded disk cache (500 MB, ADR-005), with no functional expiry but purged by the LRU policy. One entry
+/// per claim; a different <c>sd_hash</c> (replaced file) invalidates it.
 /// </summary>
 public sealed class CodecStore
 {
@@ -28,19 +28,19 @@ public sealed class CodecStore
     /// <summary>
     /// Initializes a new instance of the <see cref="CodecStore"/> class.
     /// </summary>
-    /// <param name="cache">Cache disque du plugin.</param>
+    /// <param name="cache">Plugin disk cache.</param>
     public CodecStore(DiskCache cache)
     {
         _cache = cache;
     }
 
     /// <summary>
-    /// Lit l'entrée d'un claim.
+    /// Reads a claim's entry.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <param name="sdHash">Empreinte attendue (null : dernière connue, sans appel réseau).</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>L'entrée, ou null.</returns>
+    /// <param name="sdHash">Expected fingerprint (null: last known, no network call).</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The entry, or null.</returns>
     public async Task<CodecRecord?> GetAsync(string claimId, string? sdHash, CancellationToken cancellationToken)
     {
         var entry = await _cache.TryGetAsync(CacheNamespace.Codecs, Key(claimId), cancellationToken).ConfigureAwait(false);
@@ -76,12 +76,12 @@ public sealed class CodecStore
     }
 
     /// <summary>
-    /// Enregistre le résultat d'une sonde réussie.
+    /// Records the result of a successful probe.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <param name="record">Entrée.</param>
-    /// <param name="cancellationToken">Annulation.</param>
-    /// <returns>Une tâche.</returns>
+    /// <param name="record">Entry.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public Task SetAsync(string claimId, CodecRecord record, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(record);
@@ -90,11 +90,11 @@ public sealed class CodecStore
     }
 
     /// <summary>
-    /// Note l'empreinte courante d'un claim (résolution fraîche) : une entrée d'une autre empreinte sera ignorée et
-    /// supprimée à la prochaine lecture.
+    /// Notes a claim's current fingerprint (fresh resolution): an entry with a different fingerprint will be ignored and
+    /// deleted on the next read.
     /// </summary>
     /// <param name="claimId">Claim.</param>
-    /// <param name="sdHash">Empreinte courante.</param>
+    /// <param name="sdHash">Current fingerprint.</param>
     public void NoteCurrentSdHash(string claimId, string sdHash)
     {
         if (_currentSdHash.Count >= 1024)
@@ -106,7 +106,7 @@ public sealed class CodecStore
     }
 
     /// <summary>
-    /// Oublie l'entrée d'un claim (fichier remplacé).
+    /// Forgets a claim's entry (replaced file).
     /// </summary>
     /// <param name="claimId">Claim.</param>
     public void Remove(string claimId) => _cache.Remove(CacheNamespace.Codecs, Key(claimId));

@@ -7,29 +7,29 @@ using System.Text.RegularExpressions;
 namespace Jellyfin.Plugin.Odysee.Security;
 
 /// <summary>
-/// Rédaction unique de tout ce qui peut entrer dans un journal, un message d'exception ou la liste des dernières
-/// erreurs (ADR-001 §6, ADR-006 §3, audit F4 et F5).
+/// Single redaction point for everything that may enter a log, an exception message or the list of the last
+/// errors (ADR-001 §6, ADR-006 §3, audit F4 and F5).
 /// </summary>
 /// <remarks>
-/// Ne sont jamais conservés : la requête des URL (signatures <c>rss_sig</c>, <c>hash77</c>, jetons), le segment de
-/// hachage CDN de <c>secure.odycdn.com/&lt;hash&gt;/…</c>, les informations d'utilisateur d'une URL
-/// (<c>https://u:p@hôte</c>), les paramètres <c>auth_token</c>, <c>access_token</c>, <c>refresh_token</c>,
-/// <c>device_code</c>, <c>user_code</c>, <c>rss_sig</c>, <c>hash77</c>, les jetons porteurs (<c>Bearer …</c>),
-/// l'en-tête <c>Authorization</c> et les adresses e-mail.
+/// Never kept: the query of URLs (<c>rss_sig</c> signatures, <c>hash77</c>, tokens), the CDN hash segment of
+/// <c>secure.odycdn.com/&lt;hash&gt;/...</c>, the user information of a URL
+/// (<c>https://u:p@host</c>), the <c>auth_token</c>, <c>access_token</c>, <c>refresh_token</c>,
+/// <c>device_code</c>, <c>user_code</c>, <c>rss_sig</c>, <c>hash77</c> parameters, bearer tokens (<c>Bearer ...</c>),
+/// the <c>Authorization</c> header and e-mail addresses.
 /// </remarks>
 public static partial class LogRedactor
 {
-    /// <summary>Marque de remplacement.</summary>
+    /// <summary>Replacement mark.</summary>
     public const string Mask = "***";
 
-    /// <summary>Hôtes dont le premier segment de chemin est une signature (audit F4).</summary>
+    /// <summary>Hosts whose first path segment is a signature (audit F4).</summary>
     private static readonly string[] _hashPathHosts = ["secure.odycdn.com"];
 
     /// <summary>
-    /// Réduit une URL à <c>schéma://hôte[:port]/chemin?***</c>, sans informations d'utilisateur ni fragment.
+    /// Reduces a URL to <c>scheme://host[:port]/path?***</c>, without user information or fragment.
     /// </summary>
     /// <param name="url">URL.</param>
-    /// <returns>Forme journalisable.</returns>
+    /// <returns>Loggable form.</returns>
     public static string RedactUrl(Uri? url)
     {
         if (url is null)
@@ -65,11 +65,11 @@ public static partial class LogRedactor
     }
 
     /// <summary>
-    /// Nettoie un texte libre (message d'erreur Odysee, message d'exception) : URL réduites, paramètres sensibles,
-    /// jetons porteurs, en-têtes d'autorisation et adresses e-mail masqués.
+    /// Cleans a free text (Odysee error message, exception message): URLs reduced, sensitive parameters,
+    /// bearer tokens, authorization headers and e-mail addresses masked.
     /// </summary>
-    /// <param name="text">Texte.</param>
-    /// <returns>Texte nettoyé (vide si null).</returns>
+    /// <param name="text">Text.</param>
+    /// <returns>Cleaned text (empty if null).</returns>
     public static string RedactText(string? text)
     {
         if (string.IsNullOrEmpty(text))
@@ -86,17 +86,17 @@ public static partial class LogRedactor
     }
 
     /// <summary>
-    /// Empreinte journalisable d'un terme de recherche : 8 premiers caractères hexadécimaux d'un HMAC (ADR-001 §6).
+    /// Loggable fingerprint of a search term: first 8 hexadecimal characters of an HMAC (ADR-001 §6).
     /// </summary>
-    /// <param name="term">Terme.</param>
-    /// <param name="key">Clé (au moins 32 octets).</param>
-    /// <returns>L'empreinte.</returns>
+    /// <param name="term">Term.</param>
+    /// <param name="key">Key (at least 32 bytes).</param>
+    /// <returns>The fingerprint.</returns>
     public static string Fingerprint(string term, ReadOnlySpan<byte> key)
     {
         ArgumentNullException.ThrowIfNull(term);
         if (key.Length < 32)
         {
-            throw new ArgumentException("Clé trop courte.", nameof(key));
+            throw new ArgumentException("Key too short.", nameof(key));
         }
 
         return Convert.ToHexStringLower(HMACSHA256.HashData(key, Encoding.UTF8.GetBytes(term)))[..8];

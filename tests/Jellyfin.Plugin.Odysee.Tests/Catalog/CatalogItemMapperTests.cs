@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Catalog;
 
-/// <summary>Canal : éléments lisibles sans source enregistrée (modèle dynamique), indisponibles sans source (A5), garde réévaluée.</summary>
+/// <summary>Channel: playable items without a saved source (dynamic model), unavailable items without a source (A5), guard re-evaluated.</summary>
 public class CatalogItemMapperTests
 {
     private static CatalogItemMapper Create(FakeSettings? settings = null, FakeIdentity? identity = null)
@@ -24,7 +24,7 @@ public class CatalogItemMapperTests
         var item = Assert.Single(Create().Map(new[] { Entry(Claims.Free()) }));
         Assert.Equal(ItemIdentity.ComputeItemExternalId(TestKeys.Sequential(), Claims.FreeId), item.Id);
 
-        // Modèle dynamique (ADR-003 §2) : aucune source enregistrée, donc ni Path ni jeton en base (audit M1).
+        // Dynamic model (ADR-003 §2): no saved source, hence neither Path nor token in the database (audit M1).
         Assert.Empty(item.MediaSources);
         Assert.Equal(Claims.FreeId, item.ProviderIds[ItemIdentity.ProviderKey]);
     }
@@ -35,7 +35,7 @@ public class CatalogItemMapperTests
         var claim = Claims.Free();
         claim.Value!.Tags = new() { "c:purchase:3" };
         var item = Assert.Single(Create().Map(new[] { Entry(claim, ClaimAccessReason.Allowed) }));
-        Assert.StartsWith("[Payant] ", item.Name, StringComparison.Ordinal);
+        Assert.StartsWith("[Paid] ", item.Name, StringComparison.Ordinal);
         Assert.Empty(item.MediaSources);
         Assert.Contains(ContentPolicy.UnavailableTag, item.Tags);
         Assert.DoesNotContain("/Odysee/Stream/", item.Overview, StringComparison.Ordinal);

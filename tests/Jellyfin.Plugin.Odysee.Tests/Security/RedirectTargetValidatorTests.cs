@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Jellyfin.Plugin.Odysee.Tests.Security;
 
-/// <summary>V5 quinquies (RS-M9, réserve M1) : aucune 302 vers une cible invalide ou résolue en adresse non publique.</summary>
+/// <summary>V5 quinquies (RS-M9, reservation M1): no 302 to an invalid target or one resolved to a non-public address.</summary>
 public class RedirectTargetValidatorTests
 {
     private const string Good = "https://player.odycdn.com/v6/streams/" + Claims.FreeId + "/786fca.mp4?rss_exp=1&rss_sig=s";

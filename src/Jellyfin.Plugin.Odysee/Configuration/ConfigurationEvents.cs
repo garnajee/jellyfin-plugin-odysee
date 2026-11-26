@@ -3,14 +3,14 @@ using System;
 namespace Jellyfin.Plugin.Odysee.Configuration;
 
 /// <summary>
-/// Notification de la configuration enregistrée par l'administrateur (applique les réglages à chaud sans que les
-/// couches dépendent de <c>Plugin</c>).
+/// Notification of the configuration saved by the administrator (applies the settings live without the
+/// layers depending on <c>Plugin</c>).
 /// </summary>
 public static class ConfigurationEvents
 {
-    /// <summary>Levé après chaque enregistrement de la configuration.</summary>
+    /// <summary>Raised after every configuration save.</summary>
     public static event EventHandler? Applied;
 
-    /// <summary>Lève <see cref="Applied"/>.</summary>
+    /// <summary>Raises <see cref="Applied"/>.</summary>
     public static void NotifyApplied() => Applied?.Invoke(null, EventArgs.Empty);
 }
