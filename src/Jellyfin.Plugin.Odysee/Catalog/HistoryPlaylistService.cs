@@ -177,6 +177,7 @@ public sealed class HistoryPlaylistService : BackgroundService
             return;
         }
 
+        _logger.LogDebug("Odysee history of slot {Slot}: resynchronization requested", slot);
         Schedule(slot);
         if (Interlocked.Exchange(ref _latePending[slot], 1) == 1)
         {
@@ -220,6 +221,7 @@ public sealed class HistoryPlaylistService : BackgroundService
             }
 
             var desired = _host.GetWatched(slot, owner).Take(MaxEntries).ToList();
+            _logger.LogDebug("Odysee history of slot {Slot}: {Count} watched videos", slot, desired.Count);
             var known = _directory.Slots.Snapshot()[slot].PlaylistId;
             var current = known is { } id ? _host.GetPlaylistEntries(id, owner) : null;
             if (current is null)
@@ -470,10 +472,18 @@ public sealed class HistoryHost : IHistoryHost
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Read like <c>GET /Playlists/{id}/Items</c> does (<c>IPlaylistManager.GetPlaylistForUser</c>, a database query,
+    /// <c>PlaylistsController.cs</c> L525-541, v12.4), not through the cached object of <c>GetItemById</c>: deleting a
+    /// video removes its link from the database but not from that cached object, so a video recreated with the same Id
+    /// (Kept) looked still present and was never added back (container validation, O2).
+    /// </remarks>
     public IReadOnlyList<Guid>? GetPlaylistEntries(Guid playlistId, Guid owner)
-        => _libraryManager.GetItemById(playlistId) is Playlist playlist && playlist.OwnerUserId == owner
-            ? playlist.LinkedChildren.Where(c => c.ItemId is not null).Select(c => c.ItemId!.Value).ToList()
-            : null;
+    {
+        var playlist = _playlists.GetPlaylistForUser(playlistId, owner) as Playlist
+            ?? _libraryManager.GetItemById(playlistId) as Playlist;
+        return playlist is not null && playlist.OwnerUserId == owner ? LinkedIds(playlist) : null;
+    }
 
     /// <inheritdoc />
     public async Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name)
@@ -506,9 +516,16 @@ public sealed class HistoryHost : IHistoryHost
     public async Task ReplaceEntriesAsync(Guid playlistId, Guid owner, IReadOnlyList<Guid> current, IReadOnlyList<Guid> desired)
     {
         var id = playlistId.ToString("N", CultureInfo.InvariantCulture);
-        if (current.Count > 0)
+
+        // RemoveItemFromPlaylistAsync edits the cached object of GetItemById (PlaylistManager.cs L276-293, v12.4), which may
+        // still hold links the database no longer has (see GetPlaylistEntries): they are removed too, never duplicated.
+        var cached = _libraryManager.GetItemById(playlistId) is Playlist playlist && playlist.OwnerUserId == owner
+            ? LinkedIds(playlist)
+            : new List<Guid>();
+        var removals = current.Concat(cached).Distinct().ToList();
+        if (removals.Count > 0)
         {
-            await _playlists.RemoveItemFromPlaylistAsync(id, current.Select(c => c.ToString("N", CultureInfo.InvariantCulture)).ToList()).ConfigureAwait(false);
+            await _playlists.RemoveItemFromPlaylistAsync(id, removals.Select(c => c.ToString("N", CultureInfo.InvariantCulture)).ToList()).ConfigureAwait(false);
         }
 
         var own = OwnItems(owner, desired);
@@ -517,6 +534,9 @@ public sealed class HistoryHost : IHistoryHost
             await _playlists.AddItemToPlaylistAsync(playlistId, own, null, owner).ConfigureAwait(false);
         }
     }
+
+    private static List<Guid> LinkedIds(Playlist playlist)
+        => playlist.LinkedChildren.Where(c => c.ItemId is not null).Select(c => c.ItemId!.Value).ToList();
 
     // Defense in depth: only items of the owner's private channel (spike S6).
     private List<Guid> OwnItems(Guid owner, IReadOnlyList<Guid> items)

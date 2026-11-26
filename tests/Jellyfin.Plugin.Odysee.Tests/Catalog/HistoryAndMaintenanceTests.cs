@@ -338,6 +338,38 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     }
 
     [Fact]
+    public async Task PlaylistEntries_AreReadFromTheDatabase_AndStaleCachedLinksAreRemovedToo()
+    {
+        // O2 (v0.3.0 container validation): the cached playlist still listed deleted videos (same Ids once recreated),
+        // the database did not, so the history was considered up to date and the videos never came back.
+        Guid A() => Guid.NewGuid();
+        var (kept, deleted1, deleted2) = (A(), A(), A());
+        var playlistId = Guid.NewGuid();
+        static MediaBrowser.Controller.Entities.LinkedChild Link(Guid id) => new() { ItemId = id };
+        var cached = new MediaBrowser.Controller.Playlists.Playlist { Id = playlistId, OwnerUserId = PrivateFixture.Owner, LinkedChildren = new[] { Link(kept), Link(deleted1), Link(deleted2) } };
+        var persisted = new MediaBrowser.Controller.Playlists.Playlist { Id = playlistId, OwnerUserId = PrivateFixture.Owner, LinkedChildren = new[] { Link(kept) } };
+        var library = Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<ILibraryManager>((m, _) => m.Name == "GetItemById" ? cached : null);
+        List<string>? removed = null;
+        var playlists = Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<MediaBrowser.Controller.Playlists.IPlaylistManager>((m, args) =>
+        {
+            if (m.Name == "RemoveItemFromPlaylistAsync")
+            {
+                removed = ((IEnumerable<string>)args![1]!).ToList();
+                return Task.CompletedTask;
+            }
+
+            return m.Name == "GetPlaylistForUser" ? persisted : null;
+        });
+        var host = new HistoryHost(library, null!, null!, playlists, _slots.ChannelDirectory, null!, null!, new AlwaysAuthentic());
+
+        Assert.Equal(new[] { kept }, host.GetPlaylistEntries(playlistId, PrivateFixture.Owner));
+        Assert.Null(host.GetPlaylistEntries(playlistId, Guid.NewGuid())); // another owner
+
+        await host.ReplaceEntriesAsync(playlistId, PrivateFixture.Owner, new[] { kept }, Array.Empty<Guid>());
+        Assert.Equal(new[] { kept, deleted1, deleted2 }.Select(g => g.ToString("N", System.Globalization.CultureInfo.InvariantCulture)), removed);
+    }
+
+    [Fact]
     public void PurgedPlaylistFolder_IsDeletable_OnlyWhenItIsAPlaylistsSubfolder_HoldingOnlyPlaylistXml()
     {
         // R3 (v0.3.0 container validation): the purge left "playlists/Odysee history/playlist.xml" on disk.
