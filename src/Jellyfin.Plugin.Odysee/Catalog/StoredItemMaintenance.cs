@@ -8,6 +8,7 @@ using Jellyfin.Plugin.Odysee.Configuration;
 using Jellyfin.Plugin.Odysee.Domain;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Playlists;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -24,6 +25,13 @@ public interface IStoredItemHost
     /// <returns>The stored videos.</returns>
     /// <exception cref="InvalidOperationException">The private channels cannot be computed yet (retry later).</exception>
     IReadOnlyList<BaseItem> GetOdyseeVideos();
+
+    /// <summary>
+    /// Containers that may still carry the former rating: the channel entity of every slot and the "Odysee history"
+    /// playlists registered for the slots.
+    /// </summary>
+    /// <returns>The stored containers.</returns>
+    IReadOnlyList<BaseItem> GetOdyseeContainers();
 
     /// <summary>
     /// Saves an item edited in place.
@@ -71,6 +79,46 @@ public sealed class LibraryStoredItemHost : IStoredItemHost
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The host copies <c>IChannel.ParentalRating</c> into the channel entity only in <c>ChannelManager.GetChannel(IChannel)</c>
+    /// (L499, v12.4), run by the "Refresh channels" task (every 24 h by default). A playlist takes its rating from its
+    /// children but keeps the current one when no child is rated (<c>BaseItem.UpdateRatingToItems</c> L3021, v12.4).
+    /// Only the playlists registered for a slot are returned (never matched by name).
+    /// </remarks>
+    public IReadOnlyList<BaseItem> GetOdyseeContainers()
+    {
+        var channels = _directory.ChannelIds;
+        if (channels.Count == 0)
+        {
+            throw new InvalidOperationException("Private Odysee channels are not computable yet.");
+        }
+
+        var items = new List<BaseItem>();
+        foreach (var id in channels)
+        {
+            if (_libraryManager.GetItemById(id) is { } channel)
+            {
+                items.Add(channel);
+            }
+        }
+
+        foreach (var info in _directory.Slots.Snapshot())
+        {
+            if (info.PlaylistId is { } playlistId && _libraryManager.GetItemById(playlistId) is Playlist playlist)
+            {
+                items.Add(playlist);
+            }
+        }
+
+        return items;
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <c>UpdateToRepositoryAsync</c> runs the host's metadata savers (<c>LibraryManager.UpdateItemsAsync</c> L2660-2668,
+    /// v12.4): a playlist's <c>playlist.xml</c>, which holds its own <c>ContentRating</c> copy read back at refresh, is
+    /// rewritten too (<c>PlaylistXmlSaver.IsEnabledFor</c>, update type MetadataImport or higher).
+    /// </remarks>
     public Task SaveAsync(BaseItem item, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -84,7 +132,9 @@ public sealed class LibraryStoredItemHost : IStoredItemHost
 /// for a NEW item (<c>ChannelManager.cs</c> L1027-1040, v12.4; only container folders are renamed afterwards,
 /// L1044-1051). A <c>DataVersion</c> bump therefore cannot remove the former rating.
 /// <list type="bullet">
-/// <item>v0.3.0: the PG-13 rating of v0.1/v0.2 (A4, revoked) is cleared once (<see cref="PluginConfiguration.ItemRatingVersion"/>).</item>
+/// <item>v0.3.0: the PG-13 rating of v0.1/v0.2 (A4, revoked) is cleared once (<see cref="PluginConfiguration.ItemRatingVersion"/>)
+/// on the stored videos, and (version 2) on the channel entity of every slot and on the registered history playlists,
+/// which the host would otherwise keep rated for up to 24 h (channel) or for good (playlist).</item>
 /// <item>v0.3.0: the texts the plugin wrote in another language are relabelled in the configured language
 /// (<see cref="PluginConfiguration.ItemTextLanguage"/>): unavailable title prefix, unavailable notice and channel line.
 /// Only the exact texts of <see cref="PluginText"/> are replaced; the publisher's title and description are kept.</item>
@@ -232,9 +282,22 @@ public sealed class StoredItemMaintenance : BackgroundService
                 }
             }
 
+            var containersChanged = 0;
             if (clearRating)
             {
+                foreach (var container in _host.GetOdyseeContainers())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (container.OfficialRating is not null)
+                    {
+                        container.OfficialRating = null;
+                        await _host.SaveAsync(container, cancellationToken).ConfigureAwait(false);
+                        containersChanged++;
+                    }
+                }
+
                 _configuration.SetItemRatingVersion(PluginConfiguration.CurrentItemRatingVersion);
+                _logger.LogInformation("Odysee channels and history playlists unrated: {Count}", containersChanged);
             }
 
             if (relabel)

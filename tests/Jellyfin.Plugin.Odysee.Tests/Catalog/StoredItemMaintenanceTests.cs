@@ -34,6 +34,32 @@ public sealed class StoredItemMaintenanceTests
     }
 
     [Fact]
+    public async Task FormerRating_IsClearedOnce_OnTheChannelEntities_AndHistoryPlaylists_AfterVersion1()
+    {
+        // D3/R1 (v0.3.0 container validation): an installation already at version 1 (videos only) gets version 2.
+        var video = new Video { Id = Guid.NewGuid(), Name = "V" };
+        var channel = new MediaBrowser.Controller.Channels.Channel { Id = Guid.NewGuid(), Name = "Odysee", OfficialRating = "PG-13" };
+        var playlist = new MediaBrowser.Controller.Playlists.Playlist { Id = Guid.NewGuid(), Name = "Odysee history", OfficialRating = "PG-13" };
+        var unrated = new MediaBrowser.Controller.Channels.Channel { Id = Guid.NewGuid(), Name = "Odysee" };
+        var host = new FakeHost(video);
+        host.Containers.AddRange(new BaseItem[] { channel, unrated, playlist });
+        var configuration = new FakeConfigurationAccessor();
+        configuration.Current.ItemRatingVersion = 1;
+        configuration.Current.ItemTextLanguage = "en";
+        using var maintenance = new StoredItemMaintenance(host, configuration, NullLogger<StoredItemMaintenance>.Instance);
+        Assert.False(maintenance.IsUpToDate);
+
+        Assert.True(await maintenance.TryRunAsync(CancellationToken.None));
+        Assert.Null(channel.OfficialRating);
+        Assert.Null(playlist.OfficialRating);
+        Assert.Equal(new BaseItem[] { channel, playlist }, host.Saved); // only the rated ones are saved
+        Assert.Equal(2, configuration.Current.ItemRatingVersion);
+
+        Assert.True(await maintenance.TryRunAsync(CancellationToken.None)); // once only
+        Assert.Equal(2, host.Saved.Count);
+    }
+
+    [Fact]
     public async Task HostNotReady_PostponesWithoutRecordingTheVersion()
     {
         var host = new FakeHost { NotReady = true };
@@ -89,6 +115,8 @@ public sealed class StoredItemMaintenanceTests
 
         public FakeHost(params BaseItem[] items) => _items = new List<BaseItem>(items);
 
+        public List<BaseItem> Containers { get; } = new();
+
         public bool NotReady { get; set; }
 
         public int Reads { get; private set; }
@@ -100,6 +128,9 @@ public sealed class StoredItemMaintenanceTests
             Reads++;
             return NotReady ? throw new InvalidOperationException("not ready") : _items;
         }
+
+        public IReadOnlyList<BaseItem> GetOdyseeContainers()
+            => NotReady ? throw new InvalidOperationException("not ready") : Containers;
 
         public Task SaveAsync(BaseItem item, CancellationToken cancellationToken)
         {

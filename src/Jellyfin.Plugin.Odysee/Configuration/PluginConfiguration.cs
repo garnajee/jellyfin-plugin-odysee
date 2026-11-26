@@ -22,8 +22,11 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Current version of the migration to private channels (v0.2.0).</summary>
     public const int CurrentUserChannelMigrationVersion = 1;
 
-    /// <summary>Current version of the stored item rating cleanup (v0.3.0: the former PG-13 rating is removed).</summary>
-    public const int CurrentItemRatingVersion = 1;
+    /// <summary>
+    /// Current version of the stored item rating cleanup (v0.3.0: the former PG-13 rating is removed). 1: stored videos.
+    /// 2: also the channel entity of every slot and the registered "Odysee history" playlists.
+    /// </summary>
+    public const int CurrentItemRatingVersion = 2;
 
     /// <summary>Gets or sets a value indicating whether the plugin is enabled (master switch, ADR-006 §1).</summary>
     public bool Enabled { get; set; } = true;
