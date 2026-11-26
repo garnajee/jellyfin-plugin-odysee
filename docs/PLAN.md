@@ -144,6 +144,23 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
   sous-dossiers d'Abonnements (miniature, cœur retiré) ; utilisateur désactivé : 404 partout, canal et playlist
   supprimés, réactivation ; page d'administration (sections Langue et Utilisateurs).
 
+## v0.4.0 — optional folders, channel-only search (2026-11-26, branch `feat/v0.4-folders`)
+
+- Done: `ShowTrending` / `ShowRecent` settings (default true, admin page "Folders" section, en/fr). A hidden folder is
+  left out of the root (`OdyseeChannel.RootFolders`) and makes no Odysee call, even from a stale copy. The host then
+  deletes it with its videos (`ChannelManager` `deadIds`); watched ones come back under "Kept" through the existing
+  `RetentionService` path, with the history resynchronized. A plugin-managed `FolderEpoch` (never taken from a request)
+  is part of `DataVersion` (`9-<language>-<language epoch>-<folder epoch>`), so the root updates at once. No Id changes.
+- Done: `ChannelSearchPrefix` (default `ody-chan:`). It searches channels only: one lighthouse `claimType=channel`
+  call, hydration, `ClaimAccessGuard.IsListableChannel`, never a video search. It has its own search folder
+  fingerprint (shared quotas, shared 5 min channel cache with `ody:`). Both prefixes accept 2-12 of `[A-Za-z0-9:-]`
+  and must not overlap (`ConfigurationValidator.EffectivePrefixes`, page check).
+- Spike (`docs/phase3/v04-spike-results.md`): `Series` channel items are found by the Web search, but TMDb and OMDb
+  are called with the creator name (`IsMetadataFetcherEnabled` = `!EnableMediaSourceDisplay` for channel items) and
+  the series page is empty. Fallback kept: channel folders stay `Container`, `ody-chan:` returns nothing to the global
+  search, and its channels appear in Search > Found channels.
+- Container validation: `docs/phase3/v04-container-validation.md`.
+
 ## Note sur les agents
 
 Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).
