@@ -444,25 +444,25 @@ public sealed class HistoryHost : IHistoryHost
         }
 
         var channelId = _directory.ChannelId(slot);
-        var watched = new List<(Guid Id, DateTime When)>();
-        foreach (var item in _libraryManager.GetItemList(new InternalItemsQuery
+        var candidates = _libraryManager.GetItemList(new InternalItemsQuery
         {
             ChannelIds = new[] { channelId },
             IncludeItemTypes = new[] { BaseItemKind.Video },
             Recursive = true,
-        }))
-        {
-            if (item.IsFolder || item.ChannelId != channelId
-                || !item.ProviderIds.TryGetValue(Domain.ItemIdentity.ProviderKey, out var claimId)
-                || !_verifier.IsAuthentic(item.ExternalId, claimId, scope))
-            {
-                continue;
-            }
+        }).Where(item => !item.IsFolder && item.ChannelId == channelId
+            && item.ProviderIds.TryGetValue(Domain.ItemIdentity.ProviderKey, out var claimId)
+            && _verifier.IsAuthentic(item.ExternalId, claimId, scope)).ToList();
 
-            var data = _userDataManager.GetUserData(user, item);
-            if (data is not null && (data.PlaybackPositionTicks > 0 || data.Played))
+        // GetUserDataBatch, not GetUserData: GetUserData reads only the rows held by the item object
+        // (UserDataManager.cs L369-375, v12.4), which are missing on a video the host recreated (same Id) until another
+        // user data save; the batch reads its cache, then the database (L197-259), where the host reattached them (O2).
+        var data = candidates.Count == 0 ? new Dictionary<Guid, UserItemData>() : _userDataManager.GetUserDataBatch(candidates, user);
+        var watched = new List<(Guid Id, DateTime When)>();
+        foreach (var item in candidates)
+        {
+            if (data.TryGetValue(item.Id, out var userData) && (userData.PlaybackPositionTicks > 0 || userData.Played))
             {
-                watched.Add((item.Id, data.LastPlayedDate ?? DateTime.MinValue));
+                watched.Add((item.Id, userData.LastPlayedDate ?? DateTime.MinValue));
             }
         }
 

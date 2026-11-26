@@ -311,6 +311,33 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
     }
 
     [Fact]
+    public void Watched_ReadsTheUserDataThroughTheBatch_SoARecreatedVideoIsSeen()
+    {
+        // O2 (v0.3.0 container validation): GetUserData reads only the rows held by the item object, empty on a video the
+        // host recreated (same Id) until another save; the batch also reads the database, where the host reattached them.
+        var channelId = _slots.ChannelDirectory.ChannelId(0);
+        var video = new MediaBrowser.Controller.Entities.Video { Id = Guid.NewGuid(), ChannelId = channelId, ExternalId = "x" };
+        video.ProviderIds["Odysee"] = "claim";
+        var user = new Jellyfin.Database.Implementations.Entities.User("alice", "default", "default") { Id = PrivateFixture.Owner };
+        var library = Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<ILibraryManager>((m, _) => m.Name == "GetItemList"
+            ? new List<MediaBrowser.Controller.Entities.BaseItem> { video }
+            : null);
+        var users = Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<IUserManager>((m, _) => m.Name == "GetUserById" ? user : null);
+        var userData = Jellyfin.Plugin.Odysee.Tests.Playback.Proxy.Create<IUserDataManager>((m, _) => m.Name switch
+        {
+            "GetUserData" => new MediaBrowser.Controller.Entities.UserItemData { Key = "k" }, // stale: not played
+            "GetUserDataBatch" => new Dictionary<Guid, MediaBrowser.Controller.Entities.UserItemData>
+            {
+                [video.Id] = new() { Key = "k", Played = true, LastPlayedDate = DateTime.UtcNow },
+            },
+            _ => null,
+        });
+        var host = new HistoryHost(library, users, userData, null!, _slots.ChannelDirectory, null!, null!, new AlwaysAuthentic());
+
+        Assert.Equal(new[] { video.Id }, host.GetWatched(0, PrivateFixture.Owner));
+    }
+
+    [Fact]
     public void PurgedPlaylistFolder_IsDeletable_OnlyWhenItIsAPlaylistsSubfolder_HoldingOnlyPlaylistXml()
     {
         // R3 (v0.3.0 container validation): the purge left "playlists/Odysee history/playlist.xml" on disk.
@@ -472,6 +499,17 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         public void ForgetSlot(int slot)
         {
         }
+    }
+
+    private sealed class AlwaysAuthentic : Jellyfin.Plugin.Odysee.Security.IItemIdentityVerifier
+    {
+        public bool IsAuthentic(string? externalId, string? claimId) => true;
+
+        public bool IsAuthentic(string? externalId, string? claimId, string scope) => true;
+
+        public bool IsAuthenticChannelFolder(string? externalId, string? channelClaimId, string scope) => false;
+
+        public bool IsAuthenticSlotFolder(string? externalId, string scope, string folderKey) => false;
     }
 
     /// <summary>Clock whose timers fire only when the test fires them, by due time.</summary>
