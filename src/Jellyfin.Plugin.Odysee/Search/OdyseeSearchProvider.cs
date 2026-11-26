@@ -24,8 +24,12 @@ namespace Jellyfin.Plugin.Odysee.Search;
 /// </summary>
 public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 {
-    /// <summary>Maximum wait of a search (ADR-002 §8): covers the creation and refresh of the items.</summary>
-    public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(6);
+    /// <summary>
+    /// Maximum wait of a search (ADR-002 §8): covers the creation and refresh of the items. Raised from 6 s to 12 s
+    /// because a cold Odysee hydration took up to 6.7 s in the v0.4.1 container validation, which returned an empty
+    /// first search. The host imposes no provider timeout (SearchManager.cs, v12.4).
+    /// </summary>
+    public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(12);
 
     /// <summary>Maximum score: moderate so as not to crush local matches (SQL: 100/80/75/50).</summary>
     internal const float MaxScore = 40f;
