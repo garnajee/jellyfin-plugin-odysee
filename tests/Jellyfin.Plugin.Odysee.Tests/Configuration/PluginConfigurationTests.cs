@@ -192,6 +192,34 @@ public class PluginConfigurationTests
     }
 
     [Fact]
+    public void LanguageEpoch_IsNeverTakenFromARequest_AndGrowsAtEachLanguageChange()
+    {
+        var current = new PluginConfiguration { Language = "en", LanguageEpoch = 4 };
+
+        var forged = new PluginConfiguration { Language = "en", LanguageEpoch = 99 };
+        Plugin.KeepPluginManagedFields(forged, current);
+        Assert.Equal(4, forged.LanguageEpoch); // same language: unchanged, the forged value is ignored
+
+        var sameAfterNormalization = new PluginConfiguration { Language = "xx", LanguageEpoch = 0 };
+        Plugin.KeepPluginManagedFields(sameAfterNormalization, current);
+        Assert.Equal(4, sameAfterNormalization.LanguageEpoch); // "xx" is normalized to "en": no change
+
+        // en -> fr -> en within the 3 h cache lifetime: three distinct epochs, hence three distinct DataVersions.
+        var settings = new PluginOdyseeSettings(new StubAccessor(current));
+        var versions = new System.Collections.Generic.List<int> { settings.LanguageEpoch };
+        foreach (var language in new[] { "fr", "en" })
+        {
+            var incoming = new PluginConfiguration { Language = language, LanguageEpoch = 0 };
+            Plugin.KeepPluginManagedFields(incoming, current);
+            current.Language = incoming.Language;
+            current.LanguageEpoch = incoming.LanguageEpoch;
+            versions.Add(settings.LanguageEpoch);
+        }
+
+        Assert.Equal(new[] { 4, 5, 6 }, versions);
+    }
+
+    [Fact]
     public void Settings_ReadFromAccessor()
     {
         var accessor = new StubAccessor(new PluginConfiguration { ShowRestrictedAsUnavailable = false });

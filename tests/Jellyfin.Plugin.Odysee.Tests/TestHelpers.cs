@@ -77,6 +77,8 @@ internal sealed class FakeSettings : IOdyseeSettings
     public string SearchPrefix { get; set; } = "ody:";
 
     public string Language { get; set; } = "en";
+
+    public int LanguageEpoch { get; set; }
 }
 
 /// <summary>In-memory key store, with deterministic keys (bytes 0..31 shifted by the name).</summary>

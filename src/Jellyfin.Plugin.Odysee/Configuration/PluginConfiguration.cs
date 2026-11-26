@@ -135,6 +135,14 @@ public class PluginConfiguration : BasePluginConfiguration
     public string ItemTextLanguage { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the number of changes of <see cref="Language"/> so far. Part of the channel <c>DataVersion</c>, so every
+    /// language change gives a new listing cache key, even when going back to a language used less than 3 h ago (the
+    /// host would otherwise reuse the old listing file and never rename the folders). Written by the plugin when the
+    /// language changes; never modifiable by a request.
+    /// </summary>
+    public int LanguageEpoch { get; set; }
+
+    /// <summary>
     /// Gets or sets the Jellyfin users for whom the plugin is disabled (v0.3.0, at most
     /// <see cref="ConfigurationValidator.MaxDisabledUsers"/>): no private channel, no Odysee search, no playback, no image.
     /// Changed only through <c>POST Odysee/Admin/Users/Disabled</c> (purge confirmation); never by the generic

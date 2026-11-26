@@ -138,6 +138,16 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         incoming.ItemRatingVersion = current.ItemRatingVersion;
         incoming.ItemTextLanguage = current.ItemTextLanguage;
 
+        // Language epoch: copied, never taken from the request; one more when the (normalized) language changes.
+        incoming.LanguageEpoch = current.LanguageEpoch;
+        if (!string.Equals(
+            ConfigurationValidator.NormalizeLanguage(incoming.Language),
+            ConfigurationValidator.NormalizeLanguage(current.Language),
+            StringComparison.Ordinal))
+        {
+            incoming.LanguageEpoch = current.LanguageEpoch == int.MaxValue ? 1 : Math.Max(0, current.LanguageEpoch) + 1;
+        }
+
         // Disabled users change only through POST Odysee/Admin/Users/Disabled (purge confirmation): a generic save, or a
         // page holding a stale copy, never re-enables nor disables anyone.
         incoming.DisabledUserIds = current.DisabledUserIds;

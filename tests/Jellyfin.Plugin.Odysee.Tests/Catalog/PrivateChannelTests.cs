@@ -260,6 +260,35 @@ public sealed class PrivateChannelTests : IDisposable
     }
 
     [Fact]
+    public async Task LanguageRoundTrip_GivesANewDataVersion_EachTime_SoTheFoldersAreRenamedBothWays()
+    {
+        // D2 (v0.3.0 container validation): en -> fr -> en within 3 h used to hit the host's still fresh "8-en" listing
+        // file, so the folders stayed French. The language epoch makes every switch a new cache key.
+        _slots.Store.GetOrAssign(Alice);
+        var settings = new FakeSettings();
+        var channel = Channel(0, settings: settings);
+        var versions = new List<string>();
+        var names = new List<string>();
+        foreach (var language in new[] { "en", "fr", "en" })
+        {
+            if (!string.Equals(settings.Language, language, StringComparison.Ordinal))
+            {
+                settings.Language = language;
+                settings.LanguageEpoch++;
+            }
+
+            var root = await channel.GetChannelItems(new InternalChannelItemQuery { UserId = Alice }, CancellationToken.None);
+            versions.Add(channel.DataVersion);
+            names.Add(root.Items[0].Name);
+        }
+
+        Assert.Equal(new[] { "Subscriptions", "Abonnements", "Subscriptions" }, names);
+        Assert.Equal(3, versions.Distinct(StringComparer.Ordinal).Count()); // the third differs from the first
+        Assert.Equal("8-en-0", versions[0]);
+        Assert.Equal("8-en-2", versions[2]);
+    }
+
+    [Fact]
     public void IsEnabledFor_IsTrueOnlyForTheSlotOwner_AndNeverThrows()
     {
         var http = new Microsoft.AspNetCore.Http.HttpContextAccessor();

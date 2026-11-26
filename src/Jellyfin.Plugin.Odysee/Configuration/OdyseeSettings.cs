@@ -27,6 +27,9 @@ public interface IOdyseeSettings
 
     /// <summary>Gets the language of the texts produced by the plugin (<c>en</c> or <c>fr</c>; <c>en</c> when invalid).</summary>
     string Language { get; }
+
+    /// <summary>Gets the number of language changes so far (part of the listing cache key).</summary>
+    int LanguageEpoch { get; }
 }
 
 /// <summary>
@@ -62,6 +65,9 @@ public sealed class PluginOdyseeSettings : IOdyseeSettings
 
     /// <inheritdoc />
     public string Language => ConfigurationValidator.NormalizeLanguage(_configuration.Current.Language);
+
+    /// <inheritdoc />
+    public int LanguageEpoch => _configuration.Current.LanguageEpoch;
 
     /// <inheritdoc />
     public string SearchPrefix

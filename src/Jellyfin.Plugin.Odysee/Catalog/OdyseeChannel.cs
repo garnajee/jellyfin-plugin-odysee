@@ -103,12 +103,16 @@ public sealed class OdyseeChannel : IChannel, IHasCacheKey, IDisableMediaSourceD
 
     /// <inheritdoc />
     /// <remarks>
-    /// Changes the path of ChannelManager's 3 h file cache at every format change. "8-&lt;language&gt;": one sub-folder per hearted channel in "Subscriptions"; the language is part of the version (v0.3.0), so a language change reads every
-    /// folder again and the host renames the container folders (<c>ChannelManager.cs</c> L1044-1051, v12.4), Ids
-    /// unchanged. "7": no more rating (v0.3.0, A4 revoked). "6": channels,
+    /// Changes the path of ChannelManager's 3 h file cache at every format change. "8-&lt;language&gt;-&lt;epoch&gt;": one
+    /// sub-folder per hearted channel in "Subscriptions"; the language and the language epoch are part of the version
+    /// (v0.3.0), so EVERY language change reads every folder again and the host renames the container folders
+    /// (<c>ChannelManager.cs</c> L1044-1051, v12.4), Ids unchanged. The epoch matters when going back to a language
+    /// used less than 3 h ago: with the language alone, the host would find the old listing file still fresh, return
+    /// it without calling the plugin (L806-822) and never rename the folders (container validation, D2).
+    /// "7": no more rating (v0.3.0, A4 revoked). "6": channels,
     /// subscriptions, channel name in the description (v0.2.0 step B). "5": private channels (v0.2.0). "4": dynamic source (batch L7). "3-": cleaned fields (batch L4). "2-": keyed external Ids.
     /// </remarks>
-    public string DataVersion => "8-" + _settings.Language;
+    public string DataVersion => "8-" + _settings.Language + "-" + _settings.LanguageEpoch.ToString(CultureInfo.InvariantCulture);
 
     /// <inheritdoc />
     public string HomePageUrl => "https://odysee.com";
