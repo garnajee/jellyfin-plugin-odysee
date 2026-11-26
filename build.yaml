@@ -2,7 +2,7 @@
 # version: X.Y.Z.0 (4 parts); overridden in CI by the vX.Y.Z tag.
 name: "Odysee"
 guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
-version: "0.3.0.0"
+version: "0.4.0.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 owner: "garnajee"
@@ -13,6 +13,13 @@ imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
+  v0.4.0: optional Trending/Recent folders, channel-only search.
+  - Administrators can hide the Trending and/or Recent folders (Dashboard > Plugins > Odysee > Folders). A hidden folder disappears from every private channel at the next browse and makes no Odysee call; videos already watched stay in Kept with their progress and history. Showing it again brings it back.
+  - New channel-only search prefix "ody-chan:" (configurable): it looks for Odysee channels only, never videos. The channels found appear in Odysee > Search > Found channels; add a heart to follow one in Subscriptions. "ody:" is unchanged (videos and channels).
+  - Both search prefixes accept 2 to 12 characters (letters, digits, ":" and "-") and must not overlap.
+  - The Jellyfin search bar does not list channels: Jellyfin Web only shows channels as Series items, which would send the creator name to TMDb/OMDb (see docs/phase3/v04-spike-results.md).
+  - README: new "Folders" section.
+
   v0.3.0: per-channel subscriptions, per-user switch, English/French.
   - Subscriptions now lists one folder per hearted channel (sorted by name, up to 100), each with that channel's latest free videos.
   - Administrators can turn Odysee off for selected users (Dashboard > Plugins > Odysee > Users). Their private channel, history playlist and hearts are deleted; turning it back on gives a new, empty channel.

@@ -634,7 +634,7 @@ chaînes trouvées par `ody:`. Lister « Chaînes » ne fait AUCUN appel Odysee.
 
 **Recherche `ody:`.**
 - `OdyseeSearchProvider.CanSearch` est faux sauf si le terme commence par le préfixe (`ody:` par défaut, réglable :
-  2 à 8 caractères parmi lettres ASCII, chiffres et `:` ; insensible à la casse, espaces tolérés). Sans préfixe :
+  2 à 8 caractères parmi lettres ASCII, chiffres et `:` en v0.2-v0.3, 2 à 12 avec `-` depuis v0.4.0 ; insensible à la casse, espaces tolérés). Sans préfixe :
   aucun appel Odysee, aucune entrée, aucun quota consommé (vérifié de nouveau dans `SearchAsync`). Le terme utile est
   ce qui suit le préfixe (3 caractères au moins) ; empreintes, cache et quotas portent sur lui. Réglage
   `OdyseeSearchEnabled` faux : aucune recherche Odysee du tout (jamais de retour à la recherche sans préfixe).
@@ -683,6 +683,21 @@ les couvre comme les autres (tests `CreatorFolderIsolationTests`).
 - Réglages `OdyseeSearchEnabled` et `SearchPrefix` (page d'administration) : testés unitairement, NON VÉRIFIÉS en
   conteneur.
 - Android / Android TV : rendu des dossiers de chaînes et du cœur NON VÉRIFIÉ.
+
+### v0.4.0 note (2026-11-26): optional folders and channel-only search
+
+- Ids unchanged. Hiding "Trending" or "Recent" (`ShowTrending`, `ShowRecent`) only leaves the folder out of the root.
+  Its external Id (`HMAC(…, "trending"|"recent")`) stays the same, so showing it again recreates the same Jellyfin
+  Id. The host deletes the hidden folder and its videos; watched ones are recreated under "Kept" with the same Ids
+  (§9, retention).
+- `DataVersion` = `9-<language>-<language epoch>-<folder epoch>`: `FolderEpoch` is plugin-managed and grows at each
+  visibility change, so the 3 h listing cache never hides the change.
+- `ody-chan:` searches channels only. Its search folder fingerprint uses its own HMAC domain
+  (`odysee:search-folder-channels:`), never shared with `ody:` for the same term. The term key (Odysee cache) is the
+  same.
+- `Series` is still not used for channels. Spike v0.4 (`docs/phase3/v04-spike-results.md`): TMDb and OMDb are called
+  on the creator name, and the type is part of the Jellyfin Id (`GetNewItemId(key, type)`), so switching would change
+  existing Ids.
 
 ## Alternatives écartées
 

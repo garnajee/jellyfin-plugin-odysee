@@ -270,6 +270,98 @@ public class PluginConfigurationTests
     }
 
     [Theory]
+    [InlineData(null, "ody-chan:")]
+    [InlineData("", "ody-chan:")]
+    [InlineData(" chan: ", "chan:")]
+    [InlineData("ODY-CHAN:", "ODY-CHAN:")]
+    [InlineData("c-", "c-")]
+    [InlineData("--", "ody-chan:")]
+    [InlineData("toolongprefix", "ody-chan:")]
+    [InlineData("twelve-char:", "twelve-char:")]
+    [InlineData("o c:", "ody-chan:")]
+    [InlineData("ç:", "ody-chan:")]
+    public void Validator_BoundsTheChannelSearchPrefix(string? prefix, string expected)
+    {
+        var configuration = new PluginConfiguration { ChannelSearchPrefix = prefix! };
+        ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(expected, configuration.ChannelSearchPrefix);
+        Assert.Equal("ody:", configuration.SearchPrefix);
+        Assert.Equal("ody-chan:", new PluginConfiguration().ChannelSearchPrefix);
+    }
+
+    [Theory]
+    [InlineData("ody:", "ody:", "ody:", "ody-chan:")] // equal
+    [InlineData("ody:", "ODY:", "ody:", "ody-chan:")] // equal, case-insensitive
+    [InlineData("ody:", "ody:c", "ody:", "ody-chan:")] // the channel prefix starts with the general one
+    [InlineData("ody:x", "ODY:", "ody:x", "ody-chan:")] // the general prefix starts with the channel one
+    [InlineData("ody-chan", "ody-chan:", "ody:", "ody-chan:")] // the default channel prefix conflicts too: both reset
+    [InlineData("ody-", "ody-chan:", "ody:", "ody-chan:")]
+    [InlineData("ody-", "c:", "ody-", "c:")] // compatible: kept
+    [InlineData("yt:", "ytc:", "yt:", "ytc:")] // "ytc:" does not start with "yt:"
+    public void Validator_KeepsTheTwoPrefixesDistinct_AndNeverPrefixOfEachOther(string search, string channel, string expectedSearch, string expectedChannel)
+    {
+        var configuration = new PluginConfiguration { SearchPrefix = search, ChannelSearchPrefix = channel };
+        ConfigurationValidator.Normalize(configuration);
+        Assert.Equal(expectedSearch, configuration.SearchPrefix);
+        Assert.Equal(expectedChannel, configuration.ChannelSearchPrefix);
+        Assert.True(ConfigurationValidator.ArePrefixesCompatible(configuration.SearchPrefix, configuration.ChannelSearchPrefix));
+
+        // The settings apply the same rules to a hand-edited file (never two overlapping prefixes).
+        var settings = new PluginOdyseeSettings(new StubAccessor(new PluginConfiguration { SearchPrefix = search, ChannelSearchPrefix = channel }));
+        Assert.Equal(expectedSearch, settings.SearchPrefix);
+        Assert.Equal(expectedChannel, settings.ChannelSearchPrefix);
+    }
+
+    [Fact]
+    public void Validator_ReportsTheCorrectedPrefixes_ByNameOnly()
+    {
+        var configuration = new PluginConfiguration { SearchPrefix = "ody:", ChannelSearchPrefix = "ody:" };
+        var corrected = ConfigurationValidator.Normalize(configuration);
+        Assert.Contains(nameof(PluginConfiguration.ChannelSearchPrefix), corrected);
+        Assert.DoesNotContain(nameof(PluginConfiguration.SearchPrefix), corrected);
+        Assert.Empty(ConfigurationValidator.Normalize(new PluginConfiguration()));
+    }
+
+    [Fact]
+    public void TrendingAndRecent_AreShownByDefault()
+    {
+        var configuration = new PluginConfiguration();
+        Assert.True(configuration.ShowTrending);
+        Assert.True(configuration.ShowRecent);
+        var settings = new PluginOdyseeSettings(new StubAccessor(new PluginConfiguration { ShowTrending = false, ShowRecent = false, FolderEpoch = 3 }));
+        Assert.False(settings.ShowTrending);
+        Assert.False(settings.ShowRecent);
+        Assert.Equal(3, settings.FolderEpoch);
+    }
+
+    [Fact]
+    public void FolderEpoch_IsNeverTakenFromARequest_AndGrowsWhenTrendingOrRecentChanges()
+    {
+        var current = new PluginConfiguration { FolderEpoch = 2 };
+
+        var forged = new PluginConfiguration { FolderEpoch = 99 };
+        Plugin.KeepPluginManagedFields(forged, current);
+        Assert.Equal(2, forged.FolderEpoch); // nothing changed: the forged value is ignored
+
+        var epochs = new System.Collections.Generic.List<int>();
+        foreach (var (trending, recent) in new[] { (false, true), (false, false), (true, true), (true, true) })
+        {
+            var incoming = new PluginConfiguration { ShowTrending = trending, ShowRecent = recent, FolderEpoch = 0 };
+            Plugin.KeepPluginManagedFields(incoming, current);
+            current.ShowTrending = incoming.ShowTrending;
+            current.ShowRecent = incoming.ShowRecent;
+            current.FolderEpoch = incoming.FolderEpoch;
+            epochs.Add(current.FolderEpoch);
+        }
+
+        Assert.Equal(new[] { 3, 4, 5, 5 }, epochs); // the last save changes nothing: same epoch
+
+        var overflow = new PluginConfiguration { ShowTrending = false };
+        Plugin.KeepPluginManagedFields(overflow, new PluginConfiguration { FolderEpoch = int.MaxValue });
+        Assert.Equal(1, overflow.FolderEpoch);
+    }
+
+    [Theory]
     [InlineData(null, "en", true)]
     [InlineData("", "en", true)]
     [InlineData("en", "en", false)]

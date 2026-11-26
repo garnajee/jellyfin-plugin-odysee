@@ -148,6 +148,13 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             incoming.LanguageEpoch = current.LanguageEpoch == int.MaxValue ? 1 : Math.Max(0, current.LanguageEpoch) + 1;
         }
 
+        // Folder epoch (v0.4.0): copied, never taken from the request; one more when Trending or Recent is shown or hidden.
+        incoming.FolderEpoch = current.FolderEpoch;
+        if (incoming.ShowTrending != current.ShowTrending || incoming.ShowRecent != current.ShowRecent)
+        {
+            incoming.FolderEpoch = current.FolderEpoch == int.MaxValue ? 1 : Math.Max(0, current.FolderEpoch) + 1;
+        }
+
         // Disabled users change only through POST Odysee/Admin/Users/Disabled (purge confirmation): a generic save, or a
         // page holding a stale copy, never re-enables nor disables anyone.
         incoming.DisabledUserIds = current.DisabledUserIds;

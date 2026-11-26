@@ -120,10 +120,36 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool OdyseeSearchEnabled { get; set; } = true;
 
     /// <summary>
-    /// Gets or sets the Odysee search prefix (<c>ody:</c> by default; 2 to 8 characters among ASCII letters,
-    /// digits and <c>:</c>, case-insensitive).
+    /// Gets or sets the general Odysee search prefix (<c>ody:</c> by default: videos and channels; 2 to 12 characters
+    /// among ASCII letters, digits, <c>:</c> and <c>-</c>, case-insensitive). Never equal to, nor a prefix of (or prefixed
+    /// by), <see cref="ChannelSearchPrefix"/>.
     /// </summary>
     public string SearchPrefix { get; set; } = ConfigurationValidator.DefaultSearchPrefix;
+
+    /// <summary>
+    /// Gets or sets the channel-only Odysee search prefix (v0.4.0, <c>ody-chan:</c> by default; same rules as
+    /// <see cref="SearchPrefix"/>, and distinct from it). Such a term searches channels only, never videos.
+    /// </summary>
+    public string ChannelSearchPrefix { get; set; } = ConfigurationValidator.DefaultChannelSearchPrefix;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the "Trending" folder is listed at the root of the private channels
+    /// (v0.4.0, default true). Hidden: the folder is not listed and makes no Odysee call.
+    /// </summary>
+    public bool ShowTrending { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the "Recent" folder is listed at the root of the private channels
+    /// (v0.4.0, default true). Hidden: the folder is not listed and makes no Odysee call.
+    /// </summary>
+    public bool ShowRecent { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the number of changes of <see cref="ShowTrending"/> or <see cref="ShowRecent"/> so far. Part of the
+    /// channel <c>DataVersion</c> (like <see cref="LanguageEpoch"/>): every change gives a new listing cache key, so the
+    /// root of the private channels is updated at once. Written by the plugin; never modifiable by a request.
+    /// </summary>
+    public int FolderEpoch { get; set; }
 
     /// <summary>
     /// Gets or sets the language of the admin page and of the texts produced by the plugin: folder names, history

@@ -105,6 +105,8 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 
     private string Prefix => _settings?.SearchPrefix ?? ConfigurationValidator.DefaultSearchPrefix;
 
+    private string ChannelPrefix => _settings?.ChannelSearchPrefix ?? ConfigurationValidator.DefaultChannelSearchPrefix;
+
     /// <inheritdoc />
     public string Name => "Odysee";
 
@@ -116,8 +118,9 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 
     /// <inheritdoc />
     /// <remarks>
-    /// Mandatory prefix (v0.2.0 step B): without <c>ody:</c> (configurable), false, hence no Odysee call or item
-    /// created; the host's SQL search stays alone. Counter <see cref="PluginCounter.SearchPrefixMiss"/>.
+    /// Mandatory prefix (v0.2.0 step B): without <c>ody:</c> or <c>ody-chan:</c> (both configurable, v0.4.0), false,
+    /// hence no Odysee call or item created; the host's SQL search stays alone. Counter
+    /// <see cref="PluginCounter.SearchPrefixMiss"/>.
     /// </remarks>
     public bool CanSearch(SearchProviderQuery query)
     {
@@ -126,7 +129,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             return false;
         }
 
-        if (StripPrefix(query.SearchTerm, Prefix) is null)
+        if (MatchPrefix(query.SearchTerm, out _) is not { } prefix)
         {
             if (!string.IsNullOrWhiteSpace(query.SearchTerm))
             {
@@ -136,7 +139,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             return false;
         }
 
-        return IsEligible(query, _lookup.IsOdyseeChannel, Prefix);
+        return IsEligible(query, _lookup.IsOdyseeChannel, prefix);
     }
 
     /// <summary>
@@ -273,7 +276,9 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
         try
         {
             // Prefix re-checked here (SearchManager calls CanSearch first): without it, no quota, no entry, no call.
-            var stripped = query is null ? null : StripPrefix(query.SearchTerm, Prefix);
+            var channelsOnly = false;
+            var prefix = query is null ? null : MatchPrefix(query.SearchTerm, out channelsOnly);
+            var stripped = prefix is null ? null : StripPrefix(query!.SearchTerm, prefix);
             if (query is null || NormalizeTerm(stripped) is not { } term || LookupTerm(stripped) is not { } lookup || query.UserId is not Guid requested || requested == Guid.Empty || !IsActive || !_identity.IsAvailable)
             {
                 return Array.Empty<SearchResult>();
@@ -302,7 +307,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
                 return Array.Empty<SearchResult>();
             }
 
-            var acquisition = _store.Acquire(effective, term, lookup, slot);
+            var acquisition = _store.Acquire(effective, term, lookup, slot, channelsOnly);
             entry = acquisition.Entry;
             if (acquisition.Refused)
             {
@@ -317,6 +322,13 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             if (acquisition.Created)
             {
                 _materializer.Start(entry);
+            }
+
+            if (entry.ChannelsOnly)
+            {
+                // Channel-only search (v0.4.0): Jellyfin Web never shows channel folders in its search (spike v0.4), so
+                // nothing is returned; the channels found appear under Search > Found channels of the private channel.
+                return Array.Empty<SearchResult>();
             }
 
             try
@@ -337,6 +349,30 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             _logger.LogDebug("Odysee search: error ({Type}) [{Fingerprint}]", ex.GetType().Name, entry?.Fingerprint[..8]);
             return entry is null ? Array.Empty<SearchResult>() : Build(entry, query?.Limit);
         }
+    }
+
+    /// <summary>
+    /// Finds which Odysee prefix a term starts with: the general one (videos and channels) or the channel-only one. The
+    /// two prefixes never overlap (<see cref="ConfigurationValidator.ArePrefixesCompatible"/>), so at most one matches.
+    /// </summary>
+    /// <param name="term">Raw term.</param>
+    /// <param name="channelsOnly">True when the channel-only prefix matched.</param>
+    /// <returns>The matching prefix, or null.</returns>
+    internal string? MatchPrefix(string? term, out bool channelsOnly)
+    {
+        channelsOnly = false;
+        if (StripPrefix(term, Prefix) is not null)
+        {
+            return Prefix;
+        }
+
+        if (StripPrefix(term, ChannelPrefix) is not null)
+        {
+            channelsOnly = true;
+            return ChannelPrefix;
+        }
+
+        return null;
     }
 
     private static List<SearchResult> Build(SearchEntry entry, int? limit)

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -184,6 +185,71 @@ public sealed class AdminControllerTests : IDisposable
         Assert.Equal(2, Regex.Count(html, @"usersLoadFailed: '"));
         Assert.Contains("if (!usersLoaded || !users) { return; }", html, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void AdminPage_EnglishAndFrenchTexts_HaveTheSameKeys_AndEveryDataTKeyExists()
+    {
+        var html = AdminPageHtml();
+        var en = PageTextKeys(Between(html, "                en: {", "\n                },\n                fr: {"));
+        var fr = PageTextKeys(Between(html, "                fr: {", "\n                }\n            };"));
+        Assert.True(en.Count > 90);
+        Assert.Equal(en.Order(StringComparer.Ordinal), fr.Order(StringComparer.Ordinal));
+
+        foreach (Match used in Regex.Matches(html, "data-t=\"([A-Za-z0-9]+)\""))
+        {
+            Assert.Contains(used.Groups[1].Value, en);
+        }
+
+        foreach (var key in new[] { "channelPrefix", "channelPrefixD", "prefixInvalid", "prefixConflict", "secFolders", "showTrending", "showTrendingD", "showRecent", "showRecentD" })
+        {
+            Assert.Contains(key, en);
+            Assert.Contains(key, fr);
+        }
+    }
+
+    [Fact]
+    public void AdminPage_HasTheV04Settings_AndChecksThePrefixesLikeTheServer()
+    {
+        var html = AdminPageHtml();
+        foreach (var id in new[] { "odyShowTrending", "odyShowRecent", "odyChannelPrefix", "odyPrefixError" })
+        {
+            Assert.Contains("id=\"" + id + "\"", html, StringComparison.Ordinal);
+        }
+
+        foreach (var field in new[] { "'ShowTrending'", "'ShowRecent'", "'ChannelSearchPrefix'", "'SearchPrefix'" })
+        {
+            Assert.Contains("set(c, " + field, html, StringComparison.Ordinal);
+        }
+
+        // Same rules as ConfigurationValidator: 2 to 12 of [A-Za-z0-9:-], neither prefix starting with the other.
+        Assert.Contains("/^[A-Za-z0-9:\\-]{2,12}$/", html, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Count(html, "maxlength=\"12\" pattern=\"\\[A-Za-z0-9:\\\\-\\]\\{2,12\\}\""));
+        Assert.Contains("x.indexOf(y) === 0 || y.indexOf(x) === 0", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("{2,8}", html, StringComparison.Ordinal);
+        Assert.Equal(12, Jellyfin.Plugin.Odysee.Configuration.ConfigurationValidator.MaxSearchPrefixLength);
+    }
+
+    private static string AdminPageHtml()
+    {
+        using var stream = typeof(Plugin).Assembly.GetManifestResourceStream("Jellyfin.Plugin.Odysee.Configuration.configPage.html");
+        Assert.NotNull(stream);
+        return new StreamReader(stream).ReadToEnd();
+    }
+
+    private static string Between(string text, string start, string end)
+    {
+        var from = text.IndexOf(start, StringComparison.Ordinal);
+        Assert.True(from >= 0, start);
+        from += start.Length;
+        var to = text.IndexOf(end, from, StringComparison.Ordinal);
+        Assert.True(to > from, end);
+        return text[from..to];
+    }
+
+    private static System.Collections.Generic.HashSet<string> PageTextKeys(string block)
+        => Regex.Matches(block, @"(?:^|[\s,{])([A-Za-z][A-Za-z0-9]*): '", RegexOptions.Multiline)
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.Ordinal);
 
     [Fact]
     public void SlotRelease_NeedsTheExactConfirmation_AndAnAssignedSlotIndex()
