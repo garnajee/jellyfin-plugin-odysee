@@ -2,7 +2,7 @@
 # version: X.Y.Z.0 (4 parts); overridden in CI by the vX.Y.Z tag.
 name: "Odysee"
 guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
-version: "0.4.1.0"
+version: "0.4.2.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 owner: "garnajee"
@@ -13,6 +13,11 @@ imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
+  v0.4.2: channel thumbnails in the search, compatibility with the Meilisearch plugin.
+  - Channels found by "ody-chan:" now show their Odysee thumbnail in the Jellyfin search (Playlists row) right away, before the playlist is opened, and keep it once it is filled. The image comes from the Odysee resizer through the same safe path as the other thumbnails (anti-SSRF checks, 15 min disk cache), one request per channel at most, no extra Odysee call. It is stored in the playlist's own folder and deleted with the playlist.
+  - "ody:" and "ody-chan:" results are no longer replaced by another search plugin's results: with the Meilisearch plugin (1.12.1.7, tested), Jellyfin dropped the Odysee results each time Meilisearch also matched the term (for example with its "frequency" matching strategy). The Odysee search is now an external search provider and its results come first for a prefixed search.
+  - README: new "Compatibility with other plugins" section. Details in docs/phase3/v042-meilisearch-compat.md.
+
   v0.4.1: channels found by "ody-chan:" now show in the Jellyfin search.
   - Typing "ody-chan: linux" in the Jellyfin search now lists each channel found under Playlists: a private playlist named after the channel, filled with its latest free videos when opened. Before, the search showed nothing and the channels were only in Odysee > Search > Found channels.
   - A heart on a channel playlist follows the channel in Subscriptions, like a heart on the channel folder (both always carry the same heart).

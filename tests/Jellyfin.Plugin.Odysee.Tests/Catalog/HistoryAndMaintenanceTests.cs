@@ -409,6 +409,59 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("folder.jpg", true)]
+    [InlineData("folder.png", true)]
+    [InlineData("poster.webp", true)]
+    [InlineData("POSTER.JPEG", true)]
+    [InlineData("folder.gif", true)]
+    [InlineData("folder.txt", false)]
+    [InlineData("backdrop.jpg", false)]
+    [InlineData("folder.jpg.exe", false)]
+    [InlineData("notes.txt", false)]
+    public void OwnPlaylistFolder_AlsoAcceptsThePlaylistsOwnImage_OnlyThat(string extraFile, bool deletable)
+    {
+        // v0.4.2: the channel thumbnail is saved in the playlist folder (ImageSaver, Legacy "folder.*" or Compatible
+        // "poster.*"); it must not keep the folder (and its image) from being deleted with the playlist.
+        var root = Path.Combine(Path.GetTempPath(), "ody-img-" + Guid.NewGuid().ToString("N"));
+        var playlists = Path.Combine(root, "playlists");
+        var own = Path.Combine(playlists, "Linux");
+        try
+        {
+            Directory.CreateDirectory(own);
+            File.WriteAllText(Path.Combine(own, "playlist.xml"), "<Item/>");
+            File.WriteAllBytes(Path.Combine(own, extraFile), new byte[] { 1, 2, 3 });
+
+            Assert.Equal(deletable, PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own, playlists));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void OwnPlaylistFolder_WithAnImageAndAnotherFile_IsNotDeletable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ody-img-" + Guid.NewGuid().ToString("N"));
+        var playlists = Path.Combine(root, "playlists");
+        var own = Path.Combine(playlists, "Linux");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(own, "metadata"));
+            File.WriteAllText(Path.Combine(own, "playlist.xml"), "<Item/>");
+            File.WriteAllBytes(Path.Combine(own, "folder.jpg"), new byte[] { 1 });
+
+            Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own, playlists)); // a sub-folder
+            Directory.Delete(Path.Combine(own, "metadata"));
+            Assert.True(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own, playlists));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Maintenance_ConnectsTheLeftoverProbe_OnStart()
     {

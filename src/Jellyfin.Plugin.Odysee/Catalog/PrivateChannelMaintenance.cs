@@ -67,6 +67,8 @@ public interface IPrivateChannelMaintenanceHost
 /// <summary>Implementation on <see cref="ILibraryManager"/>, <see cref="IUserManager"/> and the channel manager.</summary>
 public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHost
 {
+    private static readonly string[] _playlistImageExtensions = [".jpg", ".jpeg", ".png", ".webp", ".gif"];
+
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
     private readonly PrivateChannelLister _lister;
@@ -137,7 +139,8 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
 
     /// <summary>
     /// Indicates whether a playlist path is a folder directly inside the playlists folder that contains nothing but
-    /// <c>playlist.xml</c>: only then may it be deleted with the playlist (never another playlist, never a user file).
+    /// <c>playlist.xml</c> and the playlist's own primary image (<see cref="IsPlaylistImageFile"/>, v0.4.2 channel
+    /// thumbnail): only then may it be deleted with the playlist (never another playlist, never a user file, never a link).
     /// </summary>
     /// <param name="playlistPath">Path of the playlist item (a folder, <c>PlaylistManager.CreatePlaylist</c> L130-141, v12.4).</param>
     /// <param name="playlistsFolderPath">Path of the host's playlists folder.</param>
@@ -160,13 +163,30 @@ public sealed class PrivateChannelMaintenanceHost : IPrivateChannelMaintenanceHo
                 return false;
             }
 
-            return Directory.EnumerateFileSystemEntries(folder)
-                .All(entry => File.Exists(entry) && string.Equals(Path.GetFileName(entry), "playlist.xml", StringComparison.OrdinalIgnoreCase));
+            return Directory.EnumerateFileSystemEntries(folder).All(entry =>
+                File.Exists(entry)
+                && !File.GetAttributes(entry).HasFlag(FileAttributes.ReparsePoint)
+                && (string.Equals(Path.GetFileName(entry), "playlist.xml", StringComparison.OrdinalIgnoreCase) || IsPlaylistImageFile(Path.GetFileName(entry))));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Indicates whether a file name is one the host gives a playlist's primary image in its own folder:
+    /// <c>folder.ext</c> (convention Legacy) or <c>poster.ext</c> (Compatible), with an extension of the formats the safe
+    /// fetcher accepts (<c>ImageSaver.GetStandardSavePath</c>/<c>GetCompatibleSavePaths</c> v12.4, <c>ImageHeaderInspector</c>).
+    /// </summary>
+    /// <param name="fileName">File name.</param>
+    /// <returns>True for a playlist image name.</returns>
+    internal static bool IsPlaylistImageFile(string? fileName)
+    {
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var extension = Path.GetExtension(fileName);
+        return (string.Equals(stem, "folder", StringComparison.OrdinalIgnoreCase) || string.Equals(stem, "poster", StringComparison.OrdinalIgnoreCase))
+            && _playlistImageExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <inheritdoc />

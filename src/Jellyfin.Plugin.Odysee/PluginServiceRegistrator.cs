@@ -123,6 +123,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<ChannelCatalog>();
         serviceCollection.AddSingleton<ChannelPlaylists>();
         serviceCollection.AddSingleton<IChannelPlaylistHost, ChannelPlaylistHost>();
+        serviceCollection.AddSingleton<IChannelThumbnailSource, ChannelThumbnailSource>(); // v0.4.2: channel playlist thumbnail
+        serviceCollection.AddSingleton<IChannelPlaylistImages, ChannelPlaylistImages>();
         serviceCollection.AddSingleton<IChannelFavoritesHost, ChannelFavoritesHost>();
         serviceCollection.AddSingleton<CreatorFolders>();
         serviceCollection.AddHostedService<CreatorFavoritesWatcher>();

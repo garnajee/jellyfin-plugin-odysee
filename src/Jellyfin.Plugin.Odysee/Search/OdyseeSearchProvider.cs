@@ -1,10 +1,16 @@
-// Internal search provider (merged with SqlSearchProvider by SearchManager v12.4 L78-121, L266-297).
+// EXTERNAL search provider since v0.4.2 (was internal): SearchManager v12.4 (L76-121) returns the external results
+// whenever at least one survives the user-access filter and drops every internal one. With an external search plugin such
+// as Meilisearch (IExternalSearchProvider, docs/phase3/v042-meilisearch-compat.md), an internal Odysee provider lost its
+// results each time that plugin also matched the term. As an external provider it is merged with the other external ones
+// (best score per item, L266-297); without any other external provider, it only answers prefixed terms, which the SQL
+// provider does not match anyway, and an empty answer leaves the internal (SQL) results untouched.
 // Discovery: ApplicationHost.FindParts -> GetExports<ISearchProvider>() (v12.4 L748), constructor injection:
 // the instance carries NO state; everything lives in singletons registered by PluginServiceRegistrator. No
 // parameter depends, even indirectly, on IChannelManager (ADR-002 §7, startup finding of 2026-11-23).
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,7 +28,7 @@ namespace Jellyfin.Plugin.Odysee.Search;
 /// <summary>
 /// Odysee search (lighthouse) exposed in Jellyfin's global search (ADR-002 §7 and §8).
 /// </summary>
-public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
+public sealed partial class OdyseeSearchProvider : IExternalSearchProvider
 {
     /// <summary>
     /// Maximum wait of a search (ADR-002 §8): covers the creation and refresh of the items. Raised from 6 s to 12 s
@@ -31,8 +37,13 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     /// </summary>
     public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(12);
 
-    /// <summary>Maximum score: moderate so as not to crush local matches (SQL: 100/80/75/50).</summary>
-    internal const float MaxScore = 40f;
+    /// <summary>
+    /// Maximum score, above the 0-100 scale of the other providers (SQL: 100/80/75/50, Meilisearch: ranking score x 100):
+    /// SearchManager merges the external providers and keeps only the best <c>limit</c> candidates by score (L285-297), so a
+    /// lower score let another external provider's incidental matches push the Odysee results out of an explicitly
+    /// prefixed search. Only prefixed terms are answered, so no local search is ever outranked.
+    /// </summary>
+    internal const float MaxScore = 150f;
 
     private const int MinTermLength = 3;
     private const int MaxTermLength = 100;
@@ -118,7 +129,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     public MetadataPluginType Type => MetadataPluginType.SearchProvider;
 
     /// <inheritdoc />
-    public int Priority => 200; // after SqlSearchProvider (100)
+    public int Priority => 200; // order among the external providers only; results are merged by score
 
     /// <inheritdoc />
     /// <remarks>
@@ -323,7 +334,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 
             _logger.LogDebug("Odysee search: search identity: {Identity} (reason: {Reason})", effective == Guid.Empty ? "anonymous" : "session", reason);
 
-            // Access control (SearchManager does not filter internal providers): all identities involved.
+            // Access control, kept although SearchManager also filters external results by user access (L95-107): all identities involved.
             if (!_host.IsVisibleTo(requested) || (principal is Guid other && other != requested && !_host.IsVisibleTo(other)))
             {
                 return Array.Empty<SearchResult>();
@@ -370,6 +381,16 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             // Never the exception (it may carry the term): type and fingerprint only.
             _logger.LogDebug("Odysee search: error ({Type}) [{Fingerprint}]", ex.GetType().Name, entry?.Fingerprint[..8]);
             return entry is null ? Array.Empty<SearchResult>() : Build(entry, query?.Limit);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>Same answer as <see cref="SearchAsync(SearchProviderQuery, CancellationToken)"/>, which never throws.</remarks>
+    async IAsyncEnumerable<SearchResult> IExternalSearchProvider.SearchAsync(SearchProviderQuery query, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        foreach (var result in await SearchAsync(query, cancellationToken).ConfigureAwait(false))
+        {
+            yield return result;
         }
     }
 

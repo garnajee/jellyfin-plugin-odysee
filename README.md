@@ -3,7 +3,7 @@
 Browse, search and watch free [Odysee](https://odysee.com) videos from your Jellyfin 12 server, with Jellyfin's own resume and watch history. No transcoding, no full downloads.
 
 > [!NOTE]
-> **v0.4.1 — channel search results now show in the Jellyfin search (as playlists); private per-user channels, optional Trending/Recent, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
+> **v0.4.2 — channel search results (with thumbnails) show in the Jellyfin search as playlists; compatible with the Meilisearch plugin; private per-user channels, optional Trending/Recent, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
 > are not validated yet, and per-user Odysee sign-in is not available. See [Limitations](#limitations).
 
 ## Contents
@@ -17,6 +17,7 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 - [Usage](#usage)
 - [Folders](#folders)
 - [Limitations](#limitations)
+- [Compatibility with other plugins](#compatibility-with-other-plugins)
 - [Administration notes](#administration-notes)
 - [Project status](#project-status)
 - [Development](#development)
@@ -108,7 +109,10 @@ channel folders. The playlist is created empty and filled with the channel's lat
 open it. A heart on it is the same as a heart on the channel folder, so it feeds **Subscriptions**. It is removed one
 hour after you last used it, or when Jellyfin restarts; a heart you gave it stays on the channel. These playlists also
 appear in your **Playlists** library and in the *Add to playlist* menu while they exist. If you add something else to
-one, the plugin leaves it to you and never deletes it.
+one, the plugin leaves it to you and never deletes it. Since v0.4.2 each one shows the channel's Odysee thumbnail in the
+search results, before you open it. The image is fetched once through the Odysee resizer, with the same safety checks
+and 15-minute cache as the other thumbnails, and no extra Odysee call. It is saved in the playlist's own folder and
+deleted with the playlist. A channel without a thumbnail keeps Jellyfin's generic playlist icon.
 
 **Hiding Trending or Recent** (v0.4.0, **Dashboard → Plugins → Odysee → Folders**): the folder disappears from every
 private channel at the next browse and makes no more Odysee calls. Videos already watched from it move to **Kept**
@@ -132,6 +136,33 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 | Video goes through your Jellyfin server | Odysee's stream URLs expire after about 10 minutes, and browsers would fail to seek after that. Jellyfin relays the bytes without transcoding, so expect upload bandwidth usage on your server. |
 | Shared rate limit | Odysee rate-limits by IP address. Everyone in your home shares the same budget of new videos started per minute. |
 | Client support | Validated on Jellyfin Web (Chromium, Firefox). Android and Android TV are not validated yet. |
+
+## Compatibility with other plugins
+
+### Meilisearch
+
+[jellyfin-plugin-meilisearch](https://github.com/arnesacnussem/jellyfin-plugin-meilisearch) replaces Jellyfin's
+database search with a Meilisearch server.
+
+**Verdict: compatible from Odysee v0.4.2 on.** Tested on 2026-11-26 with Jellyfin 12.4.0, Meilisearch plugin 1.12.1.7
+(`targetAbi` 12.0.0.0, loads on 12.4) and Meilisearch server v1.58.0. Details:
+[`docs/phase3/v042-meilisearch-compat.md`](docs/phase3/v042-meilisearch-compat.md).
+
+- `ody:` and `ody-chan:` work with Meilisearch enabled. The Odysee results come first, followed by any matches
+  Meilisearch finds in your library for the same words.
+- With Odysee **v0.4.1 or older** (not recommended), Jellyfin drops every Odysee result whenever Meilisearch also finds
+  something for the term. With the default *matching strategy* (`last`), Meilisearch finds nothing for `ody: ...` so it
+  works. With `frequency` (or a library item containing the word "ody"), `ody:` shows Meilisearch's results instead of
+  Odysee's. Update to v0.4.2.
+- Searches without a prefix are answered by Meilisearch as usual. They also find the Odysee videos and channel
+  playlists that are already in your private channel (titles are indexed like any other item), exactly as Jellyfin's
+  own search does. Other users never see them: Jellyfin filters Meilisearch's answers per user (tested with a second
+  user), and the Odysee plugin also removes other users' private channel items from every search answer.
+- Meilisearch only reads Jellyfin's database. Indexing never contacts Odysee and never starts a playback. Channel
+  playlists and search results are temporary, so they come and go in the Meilisearch index; this costs one small index
+  update per change.
+- No setting to change on either side. Nothing is sent to Odysee by Meilisearch, and the Odysee plugin sends nothing to
+  Meilisearch beyond what Jellyfin's database already holds (item names, overviews, paths of your private channel).
 
 ## Administration notes
 
