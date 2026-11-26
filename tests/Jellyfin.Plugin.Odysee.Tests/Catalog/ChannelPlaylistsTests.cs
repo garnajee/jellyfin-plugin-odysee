@@ -173,6 +173,87 @@ public sealed class ChannelPlaylistsTests : IDisposable
         Assert.Single(_host.Deleted);
     }
 
+    [Fact]
+    public async Task Ensure_GivesEveryPlaylistItsChannelThumbnail_BeforeAnswering()
+    {
+        var images = new FakeImages();
+        using var playlists = new ChannelPlaylists(_slots.Store, new Lazy<IChannelPlaylistHost>(() => _host), _path, NullLogger<ChannelPlaylists>.Instance, _time, new Lazy<IChannelPlaylistImages?>(() => images));
+        var slot = _slots.Store.FindSlot(Alice)!.Value;
+
+        var ids = await playlists.EnsureAsync(slot, Alice, "found", new[] { Channel('a'), Channel('b') }, CancellationToken.None);
+
+        Assert.Equal(new[] { (ids[0], new string('a', 40)), (ids[1], new string('b', 40)) }, images.Calls.OrderBy(c => c.ClaimId));
+        Assert.Empty(_host.Listed); // still no Odysee call at search time
+
+        // A reused playlist is offered again (the host skips one that already has an image).
+        await playlists.EnsureAsync(slot, Alice, "found", new[] { Channel('a') }, CancellationToken.None);
+        Assert.Equal(3, images.Calls.Count);
+        Assert.DoesNotContain("http", File.ReadAllText(_path), StringComparison.OrdinalIgnoreCase); // no URL persisted
+    }
+
+    [Fact]
+    public async Task Ensure_AFailingOrSlowThumbnail_NeverCostsThePlaylist()
+    {
+        var images = new FakeImages { FailFor = new string('a', 40), HangFor = new string('b', 40) };
+        using var playlists = new ChannelPlaylists(_slots.Store, new Lazy<IChannelPlaylistHost>(() => _host), _path, NullLogger<ChannelPlaylists>.Instance, _time, new Lazy<IChannelPlaylistImages?>(() => images))
+        {
+            ImageTimeout = TimeSpan.FromMilliseconds(200),
+        };
+        var slot = _slots.Store.FindSlot(Alice)!.Value;
+
+        var ids = await playlists.EnsureAsync(slot, Alice, "found", new[] { Channel('a'), Channel('b'), Channel('c') }, CancellationToken.None);
+
+        Assert.Equal(3, ids.Count);
+        Assert.True(images.HungCancelled);
+        Assert.Contains(images.Calls, c => c.ClaimId == new string('c', 40));
+    }
+
+    [Fact]
+    public async Task Ensure_WithoutAnImageService_StillCreatesThePlaylists()
+    {
+        using var playlists = Open();
+        var slot = _slots.Store.FindSlot(Alice)!.Value;
+
+        Assert.Single(await playlists.EnsureAsync(slot, Alice, "found", new[] { Channel('a') }, CancellationToken.None));
+    }
+
+    private sealed class FakeImages : IChannelPlaylistImages
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<(Guid PlaylistId, string ClaimId)> Queue { get; } = new();
+
+        public List<(Guid PlaylistId, string ClaimId)> Calls => Queue.ToList();
+
+        public string? FailFor { get; init; }
+
+        public string? HangFor { get; init; }
+
+        public bool HungCancelled { get; private set; }
+
+        public async Task<bool> EnsureImageAsync(Guid playlistId, string claimId, CancellationToken cancellationToken)
+        {
+            Queue.Enqueue((playlistId, claimId));
+            if (claimId == FailFor)
+            {
+                throw new IOException("disk full");
+            }
+
+            if (claimId == HangFor)
+            {
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    HungCancelled = true;
+                    throw;
+                }
+            }
+
+            return true;
+        }
+    }
+
     private sealed class FakePlaylistHost : IChannelPlaylistHost
     {
         public List<(Guid Id, Guid Owner, string Name)> Created { get; } = new();

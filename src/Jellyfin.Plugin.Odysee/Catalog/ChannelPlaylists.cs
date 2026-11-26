@@ -105,6 +105,20 @@ public interface IChannelPlaylistHost
     Task AddAsync(Guid playlistId, Guid owner, int slot, IReadOnlyList<Guid> items);
 }
 
+/// <summary>Channel thumbnail of the channel playlists (v0.4.2), through the host's image API.</summary>
+public interface IChannelPlaylistImages
+{
+    /// <summary>
+    /// Sets the channel's thumbnail as the playlist's primary image when it has none. Never calls the Odysee API: the
+    /// thumbnail URL must be known from the channel search (no URL known: no image).
+    /// </summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <param name="claimId">Channel claim_id.</param>
+    /// <param name="cancellationToken">Cancellation (bounds the image download only).</param>
+    /// <returns>True if an image was set now.</returns>
+    Task<bool> EnsureImageAsync(Guid playlistId, string claimId, CancellationToken cancellationToken);
+}
+
 /// <summary>
 /// Channel playlists (v0.4.1, spike <c>docs/phase3/v041-spike-results.md</c>): each channel found by a channel-only
 /// search (<c>ody-chan:</c>) becomes a PRIVATE Jellyfin playlist of the searching user, named after the channel, which
@@ -114,18 +128,29 @@ public interface IChannelPlaylistHost
 /// copied onto the channel folder (<see cref="CreatorFavoritesWatcher"/>), so it feeds "Subscriptions" and outlives the
 /// playlist. A playlist the user changed (an item that is not an Odysee video of the slot) is handed over to the user, never
 /// deleted. Deleted 1 h after its last use, when the slot changes owner, and after a restart (only those created
-/// before it).
+/// before it). Since v0.4.2 each playlist gets the channel's thumbnail before the search answers
+/// (<see cref="IChannelPlaylistImages"/>): one resizer request per channel at most, no Odysee API call.
 /// </summary>
 public sealed class ChannelPlaylists : IDisposable
 {
     /// <summary>Maximum number of channel playlists per slot (least recently used deleted first).</summary>
     public const int MaxPerSlot = 30;
 
+    /// <summary>Thumbnails downloaded at the same time for one search.</summary>
+    public const int MaxParallelImages = 4;
+
     /// <summary>Lifetime after the last use (same as a search folder, <c>SearchFolderStore.FolderLifetime</c>).</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// Time allowed for the thumbnails of one search: well under the search wait (12 s,
+    /// <c>OdyseeSearchProvider.DefaultWait</c>), since a playlist without its image is still published.
+    /// </summary>
+    public static readonly TimeSpan ImageBudget = TimeSpan.FromSeconds(4);
+
     private readonly UserSlotStore _slots;
     private readonly Lazy<IChannelPlaylistHost> _host;
+    private readonly Lazy<IChannelPlaylistImages?> _images;
     private readonly ILogger<ChannelPlaylists> _logger;
     private readonly TimeProvider _time;
     private readonly string? _path;
@@ -149,7 +174,8 @@ public sealed class ChannelPlaylists : IDisposable
             new Lazy<IChannelPlaylistHost>(() => services.GetRequiredService<IChannelPlaylistHost>(), LazyThreadSafetyMode.ExecutionAndPublication),
             Path.Combine((applicationPaths ?? throw new ArgumentNullException(nameof(applicationPaths))).DataPath, "odysee", "channel-playlists.json"),
             logger,
-            time)
+            time,
+            new Lazy<IChannelPlaylistImages?>(() => services.GetService<IChannelPlaylistImages>(), LazyThreadSafetyMode.ExecutionAndPublication))
     {
     }
 
@@ -161,10 +187,12 @@ public sealed class ChannelPlaylists : IDisposable
     /// <param name="path">State file (null: memory only).</param>
     /// <param name="logger">Logger.</param>
     /// <param name="time">Clock.</param>
-    internal ChannelPlaylists(UserSlotStore slots, Lazy<IChannelPlaylistHost> host, string? path, ILogger<ChannelPlaylists> logger, TimeProvider time)
+    /// <param name="images">Channel thumbnails (null: none).</param>
+    internal ChannelPlaylists(UserSlotStore slots, Lazy<IChannelPlaylistHost> host, string? path, ILogger<ChannelPlaylists> logger, TimeProvider time, Lazy<IChannelPlaylistImages?>? images = null)
     {
         _slots = slots;
         _host = host;
+        _images = images ?? new Lazy<IChannelPlaylistImages?>(() => null);
         _path = path;
         _logger = logger;
         _time = time;
@@ -172,6 +200,9 @@ public sealed class ChannelPlaylists : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
+
+    /// <summary>Gets the time allowed for the thumbnails of one search (<see cref="ImageBudget"/>; shorter in tests).</summary>
+    internal TimeSpan ImageTimeout { get; init; } = ImageBudget;
 
     /// <summary>Gets the number of tracked playlists.</summary>
     public int Count
@@ -243,16 +274,19 @@ public sealed class ChannelPlaylists : IDisposable
             return Array.Empty<Guid>();
         }
 
+        var ids = new List<Guid>(channels.Count);
+        var thumbnails = new List<(Guid PlaylistId, string ClaimId)>(channels.Count);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             var now = _time.GetUtcNow();
-            var ids = new List<Guid>(channels.Count);
             foreach (var channel in channels)
             {
                 try
                 {
-                    ids.Add(await EnsureOneAsync(slot, owner, foundFolderExternalId, channel, now).ConfigureAwait(false));
+                    var id = await EnsureOneAsync(slot, owner, foundFolderExternalId, channel, now).ConfigureAwait(false);
+                    ids.Add(id);
+                    thumbnails.Add((id, channel.ClaimId));
                 }
                 catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                 {
@@ -277,12 +311,62 @@ public sealed class ChannelPlaylists : IDisposable
             }
 
             await SaveAsync(cancellationToken).ConfigureAwait(false);
-            return ids;
         }
         finally
         {
             _gate.Release();
         }
+
+        // Outside the gate (network): a playlist deleted meanwhile is simply skipped by the host.
+        await PlaceImagesAsync(thumbnails, cancellationToken).ConfigureAwait(false);
+        return ids;
+    }
+
+    /// <summary>
+    /// Gives each playlist the channel's thumbnail before the search answers (the web client reads the image tag from
+    /// the search result, never later), in parallel and within <see cref="ImageBudget"/>. A failure or a timeout only
+    /// leaves that playlist without an image.
+    /// </summary>
+    /// <param name="thumbnails">Playlists and their channel.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
+    private async Task PlaceImagesAsync(List<(Guid PlaylistId, string ClaimId)> thumbnails, CancellationToken cancellationToken)
+    {
+        if (thumbnails.Count == 0 || _images.Value is not { } images)
+        {
+            return;
+        }
+
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(ImageTimeout);
+        using var throttle = new SemaphoreSlim(MaxParallelImages, MaxParallelImages);
+        var placed = await Task.WhenAll(thumbnails.Select(async t =>
+        {
+            var entered = false;
+            try
+            {
+                await throttle.WaitAsync(budget.Token).ConfigureAwait(false);
+                entered = true;
+                return await images.EnsureImageAsync(t.PlaylistId, t.ClaimId, budget.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                if (ex is not OperationCanceledException)
+                {
+                    _logger.LogDebug("Channel playlist image not set ({Type})", ex.GetType().Name);
+                }
+
+                return false;
+            }
+            finally
+            {
+                if (entered)
+                {
+                    throttle.Release();
+                }
+            }
+        })).ConfigureAwait(false);
+        _logger.LogDebug("Channel playlist images set: {Placed} of {Count}", placed.Count(p => p), thumbnails.Count);
     }
 
     private async Task<Guid> EnsureOneAsync(int slot, Guid owner, string foundFolderExternalId, ChannelPlaylistRequest channel, DateTimeOffset now)
