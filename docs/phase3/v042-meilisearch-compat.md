@@ -62,10 +62,12 @@ under `.work/captures-v042/` (not versioned).
 Plugin counters (`GET /Odysee/Admin/Stats`) before and after `GET /meilisearch/reindex`: Catalog, Search and Stream
 calls unchanged (`[2,2,0]` -> `[2,2,0]`, again `[2,2,0,0,0]` -> `[2,2,0,0,0]` on v0.4.2), no plugin log line during the
 reindex. Indexing reads the database only. It indexes the Odysee videos and channel folders of the private channels
-(titles visible in the index), and the channel playlists. On v0.4.1 the channel playlists only showed up at the next full
-reindex. On v0.4.2 saving the playlist image raises `ItemUpdated`, so they are indexed within a few seconds. Deleted
-playlists leave the index (`ItemRemoved`: 388 documents after the startup reindex, 312 after the 20 channel playlists
-were swept).
+(titles visible in the index), and the channel playlists. On v0.4.1 the channel playlists created by a search were not in
+the index until the next full reindex (measured: Meilisearch returned 0 playlists, only the history playlists were
+indexed). On v0.4.2 saving the playlist image calls `UpdateToRepositoryAsync`, which raises `ItemUpdated`, so they are
+expected to be indexed within seconds (expected from the code, timing NOT VERIFIED). Deleted items leave the index
+(`ItemRemoved`): 388 documents after the startup reindex, 312 after the restart sweep (20 channel playlists plus purged
+search results, 76 documents in all).
 
 ### V3. v0.4.1: `ody:` results dropped with `frequency`
 
@@ -97,11 +99,14 @@ them.
 
 `Registered 2 external search providers: Meilisearch (priority 10), Odysee (priority 200). Fallback providers: Database (priority 100)`.
 
-- `frequency`, alice, `ody: linux`: 63 videos, the first 20 are the Odysee results in Odysee's order ("Managing
-  Processes On Linux", ...), then Meilisearch's matches (`s2-meili-frequency-v042-alice-ody-linux.png`). `ody: debian`
+- `frequency`, alice, `ody: linux`: 63 videos. The first four names checked are the Odysee results in Odysee's order
+  ("Managing Processes On Linux", ...), then come Meilisearch's matches (`s2-meili-frequency-v042-alice-ody-linux.png`).
+  The order of all 20 follows from the scores: Odysee 150 - i x 0.01 (at least 149.8 for 20 results) against at most 100
+  for Meilisearch, and the merge sorts by score (`SearchManager.cs` L291-297). `ody: debian`
   (new term, cold): `Meilisearch returned 1`, `Odysee returned 20`, Odysee results first.
 - `last`, alice, `ody: linux`: 20 Odysee videos. Unprefixed `torvalds`: 4 of alice's own Odysee videos (Meilisearch).
-- `ody-chan: linux`: 10 channel playlists, 9 with the channel thumbnail (the tenth channel has none).
+- `ody-chan: linux`: 10 channel playlists, 9 with the channel thumbnail. Plugin counters: 9 disk-cache misses, 9
+  entries, 0 SSRF refusals; the tenth channel was never fetched (no usable thumbnail URL from the channel search).
 - Alice's results survive `FilterByUserAccessAsync`, both channel items and channel playlists (measured: the 10
   playlists and 20 videos show).
 
@@ -115,7 +120,7 @@ titles, other Ids, his own playlists `Linux1`...). `torvalds` for bob: 0 (`Dropp
 ### V7. v0.4.2 without Meilisearch
 
 After removing the plugin: `Registered 1 external search providers: Odysee (priority 200). Fallback providers: Database
-(priority 100)`. `ody: linux` (20 videos with images), `ody-chan: linux` (10 playlists, 9 thumbnails), unprefixed
+(priority 100)`. `ody: linux` (20 videos with images), `ody-chan: linux` (10 playlists, 9 thumbnails, same tenth channel without a URL), unprefixed
 `historique` -> Database results (`No results from external providers, using internal provider results`). No call to
 TMDb, OMDb, MusicBrainz, TheTVDB, AudioDB or ListenBrainz (hosts blocked in the container's `/etc/hosts` during the tests,
 no log line; only `PlaylistXmlProvider` and `PlaylistImageProvider` ran for the playlists).
@@ -132,6 +137,32 @@ no log line; only `PlaylistXmlProvider` and `PlaylistImageProvider` ran for the 
 - Unit test: `SearchLifecycleTests.Provider_IsExternal_SoAnotherExternalSearchPluginNeverDropsItsResults`.
 - Decision recorded in `docs/decisions.md` (amends ADR-002 §7).
 
+## Channel thumbnails (v0.4.2): image route and fields
+
+Fresh `ody-chan: linux` as alice, playlist "Linux" (Id `966f50d5...`), compared with one of alice's Odysee videos and her
+history playlist:
+
+| Item | Anonymous `GET /Items/{id}/Images/Primary` | bob: image / `GET /Users/{bob}/Items/{id}` / `GET /Items/{id}` | alice |
+|---|---|---|---|
+| Channel playlist | 200 | 404 / 404 / 404 | 200 / 200 / 200 |
+| Odysee video (private channel) | 200 | 200 / 404 / 404 | 200 / 200 / 200 |
+| History playlist | 200 | 404 / 404 / 404 | 200 / 200 / 200 |
+
+The channel playlist behaves like the history playlist (no new route, no change to `PrivateChannelAccessFilter`).
+Its `playlist.xml` and its full DTO (as alice, broad `fields=`) contain no `http`, no `odycdn`, no publisher host;
+`ExternalUrls` and `ProviderIds` are empty. The image file is `folder.webp` in the playlist folder
+(`ImageSavingConvention` Legacy in the test `system.xml`), deleted with the folder by the restart sweep (20 of 20
+playlists: no folder, no image, no `metadata/library` directory left).
+
+**Risk (documented, not fixed):** Jellyfin serves item images without authentication (as for every item), and a
+playlist Id is computable: `Folder.AddChild` sets `Id = GetNewItemId(Path, type)` (`Folder.cs` L236, v12.4), the key is
+the path under the program data folder, lowercased (`LibraryManager.GetNewItemIdInternal` L797-815), and the folder name
+is the channel name (the recreated "Linux" playlist got the same Id). Someone who can reach the server could therefore
+test whether a user searched channel X in the last hour (200 vs 404) and get that channel's public Odysee thumbnail. v0.4.1
+had the same oracle once a channel playlist was opened (host collage), and the history playlists ("Odysee history"
+paths) have exposed their collage of watched videos the same way since v0.2. An authentication gate on images is not an
+option: Jellyfin Web loads images with plain `<img>` tags. Possible follow-up: non-computable playlist folder names.
+
 ## Limits and not verified
 
 - With Meilisearch, a prefixed search also lists Meilisearch's incidental matches after the Odysee results (for example
@@ -139,6 +170,12 @@ no log line; only `PlaylistXmlProvider` and `PlaylistImageProvider` ran for the 
 - Android / Android TV clients: not tested (same server endpoints).
 - Meilisearch plugin versions other than 1.12.1.7, and Meilisearch servers other than v1.58.0: not verified.
 - `matchingStrategy: all`: not reproduced in Jellyfin. Direct queries return 0 hits for prefixed terms, the same as `last`.
+- Indexing delay of the channel playlists through `ItemUpdated` on v0.4.2: not measured.
+- Channel thumbnails that are not square are letterboxed (the resizer's `s:W:H` fits, it does not crop), as seen in the
+  capture (`LINUX-SAUNA`).
+- Deletion of channel playlists with their image was exercised in the container through the restart sweep only. The
+  1 h expiry, the slot change and the surplus paths go through the same `ChannelPlaylists.Remove` and
+  `PrivateChannelMaintenanceHost.DeletePlaylist` code (unit tests).
 
 ## Cleanup
 
