@@ -13,7 +13,7 @@ imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
-  v0.3.0 (upcoming): per-channel subscriptions, per-user switch, English/French.
+  v0.3.0: per-channel subscriptions, per-user switch, English/French.
   - Subscriptions now lists one folder per hearted channel (sorted by name, up to 100), each with that channel's latest free videos.
   - Administrators can turn Odysee off for selected users (Dashboard > Plugins > Odysee > Users). Their private channel, history playlist and hearts are deleted; turning it back on gives a new, empty channel.
   - Language setting (English by default, or French) for the admin page, folder names, history playlist and "unavailable" labels.
