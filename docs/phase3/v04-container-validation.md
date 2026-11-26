@@ -11,8 +11,8 @@ ZIP built with `CI=true VERSION=0.4.0 scripts/package.sh` → `artifacts/package
 `FolderEpoch=4`, `SearchPrefix=ody:`, `ChannelSearchPrefix=ody-chan:`, `Language=en`, `DisabledUserIds` empty, users
 admin, alice, bob. No Odysee error in the log after the restart.**
 
-Odysee calls during these checks (plugin statistics, from the v0.4.0 start to the last check): 4 `Catalog` calls,
-2 `Search` calls (lighthouse), 0 `Stream` calls. No stream was read; resume positions were set through the user data
+Odysee calls during these checks (plugin statistics): 4 `Catalog` calls and 2 `Search` calls (lighthouse) up to the
+final restart, then 1 `Catalog` and 1 `Search` for the Web search check (8 bis); 0 `Stream` calls. No stream was read; resume positions were set through the user data
 API, never by playing. The spike that came before this validation (v0.3.0 base) is reported in
 `docs/phase3/v04-spike-results.md`. This file contains no password or token, and Ids are truncated.
 
@@ -31,6 +31,7 @@ strings redacted by .NET). `config/logging.json` was restored before the final r
 | 6 | `ody-chan:` channels only | **PASSED** | See 6 below |
 | 7 | `ody:` unchanged | **PASSED** | alice `/Items?searchTerm=ody: bitcoin&IncludeItemTypes=Video`: 20 results, all `Video`. Outgoing: 1 lighthouse request + 1 hydration request. The channel half of the search was served from the 5 min cache shared with the earlier `ody-chan: bitcoin` |
 | 8 | No Odysee call without a prefix | **PASSED** | alice `/Items?searchTerm=bitcoin` (20 local results: the videos already in her channel, SQL search), `/Search/Hints?searchTerm=bitcoin channel` (0), `/Items?searchTerm=chan: bitcoin` (0): **0** outgoing HTTP requests in the log; `SearchPrefixMiss` counter grew |
+| 8 bis | Real Jellyfin Web search page with `ody-chan:` | **PASSED** | Playwright, alice logged in through the Web login page, `#/search?query=ody-chan: monero` (18:49). The page sent 6 `searchTerm=` requests and showed "no result" (alice's browser UI is French: « Aucun résultat trouvé »), with 0 page error. Plugin statistics: +1 `Search` call, +1 `Catalog` call (hydration), `SearchChannelsFound` +10. Found channels then listed 10 Monero channels |
 | 9 | Final state after restart | **PASSED** | v0.4.0.0 `Active`, alice's Continue watching (`d86f5f50`, `1d0b0ad8`) and history playlist (9 entries) unchanged |
 
 ### 4. Hiding Trending: watched videos come back under "Kept"
@@ -71,5 +72,3 @@ playlist `08ef0c92` had 9 entries, including these 3, and Continue watching list
 
 - French labels of the new settings in the real page (static test only).
 - Android and Android TV (unchanged from v0.3.0: not validated).
-- The Jellyfin Web search page itself with `ody-chan:` was not driven. The provider uses the same eligibility as
-  `ody:` (validated in v0.2), and the API requests above use the same query shape.
