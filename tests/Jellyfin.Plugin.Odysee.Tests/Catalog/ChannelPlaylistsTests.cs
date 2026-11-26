@@ -69,6 +69,19 @@ public sealed class ChannelPlaylistsTests : IDisposable
     }
 
     [Fact]
+    public async Task Ensure_AFailingChannel_IsLeftOut_NeverTheWholeList()
+    {
+        using var playlists = Open();
+        var slot = _slots.Store.FindSlot(Alice)!.Value;
+        _host.FailFor = "Channel b";
+
+        var ids = await playlists.EnsureAsync(slot, Alice, "found", new[] { Channel('a'), Channel('b'), Channel('c') }, CancellationToken.None);
+
+        Assert.Equal(new[] { "Channel a", "Channel c" }, _host.Created.Select(c => c.Name));
+        Assert.Equal(_host.Created.Select(c => c.Id), ids);
+    }
+
+    [Fact]
     public async Task Fill_OnlyForTheOwner_Once_WithTheChannelVideos()
     {
         using var playlists = Open();
@@ -174,8 +187,15 @@ public sealed class ChannelPlaylistsTests : IDisposable
 
         public IReadOnlyList<Guid> Videos { get; set; } = Array.Empty<Guid>();
 
+        public string? FailFor { get; set; }
+
         public Task<Guid> CreateAsync(Guid owner, string name)
         {
+            if (name == FailFor)
+            {
+                throw new InvalidOperationException("playlist folder not writable");
+            }
+
             var id = Guid.NewGuid();
             Created.Add((id, owner, name));
             return Task.FromResult(id);

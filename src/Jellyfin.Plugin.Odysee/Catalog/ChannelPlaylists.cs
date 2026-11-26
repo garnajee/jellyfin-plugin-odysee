@@ -250,46 +250,15 @@ public sealed class ChannelPlaylists : IDisposable
             var ids = new List<Guid>(channels.Count);
             foreach (var channel in channels)
             {
-                ChannelPlaylist? existing;
-                lock (_lock)
+                try
                 {
-                    existing = Table().Values.FirstOrDefault(p => p.Slot == slot && p.Owner == owner
-                        && string.Equals(p.FolderExternalId, channel.FolderExternalId, StringComparison.Ordinal));
+                    ids.Add(await EnsureOneAsync(slot, owner, foundFolderExternalId, channel, now).ConfigureAwait(false));
                 }
-
-                if (existing is not null && !IsFromPreviousRun(existing.PlaylistId) && _host.Value.GetState(existing.PlaylistId, owner, slot) == ChannelPlaylistState.Owned)
+                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
                 {
-                    lock (_lock)
-                    {
-                        existing.LastUsed = now;
-                    }
-
-                    ids.Add(existing.PlaylistId);
-                    continue;
+                    // One channel left out, never the whole result list.
+                    _logger.LogWarning("Creating a channel playlist failed ({Type})", ex.GetType().Name);
                 }
-
-                if (existing is not null)
-                {
-                    Remove(existing.Clone());
-                }
-
-                var id = await _host.Value.CreateAsync(owner, channel.Name).ConfigureAwait(false);
-                lock (_lock)
-                {
-                    Table()[id] = new ChannelPlaylist
-                    {
-                        PlaylistId = id,
-                        Slot = slot,
-                        Owner = owner,
-                        ClaimId = channel.ClaimId,
-                        FolderExternalId = channel.FolderExternalId,
-                        FoundFolderExternalId = foundFolderExternalId,
-                        LastUsed = now,
-                    };
-                }
-
-                _slots.TrackChannelPlaylist(id, slot);
-                ids.Add(id);
             }
 
             List<ChannelPlaylist> surplus;
@@ -314,6 +283,49 @@ public sealed class ChannelPlaylists : IDisposable
         {
             _gate.Release();
         }
+    }
+
+    private async Task<Guid> EnsureOneAsync(int slot, Guid owner, string foundFolderExternalId, ChannelPlaylistRequest channel, DateTimeOffset now)
+    {
+        ChannelPlaylist? existing;
+        lock (_lock)
+        {
+            existing = Table().Values.FirstOrDefault(p => p.Slot == slot && p.Owner == owner
+                && string.Equals(p.FolderExternalId, channel.FolderExternalId, StringComparison.Ordinal));
+        }
+
+        if (existing is not null && !IsFromPreviousRun(existing.PlaylistId) && _host.Value.GetState(existing.PlaylistId, owner, slot) == ChannelPlaylistState.Owned)
+        {
+            lock (_lock)
+            {
+                existing.LastUsed = now;
+            }
+
+            return existing.PlaylistId;
+        }
+
+        if (existing is not null)
+        {
+            Remove(existing.Clone());
+        }
+
+        var id = await _host.Value.CreateAsync(owner, channel.Name).ConfigureAwait(false);
+        lock (_lock)
+        {
+            Table()[id] = new ChannelPlaylist
+            {
+                PlaylistId = id,
+                Slot = slot,
+                Owner = owner,
+                ClaimId = channel.ClaimId,
+                FolderExternalId = channel.FolderExternalId,
+                FoundFolderExternalId = foundFolderExternalId,
+                LastUsed = now,
+            };
+        }
+
+        _slots.TrackChannelPlaylist(id, slot);
+        return id;
     }
 
     /// <summary>
