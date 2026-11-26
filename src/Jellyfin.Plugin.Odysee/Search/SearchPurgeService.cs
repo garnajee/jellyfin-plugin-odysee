@@ -28,6 +28,7 @@ public sealed class SearchPurgeService : BackgroundService
     private readonly TimeProvider _time;
     private readonly IOdyseeSettings? _settings;
     private readonly Dictionary<int, string> _signatures = new();
+    private readonly ChannelPlaylists? _playlists;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SearchPurgeService"/> class.
@@ -38,8 +39,11 @@ public sealed class SearchPurgeService : BackgroundService
     /// <param name="logger">Logger.</param>
     /// <param name="time">Clock.</param>
     /// <param name="settings">Settings (master switch).</param>
-    public SearchPurgeService(SearchFolderStore store, ISearchHost host, UserSlotStore slots, ILogger<SearchPurgeService> logger, TimeProvider time, IOdyseeSettings? settings = null)
+    /// <param name="playlists">Channel playlists (v0.4.1): those created before the startup, then those unused for 1 h
+    /// (null: none).</param>
+    public SearchPurgeService(SearchFolderStore store, ISearchHost host, UserSlotStore slots, ILogger<SearchPurgeService> logger, TimeProvider time, IOdyseeSettings? settings = null, ChannelPlaylists? playlists = null)
     {
+        _playlists = playlists;
         _settings = settings;
         _store = store;
         _host = host;
@@ -54,6 +58,19 @@ public sealed class SearchPurgeService : BackgroundService
     public async Task<int> PurgeOnceAsync(CancellationToken cancellationToken)
     {
         var relisted = 0;
+        if (_playlists is not null)
+        {
+            try
+            {
+                // Even when the plugin is switched off: the playlists are the user's visible clutter.
+                await _playlists.SweepAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning("Purge of channel playlists failed ({Type})", ex.GetType().Name);
+            }
+        }
+
         if (_settings is { Enabled: false })
         {
             return relisted;

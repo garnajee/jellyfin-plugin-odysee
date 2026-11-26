@@ -375,6 +375,81 @@ public sealed class CreatorFoldersTests : IDisposable
         Assert.Empty(_registries.For(0).Favorites);
     }
 
+    private ChannelPlaylists Playlists() => new(_slots.Store, new Lazy<IChannelPlaylistHost>(() => new OwnedPlaylists()), null, NullLogger<ChannelPlaylists>.Instance, _time);
+
+    [Fact]
+    public async Task Watcher_AHeartOnAChannelPlaylist_IsTheHeartOfItsChannel_ForItsOwnerOnly()
+    {
+        var creators = Creators();
+        var externalId = creators.CreatorFolderId(Scope(0), ChanA);
+        using var playlists = Playlists();
+        var id = (await playlists.EnsureAsync(0, Alice, creators.FoundFolderId(Scope(0)), new[] { new ChannelPlaylistRequest(ChanA, "Channel A", externalId) }, CancellationToken.None))[0];
+        var watcher = new CreatorFavoritesWatcher(Proxy.Create<IUserDataManager>((_, _) => null), _slots.ChannelDirectory, creators, NullLogger<CreatorFavoritesWatcher>.Instance, null, playlists);
+        var playlist = new MediaBrowser.Controller.Playlists.Playlist { Id = id, Name = "Channel A", OwnerUserId = Alice };
+        var epoch = _slots.Store.CacheEpoch(0);
+
+        Assert.False(watcher.Handle(Bob, playlist, true));                                                   // not the owner
+        Assert.False(watcher.Handle(Alice, new MediaBrowser.Controller.Playlists.Playlist { Id = Guid.NewGuid() }, true)); // not a channel playlist
+        Assert.Equal(epoch, _slots.Store.CacheEpoch(0));
+
+        Assert.True(watcher.Handle(Alice, playlist, true));
+        Assert.Equal(new[] { ChanA }, _registries.For(0).Favorites);                                         // feeds "Subscriptions"
+        Assert.True(_slots.Store.CacheEpoch(0) > epoch);
+        Assert.True(watcher.Handle(Alice, playlist, false));
+        Assert.Empty(_registries.For(0).Favorites);
+    }
+
+    [Fact]
+    public async Task FavoritesHost_ReadsTheChannelPlaylistHeartToo_AndCopiesHeartsBothWays()
+    {
+        var creators = Creators();
+        var externalId = creators.CreatorFolderId(Scope(0), ChanA);
+        using var playlists = Playlists();
+        var playlistId = (await playlists.EnsureAsync(0, Alice, creators.FoundFolderId(Scope(0)), new[] { new ChannelPlaylistRequest(ChanA, "Channel A", externalId) }, CancellationToken.None))[0];
+        var folderId = _slots.ChannelDirectory.FolderId(0, externalId);
+        var folder = new Folder { Id = folderId, ChannelId = _slots.ChannelDirectory.ChannelId(0), ExternalId = externalId };
+        var playlist = new MediaBrowser.Controller.Playlists.Playlist { Id = playlistId, OwnerUserId = Alice };
+        var alice = new User("alice", "default", "default") { Id = Alice };
+        var folderPresent = false;
+        var hearts = new Dictionary<Guid, UserItemData>
+        {
+            [folderId] = new UserItemData { Key = "f", IsFavorite = false },
+            [playlistId] = new UserItemData { Key = "p", IsFavorite = true },
+        };
+        var saved = new List<(Guid Item, bool Favorite)>();
+        var library = Proxy.Create<ILibraryManager>((m, a) => m.Name == "GetItemById" && a![0] is Guid g ? (g == playlistId ? playlist : g == folderId && folderPresent ? folder : null) : null);
+        var users = Proxy.Create<IUserManager>((m, a) => m.Name == "GetUserById" && (Guid)a![0]! == Alice ? alice : null);
+        var userData = Proxy.Create<IUserDataManager>((m, a) =>
+        {
+            switch (m.Name)
+            {
+                case "GetUserData":
+                    return hearts[((BaseItem)a![1]!).Id];
+                case "SaveUserData" when a![2] is UserItemData data:
+                    saved.Add((((BaseItem)a[1]!).Id, data.IsFavorite));
+                    return null;
+                default:
+                    return null;
+            }
+        });
+        var host = new ChannelFavoritesHost(library, users, userData, _slots.ChannelDirectory, null, playlists);
+
+        Assert.True(host.IsFavorite(0, Alice, externalId));     // channel folder not created yet: the playlist's heart
+        folderPresent = true;
+        Assert.True(host.IsFavorite(0, Alice, externalId));     // either one is enough
+        Assert.Null(host.IsFavorite(0, Bob, externalId));
+
+        Assert.True(await host.MirrorFavoriteAsync(0, Alice, externalId, fromPlaylist: true, favorite: true, CancellationToken.None));
+        Assert.Equal(new[] { (folderId, true) }, saved);        // the folder keeps the heart once the playlist is gone
+        Assert.False(await host.MirrorFavoriteAsync(0, Alice, externalId, fromPlaylist: true, favorite: true, CancellationToken.None)); // unchanged: stops
+
+        hearts[folderId].IsFavorite = false;                    // the user removes the heart in "Channels"
+        Assert.True(await host.MirrorFavoriteAsync(0, Alice, externalId, fromPlaylist: false, favorite: false, CancellationToken.None));
+        Assert.Equal((playlistId, false), saved[^1]);           // removed in "Channels": removed on the playlist too
+        Assert.False(host.IsFavorite(0, Alice, externalId));
+        Assert.False(await host.MirrorFavoriteAsync(0, Bob, externalId, fromPlaylist: false, favorite: true, CancellationToken.None));
+    }
+
     [Fact]
     public async Task SearchFolder_StartsWithFoundChannels_WhichListsTheLiveSearchChannels()
     {
@@ -468,6 +543,22 @@ public sealed class CreatorFoldersTests : IDisposable
             Asked.Add((slot, owner));
             return Hearts.TryGetValue((slot, folderExternalId), out var heart) ? heart : null;
         }
+
+        public Task<bool> MirrorFavoriteAsync(int slot, Guid owner, string folderExternalId, bool fromPlaylist, bool favorite, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
+    private sealed class OwnedPlaylists : IChannelPlaylistHost
+    {
+        public Task<Guid> CreateAsync(Guid owner, string name) => Task.FromResult(Guid.NewGuid());
+
+        public ChannelPlaylistState GetState(Guid playlistId, Guid owner, int slot) => ChannelPlaylistState.Owned;
+
+        public bool Delete(Guid playlistId) => true;
+
+        public Task<IReadOnlyList<Guid>> ListChannelVideosAsync(int slot, string foundFolderExternalId, string folderExternalId, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<Guid>>(Array.Empty<Guid>());
+
+        public Task AddAsync(Guid playlistId, Guid owner, int slot, IReadOnlyList<Guid> items) => Task.CompletedTask;
     }
 
     private sealed class FakeSearches : ISearchClaimSource

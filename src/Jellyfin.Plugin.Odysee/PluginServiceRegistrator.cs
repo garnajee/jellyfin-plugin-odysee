@@ -117,9 +117,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddHostedService<RetentionService>();
 
         // Channels, favorites and Subscriptions (v0.2.0 step B, ADR-002 §10): per-slot registry, Jellyfin heart read by
-        // IUserDataManager (no parallel favorites system), heart tracking to re-read "Subscriptions".
+        // IUserDataManager (no parallel favorites system), heart tracking to re-read "Subscriptions". Channel playlists of
+        // the channel-only searches (v0.4.1; host resolved on demand, it uses IPlaylistManager).
         serviceCollection.AddSingleton<ChannelRegistries>();
         serviceCollection.AddSingleton<ChannelCatalog>();
+        serviceCollection.AddSingleton<ChannelPlaylists>();
+        serviceCollection.AddSingleton<IChannelPlaylistHost, ChannelPlaylistHost>();
         serviceCollection.AddSingleton<IChannelFavoritesHost, ChannelFavoritesHost>();
         serviceCollection.AddSingleton<CreatorFolders>();
         serviceCollection.AddHostedService<CreatorFavoritesWatcher>();
@@ -172,12 +175,13 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         }
 
         // Global MVC filters: private channel isolation (before anything else), guard of the stream routes and of the
-        // deny list, PlaybackInfo rewriting.
+        // deny list, PlaybackInfo rewriting, filling of a channel playlist on its first opening (v0.4.1).
         serviceCollection.Configure<MvcOptions>(options =>
         {
             options.Filters.Add<PrivateChannelAccessFilter>(PrivateChannelAccessFilter.FilterOrder);
             options.Filters.Add<StreamGuardFilter>();
             options.Filters.Add<PlaybackInfoFilter>();
+            options.Filters.Add<ChannelPlaylistFillFilter>();
         });
     }
 

@@ -3,7 +3,7 @@
 Browse, search and watch free [Odysee](https://odysee.com) videos from your Jellyfin 12 server, with Jellyfin's own resume and watch history. No transcoding, no full downloads.
 
 > [!NOTE]
-> **v0.4.0 — private per-user channels, optional Trending/Recent, channel-only search, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
+> **v0.4.1 — channel search results now show in the Jellyfin search (as playlists); private per-user channels, optional Trending/Recent, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
 > are not validated yet, and per-user Odysee sign-in is not available. See [Limitations](#limitations).
 
 ## Contents
@@ -26,7 +26,7 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 ## Features
 
 - **Odysee channel** in Jellyfin with Trending and Recent videos (each can be hidden by the administrator, v0.4.0): title, description, channel, duration, date and thumbnail.
-- **Odysee search from the Jellyfin search bar**, only when the term starts with `ody:` (for example `ody: linux`): videos appear in the normal results, channels in **Odysee → Search → Found channels**. `ody-chan: linux` (v0.4.0) looks for channels only. Other terms never contact Odysee.
+- **Odysee search from the Jellyfin search bar**, only when the term starts with `ody:` (for example `ody: linux`): videos appear in the normal results, channels in **Odysee → Search → Found channels**. `ody-chan: linux` looks for channels only and shows each channel found under **Playlists** in the search results (v0.4.1). Other terms never contact Odysee.
 - **Channels and subscriptions**: every Odysee channel you meet (in a list or a search) gets a folder in **Odysee → Channels**. Tap Jellyfin's heart on a channel folder and it gets its own folder in your **Odysee → Subscriptions** (v0.3.0: one folder per channel, with its latest free videos). Hearts are per Jellyfin user; there is no Odysee account involved.
 - **Per-user switch** (v0.3.0): an administrator can turn Odysee off for selected Jellyfin users.
 - **English or French** (v0.3.0): folder names, labels and the admin page follow the language chosen by the administrator (English by default).
@@ -78,7 +78,8 @@ Browse, search and watch free [Odysee](https://odysee.com) videos from your Jell
 
 - Open the **Odysee** channel to browse Trending and Recent videos.
 - To search Odysee, type `ody:` then your terms in Jellyfin's normal **search** (`ody: linux`, `ODY:linux`). The first search for a new term may take a few seconds. Without the prefix, Jellyfin only searches what is already in your library. The prefix can be changed or the Odysee search turned off in the plugin settings.
-- To look for channels only, type `ody-chan:` then your terms (`ody-chan: linux`). No video is searched and the Jellyfin search shows no result for it: the channels found appear in **Odysee → Search → Found channels**, where a heart adds them to **Subscriptions**.
+- To look for channels only, type `ody-chan:` then your terms (`ody-chan: linux`) in Jellyfin's search. No video is searched. Each channel found appears in the results under **Playlists**, named after the channel (v0.4.1). Open one to see the channel's latest free videos; tap its heart to follow the channel in **Subscriptions**. These channel playlists are private to you and temporary: they are removed one hour after you last used them (a channel you hearted stays in **Subscriptions** and **Channels**). The channels are also listed in **Odysee → Search → Found channels**. If Odysee answers slowly (more than about 12 seconds), the first search can show no result: search again a few seconds later.
+- Example: `ody: linux` finds videos (and channels, in **Found channels**); `ody-chan: linux` finds channels only, shown as playlists. Both prefixes can be changed by the administrator; the plugin settings page shows the current ones.
 - To follow a channel: open **Odysee → Channels** (or **Search → Found channels** after an `ody:` search), then tap the heart on the channel folder. **Odysee → Subscriptions** shows one folder per hearted channel, sorted by name (100 at most); each lists that channel's latest free videos. Remove the heart on the channel folder (in **Channels**) to drop it: its Subscriptions folder disappears at the next refresh, and videos you watched stay in **Kept** and in your history.
 - Folder names above are the English ones (default). With French selected they are *Abonnements*, *Chaînes*, *Tendances*, *Récents*, *Recherche*, *Conservées*, *Chaînes trouvées* and the history playlist is *Historique Odysee*.
 - For guaranteed no-transcoding, an administrator can disable *Allow video playback that requires transcoding* and *Allow video playback that requires conversion without re-encoding* for each user. These options also apply to that user's local libraries.
@@ -93,13 +94,21 @@ Every folder is private to its user.
 | **Trending** | Popular free Odysee videos right now (20). Can be hidden by the administrator. |
 | **Recent** | The newest free Odysee videos (20). Can be hidden by the administrator. |
 | **Search** | Videos found by your `ody:` searches during the last hour. Watched ones move to **Kept** when they expire. |
-| **Search → Found channels** | Channels found by your `ody:` and `ody-chan:` searches during the last hour. Open one to see its latest free videos; tap the heart to subscribe. |
+| **Search → Found channels** | Channels found by your `ody:` and `ody-chan:` searches during the last hour (all of them, most recent search first). Open one to see its latest free videos; tap the heart to subscribe. |
 | **Channels** | Every Odysee channel you have met in a list or a search, up to 500; when full, the channel met least recently that has no heart is dropped. The heart on these folders is what drives **Subscriptions**. |
 | **Subscriptions** | One folder per hearted channel, sorted by name (100 at most), each with that channel's latest free videos. |
 | **Kept** | Videos you started, finished or hearted that are no longer in their original folder (left Trending, search expired, heart removed, folder hidden). Resume position and watched state are kept. A video stays while it is in progress or hearted, and for 30 days after it was last watched to the end. |
 
 The **Odysee history** playlist (*Historique Odysee* in French), in Jellyfin's playlists, lists the Odysee videos you
 watched, ordered by the date you last played them (most recent first). It is private to you and updated automatically.
+
+**Channel playlists** (v0.4.1): each channel found by an `ody-chan:` search becomes a private playlist named after the
+channel. This is how the channel shows up in the Jellyfin search: Jellyfin Web shows playlists in its results, but never
+channel folders. The playlist is created empty and filled with the channel's latest free videos (20) the first time you
+open it. A heart on it is the same as a heart on the channel folder, so it feeds **Subscriptions**. It is removed one
+hour after you last used it, or when Jellyfin restarts; a heart you gave it stays on the channel. These playlists also
+appear in your **Playlists** library and in the *Add to playlist* menu while they exist. If you add something else to
+one, the plugin leaves it to you and never deletes it.
 
 **Hiding Trending or Recent** (v0.4.0, **Dashboard → Plugins → Odysee → Folders**): the folder disappears from every
 private channel at the next browse and makes no more Odysee calls. Videos already watched from it move to **Kept**
@@ -114,7 +123,7 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 |---|---|
 | No per-user Odysee login yet | Waiting for an OAuth client ID from Odysee. Anonymous mode only. |
 | No likes or comments from Jellyfin | No Jellyfin client has a button a plugin could hook into. Subscriptions use Jellyfin's own heart on a channel folder and stay on your server (nothing is sent to Odysee). |
-| Channels are not shown by the Web search | Jellyfin Web only asks for movies, series, episodes and similar types, and a channel is a plain folder. Showing it as a series would make Jellyfin send the creator's name to TMDb and OMDb, and the series page would be empty (tested, see [`docs/phase3/v04-spike-results.md`](docs/phase3/v04-spike-results.md)). Channels found by `ody:` or `ody-chan:` are listed in **Odysee → Search → Found channels** (for one hour), and kept in **Odysee → Channels**. |
+| Channels show in the Web search as playlists, and only for `ody-chan:` | Jellyfin Web never shows channel folders in its search (any folder of a plugin channel is reported as `ChannelFolderItem`), and a series would make Jellyfin send the creator's name to TMDb and OMDb (tested, see [`docs/phase3/v04-spike-results.md`](docs/phase3/v04-spike-results.md) and [`docs/phase3/v041-spike-results.md`](docs/phase3/v041-spike-results.md)). So `ody-chan:` shows each channel as a temporary private playlist (see [Folders](#folders)). `ody:` keeps showing videos only; its channels are in **Odysee → Search → Found channels** (for one hour) and **Odysee → Channels**. |
 | Private search results | Videos found by your `ody:` searches live in your own private Odysee channel; other users never see them. Search terms are never stored. |
 | Subscriptions refresh | Jellyfin caches a channel listing for up to 3 hours. Changing a heart refreshes **Subscriptions** at once; new uploads of hearted channels may take up to 3 hours to show. The heart counts on the channel folder in **Channels**, not on its Subscriptions folder. |
 | Odysee items are unrated | Odysee videos, folders and channels carry no parental rating (mature-tagged content is still excluded). A Jellyfin profile set to block unrated items will not see any Odysee content. |
@@ -134,7 +143,8 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
   them again later gives a new, empty channel. Saved separately with **Save users**.
 - **Folders** (v0.4.0): untick *Show the Trending folder* or *Show the Recent folder* to hide it from every private
   channel (see [Folders](#folders)). Both are shown by default.
-- **Search prefixes** (v0.4.0): `ody:` (videos and channels) and `ody-chan:` (channels only) by default. Each is 2 to
+- **Search prefixes** (v0.4.0): `ody:` (videos and channels) and `ody-chan:` (channels only) by default. The settings
+  page shows an example built from the current values (for example "`ody: linux`" and "`ody-chan: linux`"). Each is 2 to
   12 characters among letters, digits, `:` and `-`, case-insensitive. They must differ and neither may start with the
   other; the page refuses such a pair and the server resets an invalid value to its default. Upgrade note: a
   general prefix of `od` or `ody` (allowed before v0.4.0) starts `ody-chan:`, so it is reset to `ody:` on the first
@@ -157,7 +167,7 @@ These come from Jellyfin's plugin model, the clients, or Odysee itself. A server
 | Private per-user channels, history playlist, favourite channels, `ody:` search | ✅ Done (v0.2.0) |
 | Subscriptions per channel, per-user switch, English/French admin and folders | ✅ Done (v0.3.0) |
 | Optional Trending/Recent folders, channel-only search prefix | ✅ Done (v0.4.0) |
-| Optional Trending/Recent folders, channel-only search (`ody-chan:`) | 🚧 In progress (v0.4.0) |
+| Channels found by `ody-chan:` shown in the Jellyfin search (channel playlists) | ✅ Done (v0.4.1) |
 | Android / Android TV validation | ⏳ Pending hands-on tests |
 | Per-user Odysee sign-in | ⏳ Waiting for an OAuth client ID from Odysee |
 | Official Jellyfin plugin catalogue | ⏳ Not submitted (repository is private) |

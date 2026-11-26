@@ -48,6 +48,7 @@
                     <input is="emby-input" type="text" id="odyChannelPrefix" maxlength="12" pattern="[A-Za-z0-9:\-]{2,12}" />
                     <div class="fieldDescription" data-t="channelPrefixD"></div>
                 </div>
+                <div id="odyPrefixExample" class="fieldDescription" style="font-weight:bold;"></div>
                 <div id="odyPrefixError" class="fieldDescription" style="display:none; color:#e8a000; font-weight:bold;"></div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label class="emby-checkbox-label"><input is="emby-checkbox" type="checkbox" id="odyRestricted" /><span data-t="restricted"></span></label>
@@ -172,9 +173,10 @@
                     restricted: 'Show paid and members-only videos as unavailable', restrictedD: 'They are never playable. Off: they are left out of the lists instead.',
                     pathMode: 'Playback mode', pathModeD: 'Flags (default, verified on Jellyfin Web). PathApiKey is a fallback to try only if Android or Android TV refuse Flags.',
                     pathWarning: 'Warning: with PathApiKey the user access token appears in the media URL path, so it can end up in server, proxy and browser logs and history. Keep this server behind HTTPS, do not share logs, and prefer Flags.',
-                    searchOn: 'Odysee search from the Jellyfin search bar', searchOnD: 'Only terms that start with one of the prefixes below search Odysee online: "ody: linux" looks for videos and channels, "ody-chan: linux" for channels only. Other terms never contact Odysee. Off: no Odysee search at all. Channels found appear in Odysee > Search > Found channels (the Web search does not show channels); add a heart to one to follow it in Subscriptions.',
+                    searchOn: 'Odysee search from the Jellyfin search bar', searchOnD: 'Only terms that start with one of the prefixes below search Odysee online: "ody: linux" looks for videos and channels, "ody-chan: linux" for channels only. Other terms never contact Odysee. Off: no Odysee search at all. Each channel found appears in the search results under Playlists (a private playlist of the user, filled with the channel\'s latest videos when opened, removed after 1 h) and in Odysee > Search > Found channels; add a heart to one to follow it in Subscriptions.',
                     searchPrefix: 'Odysee search prefix (videos and channels)', searchPrefixD: '2 to 12 characters: letters, digits, ":" and "-". Case-insensitive. Default: ody:',
                     channelPrefix: 'Odysee channel search prefix (channels only)', channelPrefixD: '2 to 12 characters: letters, digits, ":" and "-". Case-insensitive. Must differ from the prefix above, and neither may start with the other. Default: ody-chan:',
+                    prefixExample: 'Example in the Jellyfin search bar: search videos and channels: "{0} linux" · search channels only: "{1} linux" (channels appear under Playlists)',
                     prefixInvalid: 'Each search prefix must be 2 to 12 characters (letters, digits, ":" and "-") with at least one letter or digit.',
                     prefixConflict: 'The two search prefixes must differ, and neither may start with the other.',
                     secFolders: 'Folders', showTrending: 'Show the Trending folder', showTrendingD: 'Popular free videos on Odysee. Off: the folder disappears from every private channel and makes no Odysee call; videos already watched stay in Kept with their progress and history. Applied at the next browse.',
@@ -220,9 +222,10 @@
                     restricted: 'Afficher les vidéos payantes et réservées aux membres comme indisponibles', restrictedD: 'Elles ne sont jamais lisibles. Désactivé : elles sont écartées des listes.',
                     pathMode: 'Mode de lecture', pathModeD: 'Flags (défaut, vérifié sur Jellyfin Web). PathApiKey est un repli à n\'essayer que si Android ou Android TV refusent Flags.',
                     pathWarning: 'Attention : avec PathApiKey, le jeton d\'accès de l\'utilisateur figure dans le chemin de l\'URL du média ; il peut donc se retrouver dans les journaux du serveur, d\'un proxy et du navigateur, et dans l\'historique. Gardez ce serveur derrière HTTPS, ne partagez pas les journaux et préférez Flags.',
-                    searchOn: 'Recherche Odysee depuis la barre de recherche de Jellyfin', searchOnD: 'Seuls les termes qui commencent par l\'un des préfixes ci-dessous interrogent Odysee en ligne : « ody: linux » cherche des vidéos et des chaînes, « ody-chan: linux » des chaînes seulement. Les autres termes ne contactent jamais Odysee. Désactivée : aucune recherche Odysee. Les chaînes trouvées sont dans Odysee > Recherche > Chaînes trouvées (la recherche Web n\'affiche pas les chaînes) ; ajoutez-leur un cœur pour les suivre dans Abonnements.',
+                    searchOn: 'Recherche Odysee depuis la barre de recherche de Jellyfin', searchOnD: 'Seuls les termes qui commencent par l\'un des préfixes ci-dessous interrogent Odysee en ligne : « ody: linux » cherche des vidéos et des chaînes, « ody-chan: linux » des chaînes seulement. Les autres termes ne contactent jamais Odysee. Désactivée : aucune recherche Odysee. Chaque chaîne trouvée apparaît dans les résultats sous Listes de lecture (une liste de lecture privée de l\'utilisateur, remplie avec les dernières vidéos de la chaîne à l\'ouverture, supprimée après 1 h) et dans Odysee > Recherche > Chaînes trouvées ; ajoutez-lui un cœur pour la suivre dans Abonnements.',
                     searchPrefix: 'Préfixe de la recherche Odysee (vidéos et chaînes)', searchPrefixD: '2 à 12 caractères : lettres, chiffres, « : » et « - ». Insensible à la casse. Par défaut : ody:',
                     channelPrefix: 'Préfixe de la recherche de chaînes Odysee (chaînes seulement)', channelPrefixD: '2 à 12 caractères : lettres, chiffres, « : » et « - ». Insensible à la casse. Doit être différent du préfixe ci-dessus, et aucun des deux ne doit commencer par l\'autre. Par défaut : ody-chan:',
+                    prefixExample: 'Exemple dans la barre de recherche de Jellyfin : vidéos et chaînes : « {0} linux » · chaînes seulement : « {1} linux » (les chaînes apparaissent sous Listes de lecture)',
                     prefixInvalid: 'Chaque préfixe de recherche doit compter 2 à 12 caractères (lettres, chiffres, « : » et « - ») dont au moins une lettre ou un chiffre.',
                     prefixConflict: 'Les deux préfixes de recherche doivent être différents, et aucun des deux ne doit commencer par l\'autre.',
                     secFolders: 'Dossiers', showTrending: 'Afficher le dossier Tendances', showTrendingD: 'Vidéos gratuites populaires sur Odysee. Désactivé : le dossier disparaît de tous les canaux privés et ne fait plus aucun appel à Odysee ; les vidéos déjà regardées restent dans Conservées avec leur reprise et leur historique. Appliqué à la prochaine navigation.',
@@ -263,6 +266,7 @@
             function setLanguage(value) {
                 T = TEXTS[value === 'fr' ? 'fr' : 'en'];
                 applyTexts();
+                showPrefixExample();
                 if (usersLoaded) { renderUsers(users); } else if (usersFailed) { showUsersError(); }
             }
 
@@ -323,6 +327,7 @@
                     el('odyShowTrending').checked = get(c, 'ShowTrending') !== false;
                     el('odyShowRecent').checked = get(c, 'ShowRecent') !== false;
                     showPrefixError('');
+                    showPrefixExample();
                     el('odyDiskMb').value = get(c, 'DiskCacheMaxMegabytes') || 500;
                     el('odyThumbMin').value = get(c, 'ThumbnailCacheMinutes') || 15;
                     el('odyClaims').value = get(c, 'GlobalNewClaimsPerWindow') || 2;
@@ -341,6 +346,15 @@
             function prefixesConflict(a, b) {
                 var x = a.toLowerCase(), y = b.toLowerCase();
                 return x.indexOf(y) === 0 || y.indexOf(x) === 0;
+            }
+            // Example computed from the values being edited (an invalid value is replaced by its default on save).
+            function showPrefixExample() {
+                var prefix = el('odySearchPrefix').value.trim();
+                var channelPrefix = el('odyChannelPrefix').value.trim();
+                if (!validPrefix(prefix)) { prefix = 'ody:'; }
+                if (!validPrefix(channelPrefix) || prefixesConflict(prefix, channelPrefix)) { channelPrefix = 'ody-chan:'; }
+                if (prefixesConflict(prefix, channelPrefix)) { prefix = 'ody:'; }
+                el('odyPrefixExample').textContent = T.prefixExample.replace('{0}', prefix).replace('{1}', channelPrefix);
             }
             function showPrefixError(message) {
                 var box = el('odyPrefixError');
@@ -558,6 +572,8 @@
                 }).then(loadUsers).then(function () { Dashboard.hideLoadingMsg(); }, function () { Dashboard.hideLoadingMsg(); });
             });
             el('odyPathMode').addEventListener('change', showPathWarning);
+            el('odySearchPrefix').addEventListener('input', showPrefixExample);
+            el('odyChannelPrefix').addEventListener('input', showPrefixExample);
             el('OdyseeConfigForm').addEventListener('submit', function (e) { e.preventDefault(); saveConfig(); return false; });
             el('odyRefresh').addEventListener('click', function () { refresh(); });
             el('odyUsersSave').addEventListener('click', saveUsers);

@@ -24,8 +24,12 @@ namespace Jellyfin.Plugin.Odysee.Search;
 /// </summary>
 public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
 {
-    /// <summary>Maximum wait of a search (ADR-002 §8): covers the creation and refresh of the items.</summary>
-    public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(6);
+    /// <summary>
+    /// Maximum wait of a search (ADR-002 §8): covers the creation and refresh of the items. Raised from 6 s to 12 s
+    /// because a cold Odysee hydration took up to 6.7 s in the v0.4.1 container validation, which returned an empty
+    /// first search. The host imposes no provider timeout (SearchManager.cs, v12.4).
+    /// </summary>
+    public static readonly TimeSpan DefaultWait = TimeSpan.FromSeconds(12);
 
     /// <summary>Maximum score: moderate so as not to crush local matches (SQL: 100/80/75/50).</summary>
     internal const float MaxScore = 40f;
@@ -129,7 +133,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             return false;
         }
 
-        if (MatchPrefix(query.SearchTerm, out _) is not { } prefix)
+        if (MatchPrefix(query.SearchTerm, out var channelsOnly) is not { } prefix)
         {
             if (!string.IsNullOrWhiteSpace(query.SearchTerm))
             {
@@ -139,7 +143,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             return false;
         }
 
-        return IsEligible(query, _lookup.IsOdyseeChannel, prefix);
+        return IsEligible(query, _lookup.IsOdyseeChannel, prefix, channelsOnly);
     }
 
     /// <summary>
@@ -195,6 +199,46 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
     /// <param name="prefix">Odysee search prefix.</param>
     /// <returns>True if eligible.</returns>
     public static bool IsEligible(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel, string prefix)
+        => IsEligible(query, isOdyseeChannel, prefix, channelsOnly: false);
+
+    /// <summary>
+    /// Strict filter with prefix and result kind (v0.4.1). A video search (<c>ody:</c>) answers the requests that may
+    /// display videos (type "Video"), as before. A channel-only search (<c>ody-chan:</c>) answers only the requests that
+    /// explicitly ask for playlists: each channel found is shown as a private playlist (spike v0.4.1,
+    /// <c>docs/phase3/v041-spike-results.md</c>). The default search query of Jellyfin Web 12.4 lists <c>Playlist</c>;
+    /// its "Videos" query (no type, media type Video) would show the same playlists a second time, so it is not answered.
+    /// </summary>
+    /// <param name="query">Query.</param>
+    /// <param name="isOdyseeChannel">Tells whether an Id is that of a private channel of the plugin.</param>
+    /// <param name="prefix">Matched prefix.</param>
+    /// <param name="channelsOnly">True for the channel-only prefix.</param>
+    /// <returns>True if eligible.</returns>
+    public static bool IsEligible(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel, string prefix, bool channelsOnly)
+    {
+        if (!IsEligibleRequest(query, isOdyseeChannel, prefix))
+        {
+            return false;
+        }
+
+        return channelsOnly ? AcceptsPlaylists(query) : AcceptsVideos(query);
+    }
+
+    /// <summary>
+    /// Indicates whether a request explicitly asks for playlists (no media type filter).
+    /// </summary>
+    /// <param name="query">Query.</param>
+    /// <returns>True if accepted.</returns>
+    internal static bool AcceptsPlaylists(SearchProviderQuery query)
+        => query.IncludeItemTypes.Contains(BaseItemKind.Playlist)
+            && !query.ExcludeItemTypes.Contains(BaseItemKind.Playlist)
+            && query.MediaTypes.Length == 0;
+
+    private static bool AcceptsVideos(SearchProviderQuery query)
+        => (query.IncludeItemTypes.Length == 0 || query.IncludeItemTypes.Contains(BaseItemKind.Video))
+            && !query.ExcludeItemTypes.Contains(BaseItemKind.Video)
+            && (query.MediaTypes.Length == 0 || query.MediaTypes.Contains(MediaType.Video));
+
+    private static bool IsEligibleRequest(SearchProviderQuery query, Func<Guid, bool> isOdyseeChannel, string prefix)
     {
         ArgumentNullException.ThrowIfNull(isOdyseeChannel);
         ArgumentNullException.ThrowIfNull(query);
@@ -209,22 +253,7 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             return false;
         }
 
-        if (query.ParentId is Guid parent && !parent.Equals(Guid.Empty) && !isOdyseeChannel(parent))
-        {
-            return false;
-        }
-
-        if (query.IncludeItemTypes.Length > 0 && !query.IncludeItemTypes.Contains(BaseItemKind.Video))
-        {
-            return false;
-        }
-
-        if (query.ExcludeItemTypes.Contains(BaseItemKind.Video))
-        {
-            return false;
-        }
-
-        return query.MediaTypes.Length == 0 || query.MediaTypes.Contains(MediaType.Video);
+        return query.ParentId is not Guid parent || parent.Equals(Guid.Empty) || isOdyseeChannel(parent);
     }
 
     /// <summary>
@@ -322,13 +351,6 @@ public sealed partial class OdyseeSearchProvider : IInternalSearchProvider
             if (acquisition.Created)
             {
                 _materializer.Start(entry);
-            }
-
-            if (entry.ChannelsOnly)
-            {
-                // Channel-only search (v0.4.0): Jellyfin Web never shows channel folders in its search (spike v0.4), so
-                // nothing is returned; the channels found appear under Search > Found channels of the private channel.
-                return Array.Empty<SearchResult>();
             }
 
             try
