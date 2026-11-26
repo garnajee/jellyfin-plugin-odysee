@@ -116,7 +116,7 @@
             <div id="odyUsers"></div>
             <p class="fieldDescription" style="color:#e8a000; font-weight:bold;" data-t="usersWarning"></p>
             <div>
-                <button is="emby-button" type="button" id="odyUsersSave" class="raised button-submit block"><span data-t="usersSave"></span></button>
+                <button is="emby-button" type="button" id="odyUsersSave" class="raised button-submit block" disabled><span data-t="usersSave"></span></button>
             </div>
 
             <h3 data-t="secStats"></h3>
@@ -175,6 +175,7 @@
                     usersWarning: 'Disabling a user who has a private channel PERMANENTLY deletes it: their Odysee items, "Odysee history" playlist, kept videos, channels and hearts. Re-enabling them later gives a new, empty channel.',
                     usersSave: 'Save users', usersConfirm: 'Disable Odysee for the unticked users?\n\nTheir private Odysee channel, history playlist, kept videos and hearted channels are PERMANENTLY deleted. Re-enabling them later gives a new, empty channel.',
                     usersSaved: 'Users saved.', usersFailed: 'Could not save the users.', usersNone: 'No user.',
+                    usersLoadFailed: 'Could not load users. Nothing can be saved here until the page is reloaded successfully.',
                     secStats: 'Statistics', statsD: 'In memory only: reset at every restart. Refusals are listed by an anonymous fingerprint of the user (8 characters, changes at each restart), never by name or Id.',
                     refresh: 'Refresh', clear: 'Clear the plugin cache', clearConfirm: 'Clear the plugin disk and memory caches?', cleared: 'Cache cleared.',
                     secErrors: 'Latest API errors', errorsD: 'The last 50, cleaned of any URL, token or search term.', noErrors: 'No error recorded since the last restart.',
@@ -217,6 +218,7 @@
                     usersWarning: 'Désactiver un utilisateur qui a un canal privé le SUPPRIME définitivement : ses éléments Odysee, sa playlist « Historique Odysee », ses vidéos conservées, ses chaînes et ses cœurs. Le réactiver plus tard lui donne un canal neuf, vide.',
                     usersSave: 'Enregistrer les utilisateurs', usersConfirm: 'Désactiver Odysee pour les utilisateurs décochés ?\n\nLeur canal Odysee privé, leur playlist d\'historique, leurs vidéos conservées et leurs chaînes favorites sont SUPPRIMÉS définitivement. Les réactiver plus tard leur donne un canal neuf, vide.',
                     usersSaved: 'Utilisateurs enregistrés.', usersFailed: 'Impossible d\'enregistrer les utilisateurs.', usersNone: 'Aucun utilisateur.',
+                    usersLoadFailed: 'Impossible de charger les utilisateurs. Rien ne peut être enregistré ici tant que la page n\'a pas été rechargée avec succès.',
                     secStats: 'Statistiques', statsD: 'En mémoire seulement : remises à zéro à chaque redémarrage. Les refus sont listés par une empreinte anonyme de l\'utilisateur (8 caractères, change à chaque redémarrage), jamais par nom ni Id.',
                     refresh: 'Actualiser', clear: 'Vider le cache du plugin', clearConfirm: 'Vider les caches disque et mémoire du plugin ?', cleared: 'Cache vidé.',
                     secErrors: 'Dernières erreurs API', errorsD: 'Les 50 dernières, nettoyées de toute URL, jeton ou terme de recherche.', noErrors: 'Aucune erreur enregistrée depuis le dernier redémarrage.',
@@ -232,7 +234,11 @@
             };
             // Language chosen in the plugin settings (never detected from the browser); English until it is loaded.
             var T = TEXTS.en;
-            function setLanguage(value) { T = TEXTS[value === 'fr' ? 'fr' : 'en']; applyTexts(); if (users) { renderUsers(users); } }
+            function setLanguage(value) {
+                T = TEXTS[value === 'fr' ? 'fr' : 'en'];
+                applyTexts();
+                if (usersLoaded) { renderUsers(users); } else if (usersFailed) { showUsersError(); }
+            }
 
             function applyTexts() {
                 var nodes = page.querySelectorAll('[data-t]');
@@ -393,19 +399,39 @@
             }
 
             // Users (v0.3.0): rendered with textContent only; Ids stay in memory, never in the static page.
+            // Saving is only possible once the list has been rendered successfully (usersLoaded): a broken or half-loaded
+            // list must never post a partial set, which would re-enable every disabled user.
             var users = null;
-            function renderUsers(list) {
-                users = list || [];
+            var usersLoaded = false;
+            var usersFailed = false;
+            function setUsersReady(ready) {
+                usersLoaded = ready;
+                el('odyUsersSave').disabled = !ready;
+            }
+            function showUsersError() {
                 var box = el('odyUsers');
                 empty(box);
-                if (users.length === 0) { add(box, 'p', T.usersNone); return; }
-                users.forEach(function (u, i) {
+                var p = add(box, 'p', T.usersLoadFailed);
+                p.className = 'fieldDescription';
+                p.style.color = '#ff6b6b';
+                p.style.fontWeight = 'bold';
+            }
+            function renderUsers(list) {
+                setUsersReady(false);
+                var rows = list || [];
+                var box = el('odyUsers');
+                empty(box);
+                if (rows.length === 0) { add(box, 'p', T.usersNone); }
+                rows.forEach(function (u, i) {
                     // Built detached in the order of the static markup (input, then its span), attached last.
                     var row = document.createElement('div');
                     row.className = 'checkboxContainer';
                     var label = document.createElement('label');
                     label.className = 'emby-checkbox-label';
-                    var input = document.createElement('input', { is: 'emby-checkbox' });
+                    // String form only: the custom elements polyfill of jellyfin-web replaces document.createElement and
+                    // throws a TypeError on the standard options object form.
+                    var input = document.createElement('input', 'emby-checkbox');
+                    if (input.getAttribute('is') !== 'emby-checkbox') { input.setAttribute('is', 'emby-checkbox'); }
                     input.type = 'checkbox';
                     input.setAttribute('data-index', String(i));
                     input.checked = get(u, 'Disabled') !== true;
@@ -414,27 +440,45 @@
                     row.appendChild(label);
                     box.appendChild(row);
                 });
+                users = rows;
+                usersFailed = false;
+                setUsersReady(true);
             }
-            function loadUsers() { return api('GET', 'Odysee/Admin/Users').then(renderUsers); }
+            function loadUsers() {
+                setUsersReady(false);
+                return api('GET', 'Odysee/Admin/Users').then(renderUsers).then(null, function (error) {
+                    users = null;
+                    usersFailed = true;
+                    setUsersReady(false);
+                    showUsersError();
+                    console.error('Odysee: could not load the users', error && error.status ? 'HTTP ' + error.status : (error && error.message) || error);
+                });
+            }
             function saveUsers() {
-                if (!users) { return; }
+                if (!usersLoaded || !users) { return; }
+                var inputs = el('odyUsers').querySelectorAll('input[data-index]');
+                if (inputs.length !== users.length) { return; }
                 var ids = [];
                 var purge = false;
-                var inputs = el('odyUsers').querySelectorAll('input[data-index]');
                 for (var i = 0; i < inputs.length; i++) {
                     var u = users[parseInt(inputs[i].getAttribute('data-index'), 10)];
-                    if (!u || inputs[i].checked) { continue; }
+                    if (!u) { return; }
+                    if (inputs[i].checked) { continue; }
                     ids.push(get(u, 'Id'));
                     if (get(u, 'Disabled') !== true && get(u, 'HasChannel') === true) { purge = true; }
                 }
                 if (purge && !window.confirm(T.usersConfirm)) { return; }
+                setUsersReady(false);
                 Dashboard.showLoadingMsg();
-                api('POST', 'Odysee/Admin/Users/Disabled', { UserIds: ids, ConfirmPurge: purge }).then(loadUsers).then(function () {
-                    Dashboard.hideLoadingMsg();
-                    toast(T.usersSaved);
+                api('POST', 'Odysee/Admin/Users/Disabled', { UserIds: ids, ConfirmPurge: purge }).then(function () {
+                    return loadUsers().then(function () {
+                        Dashboard.hideLoadingMsg();
+                        toast(T.usersSaved);
+                    });
                 }, function () {
                     Dashboard.hideLoadingMsg();
                     toast(T.usersFailed);
+                    return loadUsers();
                 });
             }
 
@@ -447,7 +491,11 @@
             page.addEventListener('pageshow', function () {
                 applyTexts();
                 Dashboard.showLoadingMsg();
-                loadConfig().then(refresh).then(loadUsers).then(function () { Dashboard.hideLoadingMsg(); }, function () { Dashboard.hideLoadingMsg(); });
+                setUsersReady(false);
+                // The users are loaded even when the settings or the statistics could not be (never a silent failure).
+                loadConfig().then(refresh).then(null, function (error) {
+                    console.error('Odysee: could not load the settings or statistics', error && error.status ? 'HTTP ' + error.status : (error && error.message) || error);
+                }).then(loadUsers).then(function () { Dashboard.hideLoadingMsg(); }, function () { Dashboard.hideLoadingMsg(); });
             });
             el('odyPathMode').addEventListener('change', showPathWarning);
             el('OdyseeConfigForm').addEventListener('submit', function (e) { e.preventDefault(); saveConfig(); return false; });

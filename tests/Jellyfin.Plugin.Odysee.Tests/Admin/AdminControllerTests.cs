@@ -171,6 +171,18 @@ public sealed class AdminControllerTests : IDisposable
         Assert.Contains("Odysee/Admin/Users/Disabled", html, StringComparison.Ordinal);
         Assert.Contains("ConfirmPurge", html, StringComparison.Ordinal);
         Assert.DoesNotContain("OfficialRating", html, StringComparison.Ordinal);
+
+        // D1 (v0.3.0 container validation): the jellyfin-web polyfill of document.createElement throws on the options
+        // object form, which left the Users section empty. Only the string form is allowed.
+        Assert.DoesNotMatch(new Regex(@"createElement\([^)]*\{"), html);
+        Assert.DoesNotMatch(new Regex(@"\bis\s*:\s*'emby-"), html);
+        Assert.Contains("document.createElement('input', 'emby-checkbox')", html, StringComparison.Ordinal);
+
+        // Saving the users is impossible until the list was rendered: the button starts disabled and a load failure is
+        // shown in both languages (never swallowed).
+        Assert.Matches(new Regex("<button[^>]*id=\"odyUsersSave\"[^>]*\\sdisabled[\\s>]"), html);
+        Assert.Equal(2, Regex.Count(html, @"usersLoadFailed: '"));
+        Assert.Contains("if (!usersLoaded || !users) { return; }", html, StringComparison.Ordinal);
     }
 
     [Fact]
