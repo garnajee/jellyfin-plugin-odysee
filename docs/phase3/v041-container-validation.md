@@ -6,8 +6,10 @@ driven by Playwright (Chromium 1254) on the real pages. Spike and design: `docs/
 
 ## Installation
 
-- `CI=true VERSION=0.4.1 scripts/package.sh` → `artifacts/package/odysee_0.4.1.0.zip` (SHA-256
-  `0935d2b2cc4302cdde9c497419fcaf7439d5ced09681633923ef8e18e6a52375`).
+- `CI=true VERSION=0.4.1 scripts/package.sh` → `artifacts/package/odysee_0.4.1.0.zip`. D1-D9 and C ran on a first
+  package; after two late code changes (one failing channel no longer drops the whole list; tests of
+  `ChannelPlaylistHost`), the final package (SHA-256
+  `7520c499a27d3217c2373e29abc622e270ac4a3c84c50c2b38a9a6693b87b6ea`) was installed the same way and checked with F.
 - The v0.4.0 folder was copied to `.work/Odysee_0.4.0.0.bak` (original DLL), then removed. The ZIP was unpacked into
   `docker/test/config/data/plugins/Odysee_0.4.1.0` (folder 0755, files 0644).
 - Log: `Loaded plugin: "Odysee" "0.4.1.0"`; `GET /Plugins` → `Odysee 0.4.1.0 Active`.
@@ -32,6 +34,7 @@ driven by Playwright (Chromium 1254) on the real pages. Spike and design: `docs/
 | D7 | bob | **Nothing of alice** | bob's Web search "Mabox Linux": no result. API with bob's session on alice's playlist: `/Items/{id}` 404, `/Playlists/{id}/Items` 404, `/Users/{bob}/Items/{id}` 404, `/Items?ParentId={id}` 400; bob lists 0 playlists. `PrivateChannelAccessFilter: 1 Id(s) of another user replaced`. No fill, no Odysee call |
 | D8 | External providers | **None called** | Over D1-D7 (606 log lines): 0 `Error in`, 0 `Connection refused`, no request to a blocked host. Providers that ran: `OdyseeImageProvider` 38, `ProbeProvider` 39, `TrickplayProvider` 39, `PlaylistImageProvider` 11, `PlaylistXmlProvider` 10, `FolderImageProvider` 1 |
 | D9 | Restart | **Old playlists deleted, heart kept** | Before: 10 tracked playlists. 2 min after the restart: `Channel playlists removed: 10`, `/config/data/data/playlists` back to the 4 history folders, the state file `[]`, alice's old playlist → 404. Subscriptions still `[Bitcoin, Linux, Mabox Linux]` |
+| F | Final package: `ody-chan: linux` twice, right after a restart | **10 channels shown both times** | `Loaded plugin: "Odysee" "0.4.1.0"` (20:21:34). First (cold) search and second search: "Listes de lecture: 10". Screenshots `.work/v041/F-final-run1-search.png`, `.work/v041/F-final-run2-search.png` |
 | C | Settings page (admin) | **Example shown** | "Example in the Jellyfin search bar: search videos and channels: "ody: linux" · search channels only: "ody-chan: linux" (channels appear under Playlists)". Typing `chan:` updates it to "chan: linux"; typing the invalid `c` shows the default "ody-chan: linux" again. Nothing saved. Screenshot `.work/v041/C-admin-example.png` |
 
 Odysee API calls over D1-D7: 2 lighthouse, 3 hydration or claim_search calls.
@@ -42,8 +45,9 @@ After typing `ody-chan: linux` in the Jellyfin Web search bar, the page shows on
 lecture" in French) with one square card per channel found, labelled with the channel name. Before a channel playlist is
 opened, its card has Jellyfin's generic playlist icon and a "played" check mark (an empty playlist counts as played).
 Opening a card shows the playlist page with the channel's latest free videos and the usual play, shuffle, played and
-heart buttons. The heart follows the channel in Odysee > Subscriptions. If Odysee answers slowly, the first search can
-show "no result"; searching again a few seconds later shows the channels.
+heart buttons. The heart follows the channel in Odysee > Subscriptions. If Odysee answers slowly (more than about 6 s),
+the first search can show "no result"; searching again a few seconds later shows the channels. This happened once in
+three cold searches (D1); the README says so.
 
 ## Not verified
 
