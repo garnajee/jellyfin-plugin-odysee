@@ -44,7 +44,7 @@ public sealed class OdyseeThumbnailUrlBuilder : IOdyseeThumbnailUrlBuilder
         return Uri.TryCreate(text, UriKind.Absolute, out var result)
             && result.AbsoluteUri.Length <= MaxResultLength
             && !result.AbsoluteUri.Contains('|', StringComparison.Ordinal)
-            ? result
-            : null;
+                ? result
+                : null;
     }
 }

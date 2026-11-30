@@ -160,7 +160,8 @@ public static class Mp4CodecProbe
                     }
 
                     var codecs = ParseMoov(moov, size);
-                    return codecs is not null ? state.Result(ProbeOutcome.Ok, codecs)
+                    return codecs is not null
+                        ? state.Result(ProbeOutcome.Ok, codecs)
                         : state.Result(available < size ? ProbeOutcome.TooLarge : ProbeOutcome.Unsupported);
                 }
 

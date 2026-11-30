@@ -210,10 +210,10 @@ public sealed class StreamGuardFilter : IAsyncActionFilter
         {
             // The policy gives no reason (VERIFIED L0.3): recomputed for the log only.
             var remote = http.GetNormalizedRemoteIP();
-            var reason = user.HasPermission(PermissionKind.IsDisabled) ? "disabled"
-                : !_network.IsInLocalNetwork(remote) && !user.HasPermission(PermissionKind.EnableRemoteAccess) ? "remote-access"
-                : !user.IsParentalScheduleAllowed() ? "parental-schedule"
-                : "default-policy";
+            var reason = user.HasPermission(PermissionKind.IsDisabled) ? "disabled" :
+                         !_network.IsInLocalNetwork(remote) && !user.HasPermission(PermissionKind.EnableRemoteAccess) ? "remote-access" :
+                         !user.IsParentalScheduleAllowed() ? "parental-schedule" :
+                         "default-policy";
             _logger.LogWarning("Odysee stream refused (403) for user {User}: {Reason}", userKey, reason);
             Deny(context, StatusCodes.Status403Forbidden, "Access denied by the user's policy.");
             return;

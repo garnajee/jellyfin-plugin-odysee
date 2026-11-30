@@ -107,10 +107,17 @@ public sealed class ClaimValue
     [JsonIgnore]
     public long? ReleaseTime
     {
-        get => UnixTimestamp.TryRead(ReleaseTimeRaw, out var seconds) ? seconds : null;
-        set => ReleaseTimeRaw = value is long seconds
-            ? JsonSerializer.SerializeToElement(seconds.ToString(CultureInfo.InvariantCulture))
-            : default;
+        get
+        {
+            return UnixTimestamp.TryRead(ReleaseTimeRaw, out var seconds) ? seconds : null;
+        }
+
+        set
+        {
+            ReleaseTimeRaw = value is long seconds
+                ? JsonSerializer.SerializeToElement(seconds.ToString(CultureInfo.InvariantCulture))
+                : default;
+        }
     }
 
     /// <summary>Gets or sets the video info.</summary>
