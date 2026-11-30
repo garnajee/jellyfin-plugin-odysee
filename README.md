@@ -3,7 +3,7 @@
 Browse, search and watch free [Odysee](https://odysee.com) videos from your Jellyfin 12 server, with Jellyfin's own resume and watch history. No transcoding, no full downloads.
 
 > [!NOTE]
-> **v0.4.2 — channel search results (with thumbnails) show in the Jellyfin search as playlists; compatible with the Meilisearch plugin; private per-user channels, optional Trending/Recent, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
+> **v0.4.3 — channel search results (with thumbnails) show in the Jellyfin search as playlists, with Ids nobody can guess; compatible with the Meilisearch plugin; private per-user channels, optional Trending/Recent, anonymous mode.** Validated on Jellyfin 12.4 with Jellyfin Web. Android and Android TV
 > are not validated yet, and per-user Odysee sign-in is not available. See [Limitations](#limitations).
 
 ## Contents
@@ -112,7 +112,10 @@ appear in your **Playlists** library and in the *Add to playlist* menu while the
 one, the plugin leaves it to you and never deletes it. Since v0.4.2 each one shows the channel's Odysee thumbnail in the
 search results, before you open it. The image is fetched once through the Odysee resizer, with the same safety checks
 and 15-minute cache as the other thumbnails, and no extra Odysee call. It is saved in the playlist's own folder and
-deleted with the playlist. A channel without a thumbnail keeps Jellyfin's generic playlist icon.
+deleted with the playlist. A channel without a thumbnail keeps Jellyfin's generic playlist icon. Since v0.4.3 the
+playlists the plugin creates (channel playlists and **Odysee history**) are stored on disk in an opaque folder
+(`odysee-` and 32 hexadecimal characters, different for each user) instead of a folder named after the channel; the
+name you see is unchanged.
 
 **Hiding Trending or Recent** (v0.4.0, **Dashboard → Plugins → Odysee → Folders**): the folder disappears from every
 private channel at the next browse and makes no more Odysee calls. Videos already watched from it move to **Kept**
@@ -222,7 +225,14 @@ The plugin treats every URL and string coming from Odysee as untrusted:
 
 - thumbnails are fetched by the plugin with SSRF protection;
 - stream endpoints require a Jellyfin session;
-- no secrets or signed URLs are written to logs.
+- no secrets or signed URLs are written to logs;
+- the playlists it creates get Ids that cannot be guessed (v0.4.3). Jellyfin serves item images without
+  authentication and derives a playlist's Id from its folder name; up to v0.4.2 that folder was the channel name or
+  "Odysee history", so anyone reaching the server could compute the Id and learn whether a user had searched a given
+  channel in the last hour, or fetch the image of a history playlist. The folder name is now derived from the plugin's
+  secret identity key and the user's private channel. Remaining: playlists you create yourself, and history playlists
+  left behind by earlier versions that the plugin no longer tracks, keep Jellyfin's usual name-based Ids (delete them
+  if you do not need them).
 
 Please report vulnerabilities privately through GitHub Security Advisories, not in public issues.
 

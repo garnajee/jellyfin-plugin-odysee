@@ -163,6 +163,11 @@ had the same oracle once a channel playlist was opened (host collage), and the h
 paths) have exposed their collage of watched videos the same way since v0.2. An authentication gate on images is not an
 option: Jellyfin Web loads images with plain `<img>` tags. Possible follow-up: non-computable playlist folder names.
 
+> **Note (v0.4.3): fixed.** The plugin now creates its playlists in an opaque folder (`odysee-` + HMAC of the identity
+> key, the slot scope and the channel or "history"), then sets the displayed name; v0.4.2 channel playlists are swept at
+> startup and an existing history is recreated in an opaque folder from the user data. Validation:
+> [`v043-container-validation.md`](v043-container-validation.md).
+
 ## Limits and not verified
 
 - With Meilisearch, a prefixed search also lists Meilisearch's incidental matches after the Odysee results (for example
