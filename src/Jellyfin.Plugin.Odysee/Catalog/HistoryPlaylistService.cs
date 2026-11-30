@@ -248,7 +248,15 @@ public sealed class HistoryPlaylistService : BackgroundService
                 Guid? replacement = desired.Count == 0 ? null : await _host.CreatePlaylistAsync(slot, owner, desired, keptName).ConfigureAwait(false);
                 _directory.Slots.SetPlaylist(slot, replacement);
                 _host.DeletePlaylist(known.Value);
-                _logger.LogInformation("Odysee history of slot {Slot} moved to an opaque folder: {Count} videos", slot, desired.Count);
+                if (replacement is null)
+                {
+                    _logger.LogInformation("Odysee history of slot {Slot}: legacy playlist deleted, no watched video to recreate", slot);
+                }
+                else
+                {
+                    _logger.LogInformation("Odysee history of slot {Slot} moved to an opaque folder: {Count} videos", slot, desired.Count);
+                }
+
                 return true;
             }
 
