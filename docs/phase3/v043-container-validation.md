@@ -56,6 +56,15 @@ Creation with items (the path the migration uses) after the fix: alice deleted h
 `Odysee history created for slot 1: 9 videos`, displayed name `Historique Odysee` 20 s later (after the queued
 refresh), same 9 entries in the same order, same opaque folder (deterministic per slot scope).
 
+**Second upgrade, final binary** (commit `e4c9c29`, the one installed): alice deleted her history under v0.4.3, v0.4.2
+was put back (`.work/Odysee_0.4.2.0.bak`) and restarted: `Odysee history created for slot 1: 9 videos` in the legacy
+folder `Historique Odysee1` (Id `08ef0c92...` again, recomputable from the name, anonymous image 200, same 9 entries).
+Then `Odysee_0.4.3.0` installed, `Odysee_0.4.2.0` removed, restart: `Odysee history of slot 1 moved to an opaque folder:
+9 videos`. Right after and 25 s later: displayed name `Historique Odysee`, folder
+`odysee-eb11d376974bcf5c7d7e46638244be55`, the 9 entries identical and in the same order, `playlist.xml` `LocalTitle`
+`Historique Odysee`; the legacy Id's anonymous image 404, folder `Historique Odysee1` gone. Final restart: same state,
+`Loaded plugin: Odysee 0.4.3.0` only.
+
 ### C3. Channel playlists: opaque folders, Id no longer computable from the name
 
 `ody-chan: linux` as alice on v0.4.3: 10 playlists, displayed names unchanged (`Linux`, `Linux Community`, ...), folders
@@ -89,9 +98,11 @@ image with bob's token 404. Bob's `/Items?searchTerm=` (no type, `Playlist`) and
 
 ### C7. External calls
 
-The change adds no network code (host playlist and library APIs only). One fresh `ody-chan: linux` after a restart:
-plugin counters Search 1, Catalog 1, Stream 0, disk-cache misses 9 (the 9 channel thumbnails, through the existing
-anti-SSRF path, 0 refusals), as in v0.4.2.
+The change adds no network code: `git diff 0703454..HEAD -- src/ | grep -nE "HttpClient|IHttpClientFactory|SendAsync|new Uri"`
+returns nothing (host playlist and library APIs only). One fresh `ody-chan: linux` after a restart: plugin counters
+Search 1, Catalog 1, Stream 0, disk-cache misses 9 (the 9 channel thumbnails, through the existing anti-SSRF path, 0
+refusals); the v0.4.2 report measured the same 9 thumbnail misses for this search. The Search/Catalog counts were not
+measured for the same action on v0.4.2 in this session.
 
 ## Residual and not verified
 
@@ -103,6 +114,8 @@ anti-SSRF path, 0 refusals), as in v0.4.2.
   themselves always have name-based Ids (host behaviour).
 - If a legacy history folder holds a foreign file, `DeletePlaylist` removes the item but keeps the folder; a later scan
   could bring it back as an untracked playlist. Not reproduced (NOT VERIFIED).
-- The full upgrade path was run with the first v0.4.3 build (rename through `UpdatePlaylist`); after the fix, creation
-  with items, rename and migration logic were re-validated separately (C2), not by a second upgrade from v0.4.2.
+- Ids are deterministic per slot scope and channel (or history): the same user and channel get the same Id again after
+  expiry or a restart (`7aef7557...` for `Linux`, `5d4a36a2...` for the history). Someone who saw an Id once can keep
+  probing it until the slot is reassigned or the identity key is reset.
+- `Odysee history` (`ff47eb40...`) has an all-zero owner and is listed for every user; it predates this work.
 - Android / Android TV: not tested (no client change).
