@@ -9,7 +9,6 @@ using Jellyfin.Plugin.Odysee.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Playlists;
-using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.Playlists;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -231,9 +230,24 @@ public sealed class HistoryPlaylistService : BackgroundService
                     return false;
                 }
 
-                var created = await _host.CreatePlaylistAsync(owner, desired, PlaylistName(_settings?.Language)).ConfigureAwait(false);
+                var created = await _host.CreatePlaylistAsync(slot, owner, desired, PlaylistName(_settings?.Language)).ConfigureAwait(false);
                 _directory.Slots.SetPlaylist(slot, created);
                 _logger.LogInformation("Odysee history created for slot {Slot}: {Count} videos", slot, desired.Count);
+                return true;
+            }
+
+            // v0.4.3: a history created before lives in a folder named "Odysee history[N]", its Id computable from that
+            // name. It is recreated in an opaque folder from the user data (the same entries the sync would write),
+            // under its current name if the user renamed it, then the old one is deleted (only after the creation
+            // succeeded: nothing is lost on failure).
+            if (_host.IsLegacyPlaylist(known!.Value))
+            {
+                var legacyName = _host.GetPlaylistName(known.Value, owner);
+                var keptName = legacyName is null || IsPluginName(legacyName) ? PlaylistName(_settings?.Language) : legacyName;
+                Guid? replacement = desired.Count == 0 ? null : await _host.CreatePlaylistAsync(slot, owner, desired, keptName).ConfigureAwait(false);
+                _directory.Slots.SetPlaylist(slot, replacement);
+                _host.DeletePlaylist(known.Value);
+                _logger.LogInformation("Odysee history of slot {Slot} moved to an opaque folder: {Count} videos", slot, desired.Count);
                 return true;
             }
 
@@ -362,12 +376,26 @@ public interface IHistoryHost
     /// <returns>The Ids of the items, in order.</returns>
     IReadOnlyList<Guid>? GetPlaylistEntries(Guid playlistId, Guid owner);
 
-    /// <summary>Creates the private playlist.</summary>
+    /// <summary>
+    /// Creates the private playlist in an opaque folder (v0.4.3, <see cref="OpaquePlaylist"/>): its Id cannot be computed
+    /// from "Odysee history".
+    /// </summary>
+    /// <param name="slot">Slot of the owner.</param>
     /// <param name="owner">Owner.</param>
     /// <param name="items">Items, in order.</param>
-    /// <param name="name">Name in the configured language.</param>
+    /// <param name="name">Displayed name.</param>
     /// <returns>The Id of the playlist.</returns>
-    Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name);
+    Task<Guid> CreatePlaylistAsync(int slot, Guid owner, IReadOnlyList<Guid> items, string name);
+
+    /// <summary>Indicates whether a playlist lives in a folder named before v0.4.3 (Id computable from its name).</summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <returns>True for a legacy folder name.</returns>
+    bool IsLegacyPlaylist(Guid playlistId);
+
+    /// <summary>Deletes a playlist of the plugin (with its own folder only).</summary>
+    /// <param name="playlistId">Playlist.</param>
+    /// <returns>True if deleted.</returns>
+    bool DeletePlaylist(Guid playlistId);
 
     /// <summary>Name of a playlist of the owner (null if it no longer exists or is not theirs).</summary>
     /// <param name="playlistId">Playlist.</param>
@@ -402,6 +430,8 @@ public sealed class HistoryHost : IHistoryHost
     private readonly PrivateChannelLister _lister;
     private readonly OdyseeItemLookup _lookup;
     private readonly Security.IItemIdentityVerifier _verifier;
+    private readonly IItemIdentityProvider _identity;
+    private readonly IPrivateChannelMaintenanceHost _maintenance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HistoryHost"/> class.
@@ -414,6 +444,8 @@ public sealed class HistoryHost : IHistoryHost
     /// <param name="lister">Slot owners.</param>
     /// <param name="lookup">Item scope.</param>
     /// <param name="verifier">Item authenticity.</param>
+    /// <param name="identity">Opaque playlist folder names.</param>
+    /// <param name="maintenance">Playlist deletion (own folder only).</param>
     public HistoryHost(
         ILibraryManager libraryManager,
         IUserManager userManager,
@@ -422,8 +454,12 @@ public sealed class HistoryHost : IHistoryHost
         PrivateChannelDirectory directory,
         PrivateChannelLister lister,
         OdyseeItemLookup lookup,
-        Security.IItemIdentityVerifier verifier)
+        Security.IItemIdentityVerifier verifier,
+        IItemIdentityProvider identity,
+        IPrivateChannelMaintenanceHost maintenance)
     {
+        _identity = identity;
+        _maintenance = maintenance;
         _libraryManager = libraryManager;
         _userManager = userManager;
         _userDataManager = userDataManager;
@@ -486,19 +522,21 @@ public sealed class HistoryHost : IHistoryHost
     }
 
     /// <inheritdoc />
-    public async Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name)
+    /// <remarks>Fails closed (no playlist) when the slot has no scope or the identity key is unavailable: never a
+    /// readable folder name.</remarks>
+    public Task<Guid> CreatePlaylistAsync(int slot, Guid owner, IReadOnlyList<Guid> items, string name)
     {
-        var result = await _playlists.CreatePlaylist(new PlaylistCreationRequest
-        {
-            Name = name,
-            ItemIdList = OwnItems(owner, items),
-            MediaType = MediaType.Video,
-            UserId = owner,
-            Users = Array.Empty<PlaylistUserPermissions>(),
-            Public = false,
-        }).ConfigureAwait(false);
-        return Guid.Parse(result.Id, CultureInfo.InvariantCulture);
+        var scope = _directory.Slots.Scope(slot) ?? throw new InvalidOperationException("Slot without scope.");
+        var folder = _identity.GetPlaylistFolderName(scope, Domain.ItemIdentity.HistoryPlaylistKey);
+        return OpaquePlaylist.CreateAsync(_playlists, folder, name, owner, OwnItems(owner, items), _maintenance.DeletePlaylist);
     }
+
+    /// <inheritdoc />
+    public bool IsLegacyPlaylist(Guid playlistId)
+        => _libraryManager.GetItemById(playlistId) is Playlist playlist && OpaquePlaylist.IsLegacyPath(playlist.Path);
+
+    /// <inheritdoc />
+    public bool DeletePlaylist(Guid playlistId) => _maintenance.DeletePlaylist(playlistId);
 
     /// <inheritdoc />
     public string? GetPlaylistName(Guid playlistId, Guid owner)

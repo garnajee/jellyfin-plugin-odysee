@@ -56,6 +56,15 @@ public interface IItemIdentityProvider
     /// <returns>The external Id.</returns>
     /// <exception cref="InvalidOperationException">Identity key unavailable.</exception>
     string GetSlotFolderExternalId(string scope, string folderKey);
+
+    /// <summary>
+    /// Computes the opaque folder name of a playlist created by the plugin (<see cref="ItemIdentity.ComputePlaylistFolderName"/>).
+    /// </summary>
+    /// <param name="scope">Slot scope.</param>
+    /// <param name="playlistKey">Logical key of the playlist.</param>
+    /// <returns>The folder name.</returns>
+    /// <exception cref="InvalidOperationException">Identity key unavailable.</exception>
+    string GetPlaylistFolderName(string scope, string playlistKey);
 }
 
 /// <summary>
@@ -161,6 +170,17 @@ public sealed class ItemIdentityProvider : IItemIdentityProvider, IItemIdentityV
         }
 
         return ItemIdentity.ComputeSlotFolderExternalId(key, scope, folderKey);
+    }
+
+    /// <inheritdoc />
+    public string GetPlaylistFolderName(string scope, string playlistKey)
+    {
+        if (Ensure().Key is not { } key)
+        {
+            throw new InvalidOperationException("Odysee identity key unavailable.");
+        }
+
+        return ItemIdentity.ComputePlaylistFolderName(key, scope, playlistKey);
     }
 
     /// <inheritdoc />

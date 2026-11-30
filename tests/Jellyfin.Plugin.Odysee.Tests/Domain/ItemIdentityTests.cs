@@ -142,4 +142,54 @@ public class ItemIdentityTests
         Assert.NotEqual(ItemIdentity.ComputeFolderGuid(TestKeys.Sequential(), "retention"), ItemIdentity.ComputeFolderGuid(FakeKeyStore.KeyFor("other"), "retention"));
         Assert.Throws<ArgumentException>(() => ItemIdentity.ComputeFolderGuid(new byte[8], "retention"));
     }
+
+    [Fact]
+    public void PlaylistFolderName_IsPinned_KeyedPerScopeAndPlaylist_AndOpaque()
+    {
+        var key = TestKeys.Sequential();
+        var history = ItemIdentity.ComputePlaylistFolderName(key, "s00g1", ItemIdentity.HistoryPlaylistKey);
+
+        Assert.Equal("odysee-65f90b8b0771d5faedcf4d01737b46b6", history);
+        Assert.True(ItemIdentity.IsOpaquePlaylistFolderName(history));
+        var channel = ItemIdentity.ComputePlaylistFolderName(key, "s00g1", ItemIdentity.CreatorFolderKey(Claims.FreeId));
+        Assert.NotEqual(history, channel);
+        Assert.NotEqual(channel, ItemIdentity.ComputePlaylistFolderName(key, "s01g1", ItemIdentity.CreatorFolderKey(Claims.FreeId)));
+        Assert.NotEqual(channel, ItemIdentity.ComputePlaylistFolderName(key, "s00g2", ItemIdentity.CreatorFolderKey(Claims.FreeId)));
+        Assert.NotEqual(channel, ItemIdentity.ComputePlaylistFolderName(FakeKeyStore.KeyFor("other"), "s00g1", ItemIdentity.CreatorFolderKey(Claims.FreeId)));
+
+        // Distinct HMAC domain: never the external Id of the channel folder of the same slot.
+        Assert.NotEqual(
+            ItemIdentity.ComputeSlotFolderExternalId(key, "s00g1", ItemIdentity.CreatorFolderKey(Claims.FreeId)),
+            channel[ItemIdentity.PlaylistFolderPrefix.Length..]);
+        Assert.Throws<ArgumentException>(() => ItemIdentity.ComputePlaylistFolderName(new byte[8], "s00g1", ItemIdentity.HistoryPlaylistKey));
+    }
+
+    [Theory]
+    [InlineData("odysee-65f90b8b0771d5faedcf4d01737b46b6", true)]
+    [InlineData("odysee-65f90b8b0771d5faedcf4d01737b46b61", true)] // folder already existed: the host appends "1"
+    [InlineData("odysee-65f90b8b0771d5faedcf4d01737b46b611", true)]
+    [InlineData("Odysee history", false)] // v0.4.2 history
+    [InlineData("Odysee history1", false)]
+    [InlineData("Historique Odysee", false)]
+    [InlineData("linux", false)] // v0.4.2 channel playlist
+    [InlineData("odysee-linux", false)]
+    [InlineData("odysee-65F90B8B0771D5FAEDCF4D01737B46B6", false)]
+    [InlineData("odysee-65f90b8b0771d5faedcf4d01737b46b", false)] // too short
+    [InlineData("odysee-65f90b8b0771d5faedcf4d01737b46b6x", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void OpaquePlaylistFolderName_IsRecognized_LegacyNamesAreNot(string? name, bool opaque)
+        => Assert.Equal(opaque, ItemIdentity.IsOpaquePlaylistFolderName(name));
+
+    [Fact]
+    public void PlaylistId_FollowsTheFolder_SoTheChannelNameNoLongerGivesIt()
+    {
+        // Id of a playlist = GetNewItemId(path, typeof(Playlist)) (Folder.AddChild L236, v12.4): the folder decides.
+        const string Type = "MediaBrowser.Controller.Playlists.Playlist";
+        Assert.Equal(Type, typeof(MediaBrowser.Controller.Playlists.Playlist).FullName);
+        var opaque = ItemIdentity.ComputePlaylistFolderName(TestKeys.Sequential(), "s00g1", ItemIdentity.CreatorFolderKey(Claims.FreeId));
+        Assert.NotEqual(
+            ItemIdentity.ComputeNewItemId("/config/data/playlists/linux", Type),
+            ItemIdentity.ComputeNewItemId("/config/data/playlists/" + opaque, Type));
+    }
 }

@@ -27,6 +27,12 @@ public sealed class ChannelPlaylistHostTests : IDisposable
     private readonly Guid _aliceVideo = Guid.NewGuid();
     private readonly Guid _bobVideo = Guid.NewGuid();
     private readonly Guid _libraryMovie = Guid.NewGuid();
+    private readonly List<MediaBrowser.Model.Playlists.PlaylistCreationRequest> _created = new();
+    private readonly List<MediaBrowser.Model.Playlists.PlaylistUpdateRequest> _updated = new();
+    private readonly List<Guid> _deleted = new();
+    private readonly FakeIdentity _identity = new();
+    private readonly Guid _createdId = Guid.NewGuid();
+    private bool _failRename;
 
     public ChannelPlaylistHostTests()
     {
@@ -48,6 +54,12 @@ public sealed class ChannelPlaylistHostTests : IDisposable
             {
                 case "GetPlaylistForUser":
                     return null; // the cached object of GetItemById is read instead
+                case "CreatePlaylist":
+                    _created.Add((MediaBrowser.Model.Playlists.PlaylistCreationRequest)a![0]!);
+                    return Task.FromResult(new MediaBrowser.Model.Playlists.PlaylistCreationResult(_createdId.ToString("N")));
+                case "UpdatePlaylist":
+                    _updated.Add((MediaBrowser.Model.Playlists.PlaylistUpdateRequest)a![0]!);
+                    return _failRename ? Task.FromException(new InvalidOperationException("save failed")) : Task.CompletedTask;
                 case "AddItemToPlaylistAsync":
                     _added.Add(((Guid)a![0]!, (IReadOnlyCollection<Guid>)a[1]!, (Guid)a[3]!));
                     return Task.CompletedTask;
@@ -55,7 +67,17 @@ public sealed class ChannelPlaylistHostTests : IDisposable
                     return null;
             }
         });
-        _host = new ChannelPlaylistHost(playlists, library, directory, null!, new OdyseeItemLookup(library, directory), Proxy.Create<IPrivateChannelMaintenanceHost>((_, _) => null));
+        var maintenance = Proxy.Create<IPrivateChannelMaintenanceHost>((m, a) =>
+        {
+            if (m.Name == "DeletePlaylist")
+            {
+                _deleted.Add((Guid)a![0]!);
+                return true;
+            }
+
+            return null;
+        });
+        _host = new ChannelPlaylistHost(playlists, library, directory, null!, new OdyseeItemLookup(library, directory), maintenance, _identity);
     }
 
     public void Dispose() => _slots.Dispose();
@@ -100,5 +122,50 @@ public sealed class ChannelPlaylistHostTests : IDisposable
         Assert.Equal(playlist, call.Playlist);
         Assert.Equal(new[] { _aliceVideo }, call.Items);
         Assert.Equal(Alice, call.User);
+    }
+
+    [Fact]
+    public async Task Create_UsesAnOpaqueFolderName_ThenTheChannelNameAsDisplayedName()
+    {
+        // v0.4.3: the host names the folder (hence the Id) after the creation name; never the channel name any more.
+        const string Claim = "0123456789abcdef0123456789abcdef01234567";
+        var id = await _host.CreateAsync(Alice, 0, Claim, "linux");
+
+        Assert.Equal(_createdId, id);
+        var request = Assert.Single(_created);
+        Assert.True(ItemIdentity.IsOpaquePlaylistFolderName(request.Name));
+        Assert.DoesNotContain("linux", request.Name, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Claim, request.Name, StringComparison.Ordinal);
+        Assert.Equal(Alice, request.UserId);
+        Assert.False(request.Public);
+        Assert.Empty(request.Users);
+        var rename = Assert.Single(_updated);
+        Assert.Equal((id, Alice, "linux"), (rename.Id, rename.UserId, rename.Name));
+        Assert.Null(rename.Ids);
+        Assert.Null(rename.Public);
+
+        await _host.CreateAsync(Bob, 1, Claim, "linux");
+        Assert.NotEqual(_created[0].Name, _created[1].Name); // per slot (scope): another user gets another folder
+        Assert.Empty(_deleted);
+    }
+
+    [Fact]
+    public async Task Create_FailsClosed_WithoutTheIdentityKey()
+    {
+        _identity.IsAvailable = false;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _host.CreateAsync(Alice, 0, "0123456789abcdef0123456789abcdef01234567", "linux"));
+
+        Assert.Empty(_created); // never a readable folder name as a fallback
+    }
+
+    [Fact]
+    public async Task Create_DeletesThePlaylist_WhenTheDisplayedNameCannotBeSet()
+    {
+        _failRename = true;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _host.CreateAsync(Alice, 0, "0123456789abcdef0123456789abcdef01234567", "linux"));
+
+        Assert.Equal(new[] { _createdId }, _deleted);
     }
 }

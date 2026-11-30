@@ -549,7 +549,7 @@ public sealed class CreatorFoldersTests : IDisposable
 
     private sealed class OwnedPlaylists : IChannelPlaylistHost
     {
-        public Task<Guid> CreateAsync(Guid owner, string name) => Task.FromResult(Guid.NewGuid());
+        public Task<Guid> CreateAsync(Guid owner, int slot, string claimId, string name) => Task.FromResult(Guid.NewGuid());
 
         public ChannelPlaylistState GetState(Guid playlistId, Guid owner, int slot) => ChannelPlaylistState.Owned;
 
