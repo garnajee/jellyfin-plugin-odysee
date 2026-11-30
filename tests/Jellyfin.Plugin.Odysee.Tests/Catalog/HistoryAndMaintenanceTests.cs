@@ -99,10 +99,14 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         Assert.Single(host.Created); // same playlist, same Id
         Assert.Equal(host.PlaylistId, _slots.Store.Snapshot()[0].PlaylistId);
 
+        host.Name = "odysee-65f90b8b0771d5faedcf4d01737b46b6"; // folder name left as displayed name: given its name again
+        Assert.True(await history.SyncAsync(0, CancellationToken.None));
+        Assert.Equal(new[] { "Historique Odysee", "Historique Odysee" }, host.Renames);
+
         host.Name = "My Odysee"; // renamed by the user: never overwritten
         settings.Language = "en";
         Assert.False(await history.SyncAsync(0, CancellationToken.None));
-        Assert.Single(host.Renames);
+        Assert.Equal(2, host.Renames.Count);
     }
 
     [Theory]

@@ -9,7 +9,6 @@ using Jellyfin.Plugin.Odysee.Configuration;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Playlists;
-using MediaBrowser.Model.Playlists;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -94,13 +93,15 @@ public sealed class HistoryPlaylistService : BackgroundService
     public static string PlaylistName(string? language) => Domain.PluginText.Get(language, Domain.TextKey.HistoryPlaylist);
 
     /// <summary>
-    /// Indicates whether a name is one the plugin gave to the playlist (any language): a name chosen by the user is never
+    /// Indicates whether a name is one the plugin gave to the playlist (any language), or its opaque folder name (v0.4.3:
+    /// a playlist whose displayed name was not set, or was saved back by the host): a name chosen by the user is never
     /// replaced.
     /// </summary>
     /// <param name="name">Current name.</param>
     /// <returns>True if the plugin may rename it.</returns>
     internal static bool IsPluginName(string? name)
-        => name is not null && Domain.PluginText.Languages.Any(l => string.Equals(name, PlaylistName(l), StringComparison.Ordinal));
+        => name is not null && (Domain.PluginText.Languages.Any(l => string.Equals(name, PlaylistName(l), StringComparison.Ordinal))
+            || Domain.ItemIdentity.IsOpaquePlaylistFolderName(name));
 
     /// <inheritdoc />
     public override Task StartAsync(CancellationToken cancellationToken)
@@ -528,7 +529,7 @@ public sealed class HistoryHost : IHistoryHost
     {
         var scope = _directory.Slots.Scope(slot) ?? throw new InvalidOperationException("Slot without scope.");
         var folder = _identity.GetPlaylistFolderName(scope, Domain.ItemIdentity.HistoryPlaylistKey);
-        return OpaquePlaylist.CreateAsync(_playlists, folder, name, owner, OwnItems(owner, items), _maintenance.DeletePlaylist);
+        return OpaquePlaylist.CreateAsync(_playlists, _libraryManager, folder, name, owner, OwnItems(owner, items), _maintenance.DeletePlaylist);
     }
 
     /// <inheritdoc />
@@ -544,11 +545,11 @@ public sealed class HistoryHost : IHistoryHost
 
     /// <inheritdoc />
     /// <remarks>
-    /// <c>IPlaylistManager.UpdatePlaylist</c> with only <c>Name</c> set (<c>IPlaylistManager.cs</c> L34,
-    /// <c>PlaylistManager.cs</c> L604-638, v12.4): entries, shares and visibility unchanged.
+    /// On the cached object (<see cref="OpaquePlaylist.RenameAsync"/>): entries, shares and visibility unchanged, and no
+    /// later metadata refresh saves the former name back.
     /// </remarks>
     public Task RenamePlaylistAsync(Guid playlistId, Guid owner, string name)
-        => _playlists.UpdatePlaylist(new PlaylistUpdateRequest { Id = playlistId, UserId = owner, Name = name });
+        => OpaquePlaylist.RenameAsync(_libraryManager, playlistId, owner, name);
 
     /// <inheritdoc />
     public async Task ReplaceEntriesAsync(Guid playlistId, Guid owner, IReadOnlyList<Guid> current, IReadOnlyList<Guid> desired)

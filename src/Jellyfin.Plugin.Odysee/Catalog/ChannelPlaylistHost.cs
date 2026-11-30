@@ -51,7 +51,7 @@ public sealed class ChannelPlaylistHost : IChannelPlaylistHost
     {
         var scope = _directory.Slots.Scope(slot) ?? throw new InvalidOperationException("Slot without scope.");
         var folder = _identity.GetPlaylistFolderName(scope, Domain.ItemIdentity.CreatorFolderKey(claimId));
-        return OpaquePlaylist.CreateAsync(_playlists, folder, name, owner, Array.Empty<Guid>(), _maintenance.DeletePlaylist);
+        return OpaquePlaylist.CreateAsync(_playlists, _libraryManager, folder, name, owner, Array.Empty<Guid>(), _maintenance.DeletePlaylist);
     }
 
     /// <inheritdoc />

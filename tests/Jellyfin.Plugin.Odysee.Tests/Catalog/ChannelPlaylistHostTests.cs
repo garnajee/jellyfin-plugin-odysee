@@ -28,7 +28,7 @@ public sealed class ChannelPlaylistHostTests : IDisposable
     private readonly Guid _bobVideo = Guid.NewGuid();
     private readonly Guid _libraryMovie = Guid.NewGuid();
     private readonly List<MediaBrowser.Model.Playlists.PlaylistCreationRequest> _created = new();
-    private readonly List<MediaBrowser.Model.Playlists.PlaylistUpdateRequest> _updated = new();
+    private readonly List<(Guid Id, string Name)> _renamed = new();
     private readonly List<Guid> _deleted = new();
     private readonly FakeIdentity _identity = new();
     private readonly Guid _createdId = Guid.NewGuid();
@@ -42,6 +42,7 @@ public sealed class ChannelPlaylistHostTests : IDisposable
         {
             "GetNewItemId" => ItemIdentity.ComputeNewItemId((string)a![0]!, ((Type)a[1]!).FullName!),
             "GetItemById" when a is { Length: 1 } && a[0] is Guid g => _items.GetValueOrDefault(g),
+            "UpdateItemAsync" => Rename((Playlist)a![0]!),
             _ => null,
         });
         var directory = _slots.DirectoryOver(library);
@@ -55,11 +56,10 @@ public sealed class ChannelPlaylistHostTests : IDisposable
                 case "GetPlaylistForUser":
                     return null; // the cached object of GetItemById is read instead
                 case "CreatePlaylist":
-                    _created.Add((MediaBrowser.Model.Playlists.PlaylistCreationRequest)a![0]!);
+                    var request = (MediaBrowser.Model.Playlists.PlaylistCreationRequest)a![0]!;
+                    _created.Add(request);
+                    _items[_createdId] = new Playlist { Id = _createdId, Name = request.Name, OwnerUserId = request.UserId };
                     return Task.FromResult(new MediaBrowser.Model.Playlists.PlaylistCreationResult(_createdId.ToString("N")));
-                case "UpdatePlaylist":
-                    _updated.Add((MediaBrowser.Model.Playlists.PlaylistUpdateRequest)a![0]!);
-                    return _failRename ? Task.FromException(new InvalidOperationException("save failed")) : Task.CompletedTask;
                 case "AddItemToPlaylistAsync":
                     _added.Add(((Guid)a![0]!, (IReadOnlyCollection<Guid>)a[1]!, (Guid)a[3]!));
                     return Task.CompletedTask;
@@ -81,6 +81,13 @@ public sealed class ChannelPlaylistHostTests : IDisposable
     }
 
     public void Dispose() => _slots.Dispose();
+
+    // The cached object is renamed and saved (OpaquePlaylist.RenameAsync), never a copy read from the database.
+    private Task Rename(Playlist playlist)
+    {
+        _renamed.Add((playlist.Id, playlist.Name));
+        return _failRename ? Task.FromException(new InvalidOperationException("save failed")) : Task.CompletedTask;
+    }
 
     private Guid Playlist(Guid owner, params Guid[] entries)
     {
@@ -139,10 +146,8 @@ public sealed class ChannelPlaylistHostTests : IDisposable
         Assert.Equal(Alice, request.UserId);
         Assert.False(request.Public);
         Assert.Empty(request.Users);
-        var rename = Assert.Single(_updated);
-        Assert.Equal((id, Alice, "linux"), (rename.Id, rename.UserId, rename.Name));
-        Assert.Null(rename.Ids);
-        Assert.Null(rename.Public);
+        Assert.Equal(new[] { (id, "linux") }, _renamed);
+        Assert.Equal("linux", _items[id].Name); // the cached object itself
 
         await _host.CreateAsync(Bob, 1, Claim, "linux");
         Assert.NotEqual(_created[0].Name, _created[1].Name); // per slot (scope): another user gets another folder
