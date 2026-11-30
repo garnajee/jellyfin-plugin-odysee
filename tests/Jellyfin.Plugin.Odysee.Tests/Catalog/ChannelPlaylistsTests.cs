@@ -270,7 +270,7 @@ public sealed class ChannelPlaylistsTests : IDisposable
 
         public string? FailFor { get; set; }
 
-        public Task<Guid> CreateAsync(Guid owner, string name)
+        public Task<Guid> CreateAsync(Guid owner, int slot, string claimId, string name)
         {
             if (name == FailFor)
             {

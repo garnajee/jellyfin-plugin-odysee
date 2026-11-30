@@ -227,6 +227,11 @@ internal sealed class FakeIdentity : Jellyfin.Plugin.Odysee.Catalog.IItemIdentit
         => IsAvailable
             ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputeSlotFolderExternalId(TestKeys.Sequential(), scope, folderKey)
             : throw new InvalidOperationException("Identity key unavailable.");
+
+    public string GetPlaylistFolderName(string scope, string playlistKey)
+        => IsAvailable
+            ? Jellyfin.Plugin.Odysee.Domain.ItemIdentity.ComputePlaylistFolderName(TestKeys.Sequential(), scope, playlistKey)
+            : throw new InvalidOperationException("Identity key unavailable.");
 }
 
 /// <summary>Private channel slots over a temporary folder, deterministic key.</summary>

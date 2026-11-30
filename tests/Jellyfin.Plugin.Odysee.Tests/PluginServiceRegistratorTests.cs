@@ -110,9 +110,9 @@ public class PluginServiceRegistratorTests
                     Assert.False(
                         dependency == typeof(IChannelManager),
                         $"{type.Name} injects IChannelManager ({string.Join(" <- ", path.Reverse().Append(type.Name))}) : circular dependency at Jellyfin startup");
-                    var next = implementations.TryGetValue(dependency, out var impl) ? impl
-                        : dependency.Assembly == typeof(OdyseeChannel).Assembly && !dependency.IsInterface && !dependency.IsAbstract ? dependency
-                        : null;
+                    var next = implementations.TryGetValue(dependency, out var impl) ? impl :
+                               dependency.Assembly == typeof(OdyseeChannel).Assembly && !dependency.IsInterface && !dependency.IsAbstract ? dependency :
+                               null;
                     if (next is not null)
                     {
                         path.Push(type.Name);

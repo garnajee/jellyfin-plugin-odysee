@@ -121,7 +121,7 @@ public class SearchLifecycleTests
 
         public int Listed { get; private set; }
 
-        public Task<Guid> CreateAsync(Guid owner, string name)
+        public Task<Guid> CreateAsync(Guid owner, int slot, string claimId, string name)
         {
             var id = Guid.NewGuid();
             Created.Enqueue((id, name));

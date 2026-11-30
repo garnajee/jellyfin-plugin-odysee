@@ -385,6 +385,68 @@ public static class ItemIdentity
         return ComputeNewItemId("Channel " + providerName, ChannelTypeFullName, caseSensitiveItemIds);
     }
 
+    /// <summary>HMAC domain of the folder name of a playlist created by the plugin (v0.4.3).</summary>
+    public const string PlaylistFolderHmacDomain = "odysee:playlist-folder:";
+
+    /// <summary>Prefix of the folder name of a playlist created by the plugin (v0.4.3).</summary>
+    public const string PlaylistFolderPrefix = "odysee-";
+
+    /// <summary>Logical key of the "Odysee history" playlist of a slot (part of its folder name: never change it).</summary>
+    public const string HistoryPlaylistKey = "history";
+
+    /// <summary>
+    /// Folder name of a playlist created by the plugin (v0.4.3): <c>"odysee-" + HMAC-SHA256(identityKey,
+    /// "odysee:playlist-folder:" + scope + ":" + playlistKey)</c> (32 hexadecimal characters). The host derives the
+    /// playlist folder from the name given at creation and the Id from that folder
+    /// (<c>PlaylistManager.CreatePlaylist</c> L83-130, <c>Folder.AddChild</c> L236, v12.4): with this name, the Id can no
+    /// longer be computed from a channel name or from "Odysee history". The displayed name is set afterwards.
+    /// </summary>
+    /// <param name="identityKey">Identity key.</param>
+    /// <param name="scope">Slot scope (<see cref="SlotScope"/>).</param>
+    /// <param name="playlistKey"><see cref="HistoryPlaylistKey"/> or <see cref="CreatorFolderKey"/>.</param>
+    /// <returns>The folder name.</returns>
+    public static string ComputePlaylistFolderName(ReadOnlySpan<byte> identityKey, string scope, string playlistKey)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scope);
+        ArgumentException.ThrowIfNullOrEmpty(playlistKey);
+        return PlaylistFolderPrefix + ComputeKeyedId(identityKey, PlaylistFolderHmacDomain + scope + ":" + playlistKey);
+    }
+
+    /// <summary>
+    /// Indicates whether a playlist folder name has the opaque form of <see cref="ComputePlaylistFolderName"/>, possibly
+    /// followed by the digits the host appends when the folder already exists (<c>PlaylistManager.GetTargetPath</c>,
+    /// v12.4). False for the names of v0.4.2 and earlier (channel name, "Odysee history").
+    /// </summary>
+    /// <param name="folderName">Folder name (last path segment).</param>
+    /// <returns>True if opaque.</returns>
+    public static bool IsOpaquePlaylistFolderName(string? folderName)
+    {
+        if (folderName is null || !folderName.StartsWith(PlaylistFolderPrefix, StringComparison.Ordinal)
+            || folderName.Length < PlaylistFolderPrefix.Length + ExternalIdLength)
+        {
+            return false;
+        }
+
+        var rest = folderName.AsSpan(PlaylistFolderPrefix.Length);
+        foreach (var c in rest[..ExternalIdLength])
+        {
+            if (!char.IsAsciiHexDigitLower(c))
+            {
+                return false;
+            }
+        }
+
+        foreach (var c in rest[ExternalIdLength..])
+        {
+            if (!char.IsAsciiDigit(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static string ComputeKeyedId(ReadOnlySpan<byte> identityKey, string message)
     {
         if (identityKey.Length < MinimumKeySize)

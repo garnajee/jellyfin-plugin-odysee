@@ -99,7 +99,7 @@ public sealed class ChannelPlaylistFillFilterTests : IDisposable
 
         public bool Fail { get; set; }
 
-        public Task<Guid> CreateAsync(Guid owner, string name) => Task.FromResult(Guid.NewGuid());
+        public Task<Guid> CreateAsync(Guid owner, int slot, string claimId, string name) => Task.FromResult(Guid.NewGuid());
 
         public ChannelPlaylistState GetState(Guid playlistId, Guid owner, int slot) => ChannelPlaylistState.Owned;
 

@@ -828,8 +828,8 @@ public sealed class DiskCache : IDisposable
             return stream.ReadAtLeast(head, HeaderFixedSize, throwOnEndOfStream: false) == HeaderFixedSize
                    && head[..4].SequenceEqual(_magic)
                    && head[4] == 1
-                ? BinaryPrimitives.ReadInt64LittleEndian(head[5..])
-                : null;
+                    ? BinaryPrimitives.ReadInt64LittleEndian(head[5..])
+                    : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

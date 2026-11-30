@@ -1,14 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Playlists;
-using MediaBrowser.Model.Entities;
-using MediaBrowser.Model.Playlists;
 
 namespace Jellyfin.Plugin.Odysee.Catalog;
 
@@ -25,6 +21,7 @@ public sealed class ChannelPlaylistHost : IChannelPlaylistHost
     private readonly PrivateChannelLister _lister;
     private readonly OdyseeItemLookup _lookup;
     private readonly IPrivateChannelMaintenanceHost _maintenance;
+    private readonly IItemIdentityProvider _identity;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ChannelPlaylistHost"/> class.
@@ -35,8 +32,10 @@ public sealed class ChannelPlaylistHost : IChannelPlaylistHost
     /// <param name="lister">Channel listings.</param>
     /// <param name="lookup">Odysee items.</param>
     /// <param name="maintenance">Playlist deletion (own folder only).</param>
-    public ChannelPlaylistHost(IPlaylistManager playlists, ILibraryManager libraryManager, PrivateChannelDirectory directory, PrivateChannelLister lister, OdyseeItemLookup lookup, IPrivateChannelMaintenanceHost maintenance)
+    /// <param name="identity">Opaque playlist folder names.</param>
+    public ChannelPlaylistHost(IPlaylistManager playlists, ILibraryManager libraryManager, PrivateChannelDirectory directory, PrivateChannelLister lister, OdyseeItemLookup lookup, IPrivateChannelMaintenanceHost maintenance, IItemIdentityProvider identity)
     {
+        _identity = identity;
         _playlists = playlists;
         _libraryManager = libraryManager;
         _directory = directory;
@@ -46,18 +45,13 @@ public sealed class ChannelPlaylistHost : IChannelPlaylistHost
     }
 
     /// <inheritdoc />
-    public async Task<Guid> CreateAsync(Guid owner, string name)
+    /// <remarks>Fails closed (no playlist) when the slot has no scope or the identity key is unavailable: never a
+    /// readable folder name.</remarks>
+    public Task<Guid> CreateAsync(Guid owner, int slot, string claimId, string name)
     {
-        var result = await _playlists.CreatePlaylist(new PlaylistCreationRequest
-        {
-            Name = name,
-            ItemIdList = Array.Empty<Guid>(),
-            MediaType = MediaType.Video,
-            UserId = owner,
-            Users = Array.Empty<PlaylistUserPermissions>(),
-            Public = false,
-        }).ConfigureAwait(false);
-        return Guid.Parse(result.Id, CultureInfo.InvariantCulture);
+        var scope = _directory.Slots.Scope(slot) ?? throw new InvalidOperationException("Slot without scope.");
+        var folder = _identity.GetPlaylistFolderName(scope, Domain.ItemIdentity.CreatorFolderKey(claimId));
+        return OpaquePlaylist.CreateAsync(_playlists, _libraryManager, folder, name, owner, Array.Empty<Guid>(), _maintenance.DeletePlaylist);
     }
 
     /// <inheritdoc />

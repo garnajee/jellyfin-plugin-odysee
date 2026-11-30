@@ -70,11 +70,16 @@ public sealed class ChannelPlaylist
 /// <summary>Host operations of the channel playlists, all through official APIs.</summary>
 public interface IChannelPlaylistHost
 {
-    /// <summary>Creates an empty PRIVATE playlist.</summary>
+    /// <summary>
+    /// Creates an empty PRIVATE playlist in an opaque folder (v0.4.3, <see cref="OpaquePlaylist"/>): its Id cannot be
+    /// computed from the channel name.
+    /// </summary>
     /// <param name="owner">Owner.</param>
-    /// <param name="name">Name.</param>
+    /// <param name="slot">Slot of the owner.</param>
+    /// <param name="claimId">Channel claim_id (part of the opaque folder name).</param>
+    /// <param name="name">Displayed name.</param>
     /// <returns>The playlist Id.</returns>
-    Task<Guid> CreateAsync(Guid owner, string name);
+    Task<Guid> CreateAsync(Guid owner, int slot, string claimId, string name);
 
     /// <summary>State of a playlist.</summary>
     /// <param name="playlistId">Playlist.</param>
@@ -393,7 +398,7 @@ public sealed class ChannelPlaylists : IDisposable
             Remove(existing.Clone());
         }
 
-        var id = await _host.Value.CreateAsync(owner, channel.Name).ConfigureAwait(false);
+        var id = await _host.Value.CreateAsync(owner, slot, channel.ClaimId, channel.Name).ConfigureAwait(false);
         lock (_lock)
         {
             Table()[id] = new ChannelPlaylist

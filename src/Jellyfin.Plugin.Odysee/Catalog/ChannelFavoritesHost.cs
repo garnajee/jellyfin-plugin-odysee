@@ -108,14 +108,14 @@ public sealed class ChannelFavoritesHost : IChannelFavoritesHost
         => _libraryManager.GetItemById(_directory.FolderId(slot, folderExternalId)) is Folder folder
             && _directory.SlotOfChannel(folder.ChannelId) == slot
             && string.Equals(folder.ExternalId, folderExternalId, StringComparison.Ordinal)
-            ? folder
-            : null;
+                ? folder
+                : null;
 
     private Playlist? Playlist(int slot, Guid owner, string folderExternalId)
         => _playlists?.FindByFolder(slot, folderExternalId) is { } entry && entry.Owner == owner
             && _libraryManager.GetItemById(entry.PlaylistId) is Playlist playlist && playlist.OwnerUserId == owner
-            ? playlist
-            : null;
+                ? playlist
+                : null;
 }
 
 /// <summary>

@@ -99,10 +99,73 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         Assert.Single(host.Created); // same playlist, same Id
         Assert.Equal(host.PlaylistId, _slots.Store.Snapshot()[0].PlaylistId);
 
+        host.Name = "odysee-65f90b8b0771d5faedcf4d01737b46b6"; // folder name left as displayed name: given its name again
+        Assert.True(await history.SyncAsync(0, CancellationToken.None));
+        Assert.Equal(new[] { "Historique Odysee", "Historique Odysee" }, host.Renames);
+
         host.Name = "My Odysee"; // renamed by the user: never overwritten
         settings.Language = "en";
         Assert.False(await history.SyncAsync(0, CancellationToken.None));
-        Assert.Single(host.Renames);
+        Assert.Equal(2, host.Renames.Count);
+    }
+
+    [Theory]
+    [InlineData("Odysee history", "Historique Odysee")] // name given by the plugin: the configured language
+    [InlineData("My Odysee", "My Odysee")] // renamed by the user: kept
+    public async Task LegacyHistory_IsRecreatedInAnOpaqueFolder_FromTheUserData_ThenDeleted(string legacyName, string expectedName)
+    {
+        // v0.4.3: the v0.4.2 history lives in "playlists/Odysee history", its Id computable from that name.
+        var legacy = Guid.NewGuid();
+        var (a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var host = new FakeHistoryHost { Owner = PrivateFixture.Owner, Name = legacyName, Watched = new[] { c, b, a } };
+        host.Legacy.Add(legacy);
+        host.Entries.AddRange(new[] { b, a });
+        _slots.Store.SetPlaylist(0, legacy);
+        using var history = History(host, new FakeSettings { Language = "fr" });
+
+        Assert.True(await history.SyncAsync(0, CancellationToken.None));
+
+        var created = Assert.Single(host.Created);
+        Assert.Equal(new[] { c, b, a }, created.Items); // rebuilt from the user data, nothing lost
+        Assert.Equal(expectedName, host.Name);
+        Assert.Equal(host.PlaylistId, _slots.Store.Snapshot()[0].PlaylistId);
+        Assert.Equal(new[] { legacy }, host.DeletedPlaylists);
+        Assert.Equal(0, _slots.Store.SlotOfPlaylist(host.PlaylistId));
+        Assert.Null(_slots.Store.SlotOfPlaylist(legacy));
+
+        Assert.False(await history.SyncAsync(0, CancellationToken.None)); // migrated once
+        Assert.Single(host.Created);
+    }
+
+    [Fact]
+    public async Task LegacyHistory_IsKept_WhenTheOpaqueOneCannotBeCreated()
+    {
+        var legacy = Guid.NewGuid();
+        var host = new FakeHistoryHost { Owner = PrivateFixture.Owner, Name = "Odysee history", Watched = new[] { Guid.NewGuid() }, FailCreation = true };
+        host.Legacy.Add(legacy);
+        _slots.Store.SetPlaylist(0, legacy);
+        using var history = History(host);
+
+        Assert.False(await history.SyncAsync(0, CancellationToken.None));
+
+        Assert.Empty(host.DeletedPlaylists);
+        Assert.Equal(legacy, _slots.Store.Snapshot()[0].PlaylistId);
+    }
+
+    [Fact]
+    public async Task LegacyHistory_WithoutWatchedVideos_IsDeleted_AndNotRecreated()
+    {
+        var legacy = Guid.NewGuid();
+        var host = new FakeHistoryHost { Owner = PrivateFixture.Owner, Name = "Odysee history" };
+        host.Legacy.Add(legacy);
+        _slots.Store.SetPlaylist(0, legacy);
+        using var history = History(host);
+
+        Assert.True(await history.SyncAsync(0, CancellationToken.None));
+
+        Assert.Empty(host.Created);
+        Assert.Equal(new[] { legacy }, host.DeletedPlaylists);
+        Assert.Null(_slots.Store.Snapshot()[0].PlaylistId);
     }
 
     [Fact]
@@ -332,7 +395,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
             },
             _ => null,
         });
-        var host = new HistoryHost(library, users, userData, null!, _slots.ChannelDirectory, null!, null!, new AlwaysAuthentic());
+        var host = new HistoryHost(library, users, userData, null!, _slots.ChannelDirectory, null!, null!, new AlwaysAuthentic(), new FakeIdentity(), null!);
 
         Assert.Equal(new[] { video.Id }, host.GetWatched(0, PrivateFixture.Owner));
     }
@@ -360,7 +423,7 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
 
             return m.Name == "GetPlaylistForUser" ? persisted : null;
         });
-        var host = new HistoryHost(library, null!, null!, playlists, _slots.ChannelDirectory, null!, null!, new AlwaysAuthentic());
+        var host = new HistoryHost(library, null!, null!, playlists, _slots.ChannelDirectory, null!, null!, new AlwaysAuthentic(), new FakeIdentity(), null!);
 
         Assert.Equal(new[] { kept }, host.GetPlaylistEntries(playlistId, PrivateFixture.Owner));
         Assert.Null(host.GetPlaylistEntries(playlistId, Guid.NewGuid())); // another owner
@@ -393,6 +456,16 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
 
             Assert.True(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own, playlists));
             Assert.True(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(own + Path.DirectorySeparatorChar, playlists + Path.DirectorySeparatorChar));
+
+            // v0.4.3 opaque folder: same rule (contents only), so legacy and opaque playlists are both cleaned up.
+            var opaque = Path.Combine(playlists, "odysee-65f90b8b0771d5faedcf4d01737b46b6");
+            Directory.CreateDirectory(opaque);
+            File.WriteAllText(Path.Combine(opaque, "playlist.xml"), "<Item/>");
+            Assert.True(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(opaque, playlists));
+            Assert.False(OpaquePlaylist.IsLegacyPath(opaque));
+            Assert.False(OpaquePlaylist.IsLegacyPath(opaque + Path.DirectorySeparatorChar));
+            Assert.True(OpaquePlaylist.IsLegacyPath(own));
+            Assert.False(OpaquePlaylist.IsLegacyPath(null));
             Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(extra, playlists)); // another file inside
             Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(nested, playlists)); // sub-folder inside
             Assert.False(PrivateChannelMaintenanceHost.IsOwnPlaylistFolder(outside, playlists)); // not in the playlists folder
@@ -506,21 +579,41 @@ public sealed class HistoryAndMaintenanceTests : IDisposable
         public IReadOnlyList<Guid> GetWatched(int slot, Guid owner) => Watched;
 
         public IReadOnlyList<Guid>? GetPlaylistEntries(Guid playlistId, Guid owner)
-            => playlistId == PlaylistId && Created.Count > 0 ? Entries.ToList() : null;
+            => (playlistId == PlaylistId && Created.Count > 0) || IsLegacyPlaylist(playlistId) ? Entries.ToList() : null;
+
+        public HashSet<Guid> Legacy { get; } = new();
+
+        public List<Guid> DeletedPlaylists { get; } = new();
+
+        public bool FailCreation { get; set; }
+
+        public bool IsLegacyPlaylist(Guid playlistId) => Legacy.Contains(playlistId) && !DeletedPlaylists.Contains(playlistId);
+
+        public bool DeletePlaylist(Guid playlistId)
+        {
+            DeletedPlaylists.Add(playlistId);
+            return true;
+        }
 
         public string? Name { get; set; }
 
         public List<string> Renames { get; } = new();
 
-        public Task<Guid> CreatePlaylistAsync(Guid owner, IReadOnlyList<Guid> items, string name)
+        public Task<Guid> CreatePlaylistAsync(int slot, Guid owner, IReadOnlyList<Guid> items, string name)
         {
+            if (FailCreation)
+            {
+                throw new InvalidOperationException("identity key unavailable");
+            }
+
             Name = name;
             Created.Add((owner, items.ToList()));
+            Entries.Clear();
             Entries.AddRange(items);
             return Task.FromResult(PlaylistId);
         }
 
-        public string? GetPlaylistName(Guid playlistId, Guid owner) => playlistId == PlaylistId && Created.Count > 0 ? Name : null;
+        public string? GetPlaylistName(Guid playlistId, Guid owner) => (playlistId == PlaylistId && Created.Count > 0) || IsLegacyPlaylist(playlistId) ? Name : null;
 
         public Task RenamePlaylistAsync(Guid playlistId, Guid owner, string name)
         {
