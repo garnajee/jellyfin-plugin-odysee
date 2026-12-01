@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest an improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it helps
+  - type: markdown
+    attributes:
+      value: |
+        Some things cannot be done by a server plugin, such as likes or comments from a Jellyfin client.
+        See the Limitations section of the README first.

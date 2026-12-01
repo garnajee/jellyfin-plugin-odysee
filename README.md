@@ -7,6 +7,7 @@
 [![Contributors](https://img.shields.io/github/contributors/garnajee/jellyfin-plugin-odysee)](https://github.com/garnajee/jellyfin-plugin-odysee/graphs/contributors)
 [![Last commit](https://img.shields.io/github/last-commit/garnajee/jellyfin-plugin-odysee)](https://github.com/garnajee/jellyfin-plugin-odysee/commits/main)
 [![Stars](https://img.shields.io/github/stars/garnajee/jellyfin-plugin-odysee?style=flat)](https://github.com/garnajee/jellyfin-plugin-odysee/stargazers)
+[![CodeQL](https://github.com/garnajee/jellyfin-plugin-odysee/actions/workflows/codeql.yml/badge.svg)](https://github.com/garnajee/jellyfin-plugin-odysee/actions/workflows/codeql.yml)
 [![License](https://img.shields.io/github/license/garnajee/jellyfin-plugin-odysee)](LICENSE)
 ![Jellyfin](https://img.shields.io/badge/Jellyfin-12.4-00a4dc)
 ![.NET](https://img.shields.io/badge/.NET-10-512bd4)
@@ -248,6 +249,7 @@ The plugin treats every URL and string from Odysee as untrusted.
   Delete them if you do not need them.
 
 Please report vulnerabilities privately through GitHub Security Advisories. Do not use public issues.
+See [`SECURITY.md`](SECURITY.md).
 
 ## License
 
