@@ -7,7 +7,7 @@
 # Output: artifacts/package/ (NEVER artifacts/plugin/, which is mounted by the Docker test environment).
 # Check: the published folder must contain a single DLL (dependencies are provided by Jellyfin).
 # Timestamp: SOURCE_DATE_EPOCH, otherwise the date of the last commit: reproducible ZIP for a given commit.
-# The manifest is not reachable by Jellyfin while the repository is private (ADR-008 §5); sourceUrl is indicative.
+# sourceUrl points to the GitHub release asset of the same tag (ADR-008 §5).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

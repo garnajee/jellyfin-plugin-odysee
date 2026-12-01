@@ -17,6 +17,5 @@
 
 Jellyfin verifies the ZIP with the **MD5** checksum from the manifest (`InstallationManager`, Jellyfin 12.4).
 
-> The repository URL install method (`raw.githubusercontent.com/.../manifest.json`) and the release download
-> only work for Jellyfin once the GitHub repository is **public**. Making it public requires the owner's
-> explicit approval.
+> Jellyfin downloads `manifest.json` (from `raw.githubusercontent.com`) and the ZIP (from the release) without
+> authentication, so both must be publicly reachable.
