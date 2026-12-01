@@ -10,7 +10,7 @@ Document kept up to date by the orchestrator. Requirements: [`MASTERPROMPT.md`](
 | Maintenance branch | `release-12.z` | `gh api repos/jellyfin/jellyfin/branches` |
 | LinuxServer test image | `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` (amd64 + arm64) | Docker Hub `linuxserver/jellyfin` tags |
 | Local SDK | .NET 10.0.400 (macOS arm64) | `dotnet --list-sdks` |
-| Local Docker | colima installed, stopped | `colima status` |
+| Local Docker | Kiri 0.3.0 (default context `kiri`); colima stopped, kept as a fallback | `docker context ls` |
 | GitHub repository | `garnajee/jellyfin-plugin-odysee`, PRIVATE | `gh repo view` |
 | License | MIT (GPL-compatible) | `LICENSE` |
 

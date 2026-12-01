@@ -1,12 +1,12 @@
 # Jellyfin 12.4 test environment
 
-Local only (colima on Mac arm64, Docker on CI). Never linked to the NAS or production.
+Local only (any Docker runtime on a Mac: tested with Kiri and Colima; Docker on CI). Never linked to the NAS or production.
 Pinned image: `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` (Jellyfin 12.4.0).
 
 ## Usage
 
 ```bash
-colima start --cpu 4 --memory 6          # local runtime
+docker context use kiri                  # or: colima start --cpu 4 --memory 6 (any Docker runtime works)
 cp docker/test/.env.example docker/test/.env   # then choose the test passwords
 scripts/test-env.sh pull                 # via scripts/docker-build-lock.sh
 scripts/test-env.sh up                   # http://127.0.0.1:8096 (loopback only)
