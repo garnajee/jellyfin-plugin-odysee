@@ -1,688 +1,689 @@
-# ADR-002 — Modèle des éléments, identité, conservation, contenu par utilisateur, recherche, contenus restreints
+# ADR-002 — Item model, identity, retention, per-user content, search, restricted content
 
-Amendé le 2026-11-20 (revue sécurité)
+Amended on 2026-11-20 (security review)
 
-Amendé le 2026-11-22 (résultats L0)
+Amended on 2026-11-22 (L0 results)
 
-Amendé le 2026-11-23 (résultats L7)
+Amended on 2026-11-23 (L7 results)
 
-Amendé le 2026-11-24 (v0.2.0 étape A : un canal privé par utilisateur, §9 ; remplace §1 « nom du canal », §2, le
-dossier sans parent du §3 et les dossiers de recherche sans parent du §7)
+Amended on 2026-11-24 (v0.2.0 step A: one private channel per user, §9; replaces §1 "channel name", §2, the
+parentless folder of §3 and the parentless search folders of §7)
 
-- Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (constats RS-H1, RS-M3,
-  RS-M4, RS-M5, RS-M6, RS-F1, RS-F7, RS-F9), puis par les résultats du lot L0 (`docs/phase3/l0-results.md`, L0.6 et
-  L0.9) et la décision humaine du 2026-11-22 sur « Reprendre » (`docs/decisions.md`)
-- Auteur : architecte Jellyfin
-- Références : audit phase 0 (M4, M5, M6), `prototype-results.md` (lignes 2, 8, 9b-9d), `jellyfin12-study.md` §2, §3, §6,
-  revue sécurité de phase 2, `docs/phase3/l0-results.md` (lot L0, 2026-11-20 et 2026-11-22).
+- Status: **proposed** (phase 2, 2026-11-20), amended by the phase 2 security review (findings RS-H1, RS-M3,
+  RS-M4, RS-M5, RS-M6, RS-F1, RS-F7, RS-F9), then by the results of batch L0 (`docs/phase3/l0-results.md`, L0.6 and
+  L0.9) and the human decision of 2026-11-22 on "Continue Watching" (`docs/decisions.md`)
+- Author: Jellyfin architect
+- References: phase 0 audit (M4, M5, M6), `prototype-results.md` (lines 2, 8, 9b-9d), `jellyfin12-study.md` §2, §3, §6,
+  phase 2 security review, `docs/phase3/l0-results.md` (batch L0, 2026-11-20 and 2026-11-22).
 
-Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`). Les constats de la revue sécurité de phase 2 sont
-préfixés `RS-` (RS-H1, RS-M1 à RS-M9, RS-F1 à RS-F10) pour ne pas les confondre avec ceux de l'audit de phase 0
-(M1 à M6, F1 à F11).
+Conventions: `File.cs Lx` = jellyfin v12.4 (`83d0d0e`). The findings of the phase 2 security review are
+prefixed `RS-` (RS-H1, RS-M1 to RS-M9, RS-F1 to RS-F10) so as not to confuse them with those of the phase 0 audit
+(M1 to M6, F1 to F11).
 
-## Contexte
+## Context
 
-### Mécanique des canaux en v12.4 (lue dans le code)
+### Channel mechanics in v12.4 (read in the code)
 
-- **Identité.**
-  - Id d'un élément = `GetNewItemId(externalId + channelName + "16", typeof(T))` (`ChannelManager.cs` L941-951) ;
-    Id du canal = `GetNewItemId("Channel " + Name, typeof(Channel))` (L604-609).
-  - `GetNewItemId` = MD5 de `type.FullName + clé`. La clé est mise en minuscules si les Id sensibles à la casse sont
-    désactivés (`LibraryManager.cs` L797-816) : un `claim_id` en hexadécimal minuscule n'est pas affecté.
-  - Avec `ExternalId = claim_id` (prototype), l'Id est **calculable sans secret**. Or certaines routes répondent sans
-    authentification selon que l'élément existe ou non : `GET /Items/{id}/Images/{type}` (`ImageController.cs`
-    L552-553, sans `[Authorize]`) renvoie 200 ou 404, et un Id inconnu sur `/Videos/{id}/stream` lève
-    `ResourceNotFoundException` (`StreamingHelpers.cs` L110-111), rendue en 404 `text/plain` « Error processing
-    request. » (`ExceptionMiddleware.cs` L93-98, L132). Un Id calculable donne donc un **oracle anonyme** de ce que le
-    foyer a regardé ou cherché (revue sécurité, RS-M3). Corrigé au §1.
-  - Les clés UserData d'un élément de canal sont `[ExternalId, Id]` (`BaseItem.cs` L1766-1778) : changer la formule
-    de l'`ExternalId` orphelinerait toutes les reprises existantes.
-- **Un élément = une ligne en base, avec un seul `ParentId`.** Chaque listage d'un dossier réaffecte le parent
-  (`forceUpdate` si `ParentId` diffère, `ChannelManager.cs` L1088-1096).
-- **Purge par dossier.** Après chaque listage frais, `existingIds = _libraryManager.GetItemIds(query)`, puis
-  suppression de tout enfant absent du nouveau résultat (`ChannelManager.cs` L755-776).
-  - `query` porte l'utilisateur. `GetItemIds` n'applique alors que `AddUserToQuery` (`LibraryManager.cs` L1910-1918) :
-    contrôle parental, tags, bibliothèques. Il n'existe aucun filtrage par propriétaire.
-  - `DeleteItem` supprime aussi **récursivement** les enfants d'un dossier, ainsi que le dossier de métadonnées où se
-    trouvent les miniatures copiées (`LibraryManager.cs` L553-605).
-- **Cache de listage de 3 h** par (canal, utilisateur si `IHasCacheKey`, dossier) (`ChannelManager.cs` L97, L806,
-  L905-916). Pendant ces 3 h, le dossier est lu en base, et le canal n'est pas appelé.
-  - Le nom du fichier de cache ne dépend que de l'Id du canal, du MD5 de l'`ExternalId` du dossier, de la clé
-    `IHasCacheKey`, de `DataVersion` et du tri (`GetChannelDataCachePath`, `ChannelManager.cs` L900-935).
-  - Si le fichier a moins de 3 h, `GetChannelItems` renvoie `null` (L810-826, L835-850) : **aucun élément n'est créé
-    ni purgé**, et seuls les enfants présents en base sont renvoyés.
-  - Un dossier rafraîchi « à la demande » deux fois en moins de 3 h ne voit donc pas son second rafraîchissement.
-- **Verrou global** : tous les listages de tous les canaux sont sérialisés (`ChannelManager.cs` L54, L833). Un appel
-  réentrant à `GetChannelItemsInternal` **depuis** `IChannel.GetChannelItems` bloquerait donc indéfiniment.
-- **Données utilisateur (UserData).**
-  - Clés d'un élément de canal : `[ExternalId, Id]` (`BaseItem.cs` L1766-1778).
-  - À la suppression d'un élément, ses UserData sont **détachées** (`ItemId = PlaceholderId`,
-    `ItemPersistenceService.cs` L94-132), puis **rattachées** quand un élément de même clé est recréé et rafraîchi
-    (`ItemPersistenceService.cs` L221-305, appelé par `MetadataService.cs` L317). Le rafraîchissement est mis en file
-    à la création d'un élément de canal (`ChannelManager.cs` L1188-1191). **VÉRIFIÉ (L0.6, 2026-11-22)** : élément
-    purgé puis recréé sous le dossier sans parent, `PlaybackPositionTicks=30198111270` rattaché après le
-    rafraîchissement, reprise effective dans Firefox à 3 019,8 s (Q10 répondue).
-  - `CleanupUserDataTask` (90 jours) n'a pas de déclencheur par défaut (`jellyfin12-study.md` §6).
-- **Nettoyage de la base** : `CleanDatabaseScheduledTask` ne supprime que les éléments dont le `ParentId` est
-  renseigné **et** pointe vers un élément absent (`BaseItemRepository.TranslateQuery.cs` L970-973,
-  `CleanDatabaseScheduledTask.cs` L47-101). **Un dossier sans parent et ses enfants survivent.** **VÉRIFIÉ (L0.6,
-  2026-11-22)** : dossier et enfant intacts après l'analyse de la médiathèque (post-tâche
-  `CleanDatabaseScheduledTask`), « Actualiser les chaînes » et un redémarrage complet.
-- **Parent de premier niveau et requêtes utilisateur** (lu dans le code, confirmé par L0.6) :
-  - `GetTopParent()` cherche le premier ancêtre `IsTopParent` (`Channel`, `BasePluginFolder`…) (`BaseItem.cs`
-    L770-794, L2948-2956). Un élément dont la chaîne de parents ne contient pas le canal a donc `TopParentId = NULL` ;
-  - toute requête utilisateur récursive sans `ParentId` ni `ItemIds` (« Reprendre », rangées d'accueil, filtres
-    globaux) reçoit `TopParentIds = vues de l'utilisateur` (`LibraryManager.AddUserToQuery` L2097-2120) ;
-  - **un élément sous un dossier sans parent est donc exclu de ces requêtes**. VÉRIFIÉ (L0.6, 2026-11-22) : élément
-    conservé et élément de dossier de recherche absents de `/UserItems/Resume`, de
-    `/Items?Recursive=true&Filters=IsResumable` et de `/Items?Recursive=true&IncludeItemTypes=Video` ; visibles
-    seulement par leur Id (`/Items?ids=`, `/Users/{id}/Items/{id}`). Témoin : un élément de « Tendances » écrit par le
-    même chemin apparaît dans `/UserItems/Resume`.
-- **Événements disponibles** :
-  - `IUserDataManager.UserDataSaved` (`IUserDataManager.cs` L20) ;
-  - `ILibraryManager.ItemRemoved` (`ILibraryManager.cs` L46) ;
+- **Identity.**
+  - Item Id = `GetNewItemId(externalId + channelName + "16", typeof(T))` (`ChannelManager.cs` L941-951);
+    channel Id = `GetNewItemId("Channel " + Name, typeof(Channel))` (L604-609).
+  - `GetNewItemId` = MD5 of `type.FullName + key`. The key is lowercased if case-sensitive Ids are
+    disabled (`LibraryManager.cs` L797-816): a lowercase hexadecimal `claim_id` is not affected.
+  - With `ExternalId = claim_id` (prototype), the Id is **computable without a secret**. Yet some routes answer without
+    authentication depending on whether the item exists: `GET /Items/{id}/Images/{type}` (`ImageController.cs`
+    L552-553, no `[Authorize]`) returns 200 or 404, and an unknown Id on `/Videos/{id}/stream` throws
+    `ResourceNotFoundException` (`StreamingHelpers.cs` L110-111), rendered as a 404 `text/plain` "Error processing
+    request." (`ExceptionMiddleware.cs` L93-98, L132). A computable Id therefore gives an **anonymous oracle** of what the
+    household watched or searched (security review, RS-M3). Fixed in §1.
+  - The UserData keys of a channel item are `[ExternalId, Id]` (`BaseItem.cs` L1766-1778): changing the formula
+    of the `ExternalId` would orphan all existing resume positions.
+- **One item = one database row, with a single `ParentId`.** Each listing of a folder reassigns the parent
+  (`forceUpdate` if `ParentId` differs, `ChannelManager.cs` L1088-1096).
+- **Purge per folder.** After each fresh listing, `existingIds = _libraryManager.GetItemIds(query)`, then
+  deletion of any child absent from the new result (`ChannelManager.cs` L755-776).
+  - `query` carries the user. `GetItemIds` then only applies `AddUserToQuery` (`LibraryManager.cs` L1910-1918):
+    parental control, tags, libraries. There is no filtering by owner.
+  - `DeleteItem` also deletes a folder's children **recursively**, as well as the metadata folder where the
+    copied thumbnails are located (`LibraryManager.cs` L553-605).
+- **3 h listing cache** per (channel, user if `IHasCacheKey`, folder) (`ChannelManager.cs` L97, L806,
+  L905-916). During these 3 h, the folder is read from the database, and the channel is not called.
+  - The cache file name only depends on the channel Id, the MD5 of the folder's `ExternalId`, the
+    `IHasCacheKey` key, `DataVersion` and the sort order (`GetChannelDataCachePath`, `ChannelManager.cs` L900-935).
+  - If the file is less than 3 h old, `GetChannelItems` returns `null` (L810-826, L835-850): **no item is created
+    nor purged**, and only the children present in the database are returned.
+  - A folder refreshed "on demand" twice in under 3 h therefore does not see its second refresh.
+- **Global lock**: all listings of all channels are serialized (`ChannelManager.cs` L54, L833). A reentrant call
+  to `GetChannelItemsInternal` **from** `IChannel.GetChannelItems` would therefore block indefinitely.
+- **User data (UserData).**
+  - Keys of a channel item: `[ExternalId, Id]` (`BaseItem.cs` L1766-1778).
+  - When an item is deleted, its UserData is **detached** (`ItemId = PlaceholderId`,
+    `ItemPersistenceService.cs` L94-132), then **reattached** when an item with the same key is recreated and refreshed
+    (`ItemPersistenceService.cs` L221-305, called by `MetadataService.cs` L317). The refresh is queued
+    when a channel item is created (`ChannelManager.cs` L1188-1191). **VERIFIED (L0.6, 2026-11-22)**: item
+    purged then recreated under the parentless folder, `PlaybackPositionTicks=30198111270` reattached after the
+    refresh, effective resume in Firefox at 3,019.8 s (Q10 answered).
+  - `CleanupUserDataTask` (90 days) has no default trigger (`jellyfin12-study.md` §6).
+- **Database cleanup**: `CleanDatabaseScheduledTask` only deletes items whose `ParentId` is
+  set **and** points to a missing item (`BaseItemRepository.TranslateQuery.cs` L970-973,
+  `CleanDatabaseScheduledTask.cs` L47-101). **A parentless folder and its children survive.** **VERIFIED (L0.6,
+  2026-11-22)**: folder and child intact after the library scan (post-`CleanDatabaseScheduledTask`
+  task), "Actualiser les chaînes" (refresh channels) and a full restart.
+- **Top-level parent and user queries** (read in the code, confirmed by L0.6):
+  - `GetTopParent()` looks for the first `IsTopParent` ancestor (`Channel`, `BasePluginFolder`…) (`BaseItem.cs`
+    L770-794, L2948-2956). An item whose parent chain does not contain the channel therefore has `TopParentId = NULL`;
+  - any recursive user query without `ParentId` or `ItemIds` ("Continue Watching", home rows, global
+    filters) receives `TopParentIds = the user's views` (`LibraryManager.AddUserToQuery` L2097-2120);
+  - **an item under a parentless folder is therefore excluded from these queries**. VERIFIED (L0.6, 2026-11-22): kept
+    item and search folder item absent from `/UserItems/Resume`, from
+    `/Items?Recursive=true&Filters=IsResumable` and from `/Items?Recursive=true&IncludeItemTypes=Video`; visible
+    only by their Id (`/Items?ids=`, `/Users/{id}/Items/{id}`). Control: a "Trending" item written through the
+    same path appears in `/UserItems/Resume`.
+- **Available events**:
+  - `IUserDataManager.UserDataSaved` (`IUserDataManager.cs` L20);
+  - `ILibraryManager.ItemRemoved` (`ILibraryManager.cs` L46);
   - `ISessionManager.PlaybackStopped` (`ISessionManager.cs` L37).
 
-  Lecture des données utilisateur : `IUserDataManager.GetUserData(User, BaseItem)` (L47).
-- **Contrôle parental** : `ChannelItemInfo.OfficialRating` (`ChannelItemInfo.cs` L39) est copié sur l'élément
-  (`ChannelManager.cs` L1039) et évalué par `BaseItem.IsParentalAllowed` (`BaseItem.cs` L1898-1950). La note du canal
-  vient de `IChannel.ParentalRating` (`ChannelManager.cs` L499, L523-530).
-- **Recherche** :
-  - `ItemsController` transmet `HttpContext.RequestAborted` au gestionnaire de recherche (`ItemsController.cs` L370) ;
-  - `SearchManager` exécute les fournisseurs internes en parallèle de SQL et ignore leurs exceptions
-    (`SearchManager.cs` L78-121, L300-321) ;
-  - les résultats d'un fournisseur interne ne sont **pas** filtrés par droits (`jellyfin12-study.md` §3.2).
-- **Listes de lecture (playlists) Jellyfin** : visibles par leur seul propriétaire, sauf partage ou `OpenAccess`
-  (`Playlist.cs` L234-260). L'API officielle `IPlaylistManager` offre `CreatePlaylist` (L27),
-  `AddItemToPlaylistAsync` (L67) et `RemoveItemFromPlaylistAsync` (L75).
+  Reading user data: `IUserDataManager.GetUserData(User, BaseItem)` (L47).
+- **Parental control**: `ChannelItemInfo.OfficialRating` (`ChannelItemInfo.cs` L39) is copied onto the item
+  (`ChannelManager.cs` L1039) and evaluated by `BaseItem.IsParentalAllowed` (`BaseItem.cs` L1898-1950). The channel's rating
+  comes from `IChannel.ParentalRating` (`ChannelManager.cs` L499, L523-530).
+- **Search**:
+  - `ItemsController` passes `HttpContext.RequestAborted` to the search manager (`ItemsController.cs` L370);
+  - `SearchManager` runs internal providers in parallel with SQL and ignores their exceptions
+    (`SearchManager.cs` L78-121, L300-321);
+  - the results of an internal provider are **not** filtered by rights (`jellyfin12-study.md` §3.2).
+- **Jellyfin playlists**: visible only to their owner, unless shared or `OpenAccess`
+  (`Playlist.cs` L234-260). The official `IPlaylistManager` API offers `CreatePlaylist` (L27),
+  `AddItemToPlaylistAsync` (L67) and `RemoveItemFromPlaylistAsync` (L75).
 
-### Constats du prototype
+### Prototype findings
 
-- La disparition d'éléments sortis d'un dossier les fait disparaître de « Reprendre » (`prototype-results.md`,
-  constats).
-- La recherche crée un dossier permanent par terme, sans purge. Le terme est en clair dans `ExternalId`, et l'Id du
-  dossier est calculable depuis le terme (audit M5).
-- Le premier appel de recherche ne renvoie que les éléments déjà en base (ligne 8).
-- Pas de filtre de contenu mature dans la recherche, pas d'`OfficialRating` (M4).
-- Les contenus payants et réservés aux membres sont exclus, sans erreur explicite (M6, §5.2/§7.4 non satisfaits).
+- Items that left a folder disappear from "Continue Watching" (`prototype-results.md`,
+  findings).
+- Search creates one permanent folder per term, with no purge. The term is in clear text in `ExternalId`, and the folder
+  Id is computable from the term (audit M5).
+- The first search call only returns items already in the database (line 8).
+- No mature content filter in search, no `OfficialRating` (M4).
+- Paid and members-only content is excluded, without an explicit error (M6, §5.2/§7.4 not satisfied).
 
-### Constats du lot L0 (`docs/phase3/l0-results.md`, prototype jetable, Jellyfin 12.4.0 en conteneur)
+### Findings of batch L0 (`docs/phase3/l0-results.md`, throwaway prototype, Jellyfin 12.4.0 in container)
 
-- **L0.6, conservation** : même Id après recréation, reprise rattachée, seconde recréation en moins de 3 h grâce au
-  suffixe de génération (`retention:2`, `gen=2`), survie au nettoyage, à l'actualisation des chaînes et au redémarrage.
-  **Infirmé sur un seul critère** : l'élément recréé n'apparaît pas dans « Reprendre » (`TopParentId = NULL`, fait
-  ci-dessus). Même constat pour tout élément d'un dossier de recherche.
-- **Décision humaine du 2026-11-22** (`docs/decisions.md`, dernière ligne) : cette limite est **acceptée et
-  documentée**, plutôt qu'un dossier « En cours » partagé qui exposerait à chaque utilisateur ce que regardent les
-  autres (option A de L0.6 écartée). Les options C (playlist par utilisateur) et D (dossier enfant du canal, qui
-  revient à A) ne sont pas retenues ; C n'a pas été prototypée.
-- **L0.9, premier appel de recherche presque vide** : deux causes mesurées (voir §8).
+- **L0.6, retention**: same Id after recreation, resume position reattached, second recreation in under 3 h thanks to the
+  generation suffix (`retention:2`, `gen=2`), survival of cleanup, channel refresh and restart.
+  **Refuted on a single criterion**: the recreated item does not appear in "Continue Watching" (`TopParentId = NULL`, fact
+  above). Same finding for any item of a search folder.
+- **Human decision of 2026-11-22** (`docs/decisions.md`, last line): this limitation is **accepted and
+  documented**, rather than a shared "En cours" folder that would expose to each user what the
+  others are watching (option A of L0.6 rejected). Options C (per-user playlist) and D (child folder of the channel, which
+  amounts to A) are not retained; C was not prototyped.
+- **L0.9, first search call almost empty**: two causes measured (see §8).
 
-## Décision
+## Decision
 
-### 1. Identité
+### 1. Identity
 
-| Élément | Valeur | Règle |
+| Element | Value | Rule |
 |---|---|---|
-| Nom du canal | `"Odysee"` | **Ne jamais le changer** : il entre dans l'Id de tous les éléments et du canal |
-| Type .NET | `Video` (`ContentType = Clip`, `MediaType = Video`) | Ne jamais le changer (même raison) ; apparaît dans la rangée « Vidéos » de la recherche (`jellyfin12-study.md` §3.4). `Clip` : voir §6 bis |
-| `ChannelItemInfo.Id` donc `ExternalId` (**RS-M3**) | `hex(HMAC-SHA256(cléIdentité, "odysee:item:" + claim_id))[0..32]` (32 caractères hexadécimaux minuscules) | Stable tant que la clé est stable, clé des UserData, **non calculable sans la clé**. L'Id Jellyfin (`GetNewItemId(ExternalId + "Odysee" + "16")`, `ChannelManager.cs` L941-951) ne l'est donc pas non plus |
-| `ProviderIds["Odysee"]` | `claim_id` | Permet de retrouver le claim d'un élément (§1 b). Visible des seuls utilisateurs authentifiés qui voient l'élément |
-| Id des dossiers fixes | `trending`, `recent` | Constantes publiques (contenu public, aucun oracle) |
-| Id du dossier de conservation | `ExternalId = retention:<génération>` (§3 bis) ; Id Jellyfin du dossier (créé par le plugin, §3) = Guid tiré des 16 premiers octets de `HMAC-SHA256(cléIdentité, "odysee:folder:retention")` | Préfixe constant analysable, suffixe incrémenté à chaque rafraîchissement ; Id non calculable sans la clé |
-| Id des dossiers par utilisateur (phase 5, §4) | `u:<HMAC-SHA256(cléIdentité, "odysee:folder:user:" ‖ userId)[0..26] en base32>:<liste>:<génération>` | Préfixe `u:` analysable, partie opaque sous le domaine « dossier » |
-| Id des dossiers de recherche | `search:<empreinte>:<aléa>` (§7) | Jamais le terme en clair ; empreinte sous la clé de recherche (§7), distincte de la clé d'identité |
+| Channel name | `"Odysee"` | **Never change it**: it goes into the Id of all items and of the channel |
+| .NET type | `Video` (`ContentType = Clip`, `MediaType = Video`) | Never change it (same reason); appears in the "Vidéos" row of the search (`jellyfin12-study.md` §3.4). `Clip`: see §6 bis |
+| `ChannelItemInfo.Id` hence `ExternalId` (**RS-M3**) | `hex(HMAC-SHA256(identityKey, "odysee:item:" + claim_id))[0..32]` (32 lowercase hexadecimal characters) | Stable as long as the key is stable, key of the UserData, **not computable without the key**. The Jellyfin Id (`GetNewItemId(ExternalId + "Odysee" + "16")`, `ChannelManager.cs` L941-951) therefore is not either |
+| `ProviderIds["Odysee"]` | `claim_id` | Allows finding an item's claim (§1 b). Visible only to authenticated users who see the item |
+| Id of fixed folders | `trending`, `recent` | Public constants (public content, no oracle) |
+| Id of the retention folder | `ExternalId = retention:<generation>` (§3 bis); Jellyfin Id of the folder (created by the plugin, §3) = Guid drawn from the first 16 bytes of `HMAC-SHA256(identityKey, "odysee:folder:retention")` | Constant analyzable prefix, suffix incremented at each refresh; Id not computable without the key |
+| Id of per-user folders (phase 5, §4) | `u:<HMAC-SHA256(identityKey, "odysee:folder:user:" ‖ userId)[0..26] in base32>:<list>:<generation>` | Analyzable `u:` prefix, opaque part under the "folder" domain |
+| Id of search folders | `search:<fingerprint>:<random>` (§7) | Never the term in clear text; fingerprint under the search key (§7), distinct from the identity key |
 
-Séparation des domaines : `"odysee:item:"` pour les éléments, `"odysee:folder:"` pour les dossiers, `"odysee:check"`
-pour la valeur de contrôle (§1 a). Une même entrée ne produit jamais le même condensat dans deux domaines.
+Domain separation: `"odysee:item:"` for items, `"odysee:folder:"` for folders, `"odysee:check"`
+for the check value (§1 a). The same input never produces the same digest in two domains.
 
-Un test unitaire fige la formule avec une **clé de test fixe** (valeur attendue pour un `claim_id` et une clé donnés).
-Toute modification du nom, du type, du domaine ou de la troncature fait échouer la CI.
+A unit test pins the formula with a **fixed test key** (expected value for a given `claim_id` and key).
+Any change to the name, type, domain or truncation makes the CI fail.
 
-#### 1 a. Clé d'identité (`DataPath/odysee/keys/identity.key`)
+#### 1 a. Identity key (`DataPath/odysee/keys/identity.key`)
 
-- `DataPath` désigne toujours `IApplicationPaths.DataPath`, résolu à l'exécution : il vaut `/config/data/data` dans
-  l'image LinuxServer, et non `/config/data` (VÉRIFIÉ, L0.8, 2026-11-22 ; voir ADR-004, Contexte).
-- 32 octets aléatoires (`RandomNumberGenerator`), créés au premier démarrage seulement.
-- Dossiers `DataPath/odysee` et `keys/` créés en **0700** avant tout fichier, fichier en **0600** dès la création
-  (`UnixCreateMode`, fichier temporaire compris), écriture atomique (temporaire dans le même dossier, vidage, puis
-  renommage). Mêmes règles que l'ADR-004 §3 (RS-M7).
-- Jamais dans `PluginConfiguration`, jamais journalisée, jamais renvoyée par une API.
-- **Jamais régénérée silencieusement.** Une nouvelle clé change tous les `ExternalId`, donc orpheline toutes les
-  reprises (`BaseItem.cs` L1766-1778) et crée des doublons. Au démarrage :
+- `DataPath` always means `IApplicationPaths.DataPath`, resolved at runtime: it is `/config/data/data` in the
+  LinuxServer image, and not `/config/data` (VERIFIED, L0.8, 2026-11-22; see ADR-004, Context).
+- 32 random bytes (`RandomNumberGenerator`), created at first startup only.
+- `DataPath/odysee` and `keys/` folders created with **0700** before any file, file with **0600** from creation
+  (`UnixCreateMode`, temporary file included), atomic write (temporary file in the same folder, flush, then
+  rename). Same rules as ADR-004 §3 (RS-M7).
+- Never in `PluginConfiguration`, never logged, never returned by an API.
+- **Never silently regenerated.** A new key changes all `ExternalId`s, therefore orphans all
+  resume positions (`BaseItem.cs` L1766-1778) and creates duplicates. At startup:
 
-  | Situation | Comportement |
+  | Situation | Behavior |
   |---|---|
-  | Clé absente, aucun élément Odysee en base, aucune valeur de contrôle en configuration | Premier démarrage : clé créée, valeur de contrôle `hex(HMAC(clé, "odysee:check"))[0..16]` (non secrète) écrite dans `PluginConfiguration` |
-  | Clé illisible, de mauvaise taille ou aux droits non corrigeables | **Canal désactivé** (`IsEnabledFor` faux, recherche muette, relais refusé), erreur au démarrage, alerte sur la page d'administration (ADR-006) |
-  | Clé absente **alors que** des éléments Odysee existent en base ou qu'une valeur de contrôle est configurée (cas d'une restauration : la sauvegarde de Jellyfin ne copie pas `DataPath/odysee`, `BackupService.cs` L407-456, alors que la restauration recopie `Data`, L156) | Même chose : canal désactivé et alerte. L'administrateur restaure le fichier, ou accepte explicitement une nouvelle clé (action d'administration qui annonce la perte des reprises) |
-  | Clé présente mais incohérente : valeur de contrôle différente, ou `HMAC(clé, claim)` différent de l'`ExternalId` pour un échantillon de 5 éléments Odysee en base (claim lu dans `ProviderIds["Odysee"]`) | Même chose |
+  | Key missing, no Odysee item in the database, no check value in the configuration | First startup: key created, check value `hex(HMAC(key, "odysee:check"))[0..16]` (non-secret) written to `PluginConfiguration` |
+  | Key unreadable, of the wrong size or with permissions that cannot be fixed | **Channel disabled** (`IsEnabledFor` false, search silent, relay refused), error at startup, alert on the administration page (ADR-006) |
+  | Key missing **while** Odysee items exist in the database or a check value is configured (case of a restore: Jellyfin's backup does not copy `DataPath/odysee`, `BackupService.cs` L407-456, whereas the restore copies back `Data`, L156) | Same: channel disabled and alert. The administrator restores the file, or explicitly accepts a new key (administration action that announces the loss of resume positions) |
+  | Key present but inconsistent: different check value, or `HMAC(key, claim)` different from the `ExternalId` for a sample of 5 Odysee items in the database (claim read from `ProviderIds["Odysee"]`) | Same |
 
-- **Seuls les éléments au nouveau format comptent** pour ces contrôles : un « élément Odysee en base » est un élément
-  du canal Odysee dont l'`ExternalId` a la forme nouvelle (32 hexadécimaux minuscules). Les éléments hérités du
-  prototype (`ExternalId` = `claim_id` de 40 hexadécimaux) ne déclenchent ni l'alerte de clé absente ni l'échantillon
-  de cohérence. Ce sont des restes de l'environnement de test : ils sont purgés au listage suivant (`deadIds`), et leurs
-  reprises sont perdues (environnement de test seulement, aucune installation hors test n'existe).
-- La clé doit figurer dans la documentation de sauvegarde et de restauration (ADR-004 §3).
+- **Only items in the new format count** for these checks: an "Odysee item in the database" is an item
+  of the Odysee channel whose `ExternalId` has the new form (32 lowercase hexadecimal characters). Items inherited from the
+  prototype (`ExternalId` = 40-hexadecimal `claim_id`) trigger neither the missing-key alert nor the consistency
+  sample. They are leftovers of the test environment: they are purged at the next listing (`deadIds`), and their
+  resume positions are lost (test environment only, no installation outside testing exists).
+- The key must appear in the backup and restore documentation (ADR-004 §3).
 
-#### 1 b. Retrouver le claim depuis l'`ExternalId`
+#### 1 b. Finding the claim from the `ExternalId`
 
-- Le rappel dynamique reçoit `item.ExternalId` (`ChannelManager.cs` L392-393), qui n'est plus le claim. Le plugin
-  calcule l'Id Jellyfin par `ILibraryManager.GetNewItemId(externalId + "Odysee" + "16", typeof(Video))`
-  (`ILibraryManager.cs` L545), lit l'élément (`GetItemById`, L201), puis `ProviderIds["Odysee"]`.
-- Il valide le format du claim (40 hexadécimaux minuscules) et vérifie **en temps constant** que
-  `HMAC(clé, "odysee:item:" + claim)` tronqué vaut l'`ExternalId`. Sinon : liste vide, aucun appel réseau.
-- Un dictionnaire borné en mémoire (`ExternalId → claim`, rempli au mapping) évite la lecture en base dans le cas
-  courant ; il n'est qu'un cache, la vérification HMAC s'applique toujours.
-- Même règle pour le fournisseur d'images (ADR-005 §1) et la conservation (§3).
+- The dynamic callback receives `item.ExternalId` (`ChannelManager.cs` L392-393), which is no longer the claim. The plugin
+  computes the Jellyfin Id with `ILibraryManager.GetNewItemId(externalId + "Odysee" + "16", typeof(Video))`
+  (`ILibraryManager.cs` L545), reads the item (`GetItemById`, L201), then `ProviderIds["Odysee"]`.
+- It validates the claim format (40 lowercase hexadecimal characters) and checks **in constant time** that the truncated
+  `HMAC(key, "odysee:item:" + claim)` equals the `ExternalId`. Otherwise: empty list, no network call.
+- A bounded in-memory dictionary (`ExternalId → claim`, filled at mapping time) avoids the database read in the usual
+  case; it is only a cache, the HMAC check always applies.
+- Same rule for the image provider (ADR-005 §1) and for retention (§3).
 
-#### 1 c. Refus anonymes indiscernables d'un Id inconnu
+#### 1 c. Anonymous refusals indistinguishable from an unknown Id
 
-- Pour une requête **anonyme** (aucun claim `Jellyfin-UserId`), **tout refus du plugin** sur un élément Odysee
-  produit exactement la réponse d'un Id inconnu : le plugin lève `ResourceNotFoundException`
-  (`MediaBrowser.Common/Extensions/ResourceNotFoundException.cs` L8), que l'hôte rend en 404 `text/plain`
-  (`ExceptionMiddleware.cs` L93-98, L132). Jamais de 401 ni de 403 distinctifs (ADR-003 §3a). **Amendé le
-  2026-11-23 (résultats L7)** : pour les routes de flux, le plugin exécute l'action de l'hôte avec un Id aléatoire au
-  lieu de lever l'exception, ce qui reproduit la réponse « Id inconnu » propre à chaque route (parité vérifiée sur
+- For an **anonymous** request (no `Jellyfin-UserId` claim), **any refusal by the plugin** on an Odysee item
+  produces exactly the response of an unknown Id: the plugin throws `ResourceNotFoundException`
+  (`MediaBrowser.Common/Extensions/ResourceNotFoundException.cs` L8), which the host renders as a 404 `text/plain`
+  (`ExceptionMiddleware.cs` L93-98, L132). Never a distinctive 401 or 403 (ADR-003 §3a). **Amended on
+  2026-11-23 (L7 results)**: for the stream routes, the plugin runs the host's action with a random Id instead of
+  throwing the exception, which reproduces the "unknown Id" response specific to each route (parity verified on
   16 routes, ADR-003 §3a).
-- Le refus d'un utilisateur authentifié pour défaut de visibilité (`IsVisibleStandalone` faux) suit la même règle.
-- Limite : `GET /Items/{id}/Images/{type}` reste anonyme dans l'hôte (`ImageController.cs` L552-553) ; le plugin ne le
-  filtre pas, car les clients chargent les images sans jeton. La protection repose sur l'Id non calculable.
+- The refusal of an authenticated user for lack of visibility (`IsVisibleStandalone` false) follows the same rule.
+- Limit: `GET /Items/{id}/Images/{type}` stays anonymous in the host (`ImageController.cs` L552-553); the plugin does not
+  filter it, because clients load images without a token. The protection relies on the non-computable Id.
 
-### 2. Arborescence du canal : identique pour tous les utilisateurs
+### 2. Channel tree: identical for all users
 
-- Racine (sans `IHasCacheKey`) : **« Tendances »** et **« Récents »**, 20 éléments chacun. `ChannelManager` ne transmet
-  ni `StartIndex` ni `Limit` (`jellyfin12-study.md` §2.1), donc chaque dossier renvoie sa liste complète.
-- **Aucun dossier propre à un utilisateur dans l'arborescence du canal**, ni à la racine, ni en dessous. Preuve, par la
-  purge décrite plus haut :
-  1. le listage de Bob calcule `existingIds` sur les enfants visibles par Bob ;
-  2. les dossiers propres à Alice sont visibles par Bob (aucun filtre de propriétaire) ;
-  3. ils sont donc absents du résultat de Bob, puis supprimés avec leurs enfants.
+- Root (without `IHasCacheKey`): **"Trending"** and **"Recent"**, 20 items each. `ChannelManager` passes neither
+  `StartIndex` nor `Limit` (`jellyfin12-study.md` §2.1), so each folder returns its full list.
+- **No folder specific to a user in the channel tree**, neither at the root nor below it. Proof, through the
+  purge described above:
+  1. Bob's listing computes `existingIds` over the children visible to Bob;
+  2. Alice's own folders are visible to Bob (no owner filter);
+  3. they are therefore absent from Bob's result, then deleted with their children.
 
-  Chaque listage d'un utilisateur effacerait ainsi les dossiers des autres, ce qui détache leurs UserData et efface
-  leurs miniatures.
-- Sous-dossiers par chaîne Odysee (catalogue public) : plus tard, sous un dossier fixe, s'ils sont partagés par tous.
+  Each listing by a user would thus erase the other users' folders, which detaches their UserData and erases
+  their thumbnails.
+- Sub-folders per Odysee channel (public catalog): later, under a fixed folder, if they are shared by all.
 
-### 3. Conservation : les éléments ayant une progression ne disparaissent plus
+### 3. Retention: items with progress no longer disappear
 
-**Mécanisme : registre de conservation + dossier caché sans parent `retention`, reconstitué après chaque suppression.**
+**Mechanism: retention registry + hidden parentless `retention` folder, rebuilt after each deletion.**
 
-1. **Registre** (`RetentionRegistry`, fichier `DataPath/odysee/retention.json`, droits 0600).
-   - Il contient une liste de `claim_id` avec leur date de dernière activité. **Aucun Id utilisateur.**
-   - Il est alimenté par `IUserDataManager.UserDataSaved` pour les éléments Odysee dont l'état devient « reprise en
-     cours » (`PlaybackPositionTicks > 0` et non vu), « vu » ou « favori Jellyfin ».
-   - Le plugin ne fait que lire `UserItemData` : il n'écrit jamais dans les UserData et ne modifie jamais la base
-     directement.
-2. **Dossier `retention`** : `Folder` **sans parent**, `ChannelId` = canal Odysee, `ExternalId = "retention:<n>"`
-   (génération, voir §3 bis), nom neutre. Il est créé par `ILibraryManager.CreateItem(folder, null)`, comme le dossier de recherche du prototype, qui
-   s'est montré visible et lisible en conteneur (ligne 8). Il est invisible dans la navigation, et protégé de
-   `CleanDatabaseScheduledTask` (pas de parent, donc jamais « parent mort »). VÉRIFIÉ (L0.6, 2026-11-22) : enfant
-   recréé avec `ParentId` = dossier `retention`, dossier et enfant intacts après nettoyage et redémarrage.
-3. **Contenu du dossier** (`GetChannelItems(FolderId = "retention")`) : les claims du registre **qui ne sont pas en
-   base, ou qui sont déjà enfants de `retention`**. Ils sont hydratés par `claim_search` avec `claim_ids`, par lots de
-   50, sans appel de flux. Cette règle ne « vole » jamais un élément encore présent dans « Tendances » ou dans une
-   recherche (pas de bascule de parent inutile). Un élément déjà enfant de `retention` reste dans le résultat tant
-   qu'il est dans le registre, sinon il serait purgé.
-4. **Déclencheur** : `ILibraryManager.ItemRemoved` pour un élément Odysee dont le claim est dans le registre. Le plugin
-   attend 30 s (anti-rebond), puis lance en tâche de fond `IChannelManager.GetChannelItemsInternal(ParentId =
+1. **Registry** (`RetentionRegistry`, file `DataPath/odysee/retention.json`, permissions 0600).
+   - It contains a list of `claim_id`s with their date of last activity. **No user Id.**
+   - It is fed by `IUserDataManager.UserDataSaved` for Odysee items whose state becomes "resume in
+     progress" (`PlaybackPositionTicks > 0` and not watched), "watched" or "Jellyfin favorite".
+   - The plugin only reads `UserItemData`: it never writes to the UserData and never modifies the database
+     directly.
+2. **`retention` folder**: parentless `Folder`, `ChannelId` = Odysee channel, `ExternalId = "retention:<n>"`
+   (generation, see §3 bis), neutral name. It is created by `ILibraryManager.CreateItem(folder, null)`, like the prototype's search folder, which
+   proved visible and readable in container (line 8). It is invisible in navigation, and protected from
+   `CleanDatabaseScheduledTask` (no parent, so never a "dead parent"). VERIFIED (L0.6, 2026-11-22): child
+   recreated with `ParentId` = `retention` folder, folder and child intact after cleanup and restart.
+3. **Folder content** (`GetChannelItems(FolderId = "retention")`): the registry's claims **that are not in the
+   database, or that are already children of `retention`**. They are hydrated by `claim_search` with `claim_ids`, in batches of
+   50, with no stream call. This rule never "steals" an item still present in "Trending" or in a
+   search (no pointless parent switch). An item already a child of `retention` stays in the result as long as
+   it is in the registry, otherwise it would be purged.
+4. **Trigger**: `ILibraryManager.ItemRemoved` for an Odysee item whose claim is in the registry. The plugin
+   waits 30 s (debounce), then launches in the background `IChannelManager.GetChannelItemsInternal(ParentId =
    retention)`.
-   - L'élément est recréé avec le **même Id** et le même `ExternalId` (HMAC du claim sous la clé d'identité, §1 ; le
-     registre ne contient que des `claim_id`, l'`ExternalId` est recalculé) ; ses UserData sont rattachées au
-     rafraîchissement (fait cité plus haut). Si la clé d'identité est absente ou incohérente (§1 a), la conservation
-     est suspendue avec le canal.
-   - **L'élément recréé n'apparaît plus dans « Reprendre »** (ni dans les autres requêtes utilisateur récursives),
-     de façon durable et non plus « pendant quelques secondes » : son `TopParentId` est nul (Contexte, L0.6). Limite
-     acceptée par l'humain le 2026-11-22 (point 6).
-   - **Jamais d'appel réentrant** depuis `GetChannelItems` (verrou global, L54/L833).
-   - Une tâche quotidienne repasse aussi le dossier, pour rattraper un événement manqué, par exemple au redémarrage.
-5. **Élagage du registre** (tâche quotidienne). Un claim est conservé si au moins un utilisateur
-   (`IUserManager.GetUsers()` + `IUserDataManager.GetUserData`) a sur lui :
-   - une reprise en cours ;
-   - un « vu » de moins de 30 jours (réglage administrateur) ;
-   - un favori Jellyfin.
+   - The item is recreated with the **same Id** and the same `ExternalId` (HMAC of the claim under the identity key, §1; the
+     registry only contains `claim_id`s, the `ExternalId` is recomputed); its UserData is reattached at
+     refresh (fact cited above). If the identity key is missing or inconsistent (§1 a), retention
+     is suspended along with the channel.
+   - **The recreated item no longer appears in "Continue Watching"** (nor in the other recursive user queries),
+     durably and no longer "for a few seconds": its `TopParentId` is null (Context, L0.6). Limitation
+     accepted by the human on 2026-11-22 (point 6).
+   - **Never a reentrant call** from `GetChannelItems` (global lock, L54/L833).
+   - A daily task also goes over the folder again, to catch up on a missed event, for example at restart.
+5. **Registry pruning** (daily task). A claim is kept if at least one user
+   (`IUserManager.GetUsers()` + `IUserDataManager.GetUserData`) has on it:
+   - a resume in progress;
+   - a "watched" less than 30 days old (administrator setting);
+   - a Jellyfin favorite.
 
-   Plafond : 2 000 claims, les plus anciens étant retirés en premier. Un claim retiré du registre est purgé du dossier
-   au listage suivant. Ses UserData restent détachées, puis rattachées si l'élément réapparaît un jour.
-6. **Point d'accès pour l'utilisateur : limitation acceptée (L0.6, décision humaine du 2026-11-22).**
-   - **Ce que la conservation garantit** : le même Id, la progression (`PlaybackPositionTicks`) et la reprise. Quand
-     l'utilisateur rouvre la vidéo, par la recherche globale ou par tout chemin qui la désigne par son Id, la lecture
-     repart de la position enregistrée par Jellyfin. VÉRIFIÉ (L0.6, 2026-11-22).
-   - **Ce qu'elle ne garantit pas** : un élément conservé (sorti de « Tendances » ou de « Récents ») ou trouvé par la
-     recherche **n'apparaît pas dans la rangée « Reprendre »**. VÉRIFIÉ (L0.6, 2026-11-22), cause dans le Contexte.
-     Un élément encore présent dans « Tendances » ou « Récents » y apparaît normalement (`prototype-results.md`
-     ligne 9b, témoin de L0.6).
-   - Les filtres globaux « Favoris » et « Vus » reposent sur le même type de requête récursive : ces éléments en sont
-     **très probablement exclus aussi** (déduit du même filtre `TopParentIds` ; absence observée dans
-     `Filters=IsResumable` et `IncludeItemTypes=Video`, filtres « Favoris » et « Vus » eux-mêmes **NON VÉRIFIÉS**).
-     Ils ne sont donc pas présentés comme points d'accès.
-   - **Il n'y a pas de dossier « En cours » navigable dans le canal.** Ce dossier serait commun à tous les
-     utilisateurs : Bob y verrait ce qu'Alice regarde (fuite, raison du choix humain) ; une version par utilisateur
-     serait purgée par les autres (§2).
-   - La limite figure dans la documentation utilisateur et dans la matrice des exigences (README §4).
+   Ceiling: 2,000 claims, the oldest being removed first. A claim removed from the registry is purged from the folder
+   at the next listing. Its UserData stays detached, then reattached if the item ever reappears.
+6. **Access point for the user: accepted limitation (L0.6, human decision of 2026-11-22).**
+   - **What retention guarantees**: the same Id, the progress (`PlaybackPositionTicks`) and the resume. When
+     the user reopens the video, through the global search or through any path that designates it by its Id, playback
+     restarts from the position recorded by Jellyfin. VERIFIED (L0.6, 2026-11-22).
+   - **What it does not guarantee**: a kept item (that left "Trending" or "Recent") or one found by
+     search **does not appear in the "Continue Watching" row**. VERIFIED (L0.6, 2026-11-22), cause in the Context.
+     An item still present in "Trending" or "Recent" appears there normally (`prototype-results.md`
+     line 9b, L0.6 control).
+   - The global "Favoris" and "Vus" filters rely on the same type of recursive query: these items are
+     **very probably excluded from them too** (inferred from the same `TopParentIds` filter; absence observed in
+     `Filters=IsResumable` and `IncludeItemTypes=Video`, the "Favoris" and "Vus" filters themselves **NOT VERIFIED**).
+     They are therefore not presented as access points.
+   - **There is no navigable "En cours" folder in the channel.** This folder would be common to all
+     users: Bob would see there what Alice is watching (leak, reason for the human's choice); a per-user version
+     would be purged by the others (§2).
+   - The limitation appears in the user documentation and in the requirements matrix (README §4).
 
-### 3 bis. Dossiers rafraîchis à la demande : suffixe de génération (contre le cache de 3 h)
+### 3 bis. Folders refreshed on demand: generation suffix (against the 3 h cache)
 
-- **Problème** : un rafraîchissement à la demande (conservation, recherche relancée, listes par utilisateur) arrivé
-  moins de 3 h après le précédent tombe sur un fichier de cache frais. Il ne recrée rien (fait cité dans le Contexte).
-  Sans correction :
-  - un élément conservé supprimé une seconde fois ne serait pas recréé (sa reprise resterait détachée) ;
-  - une recherche purgée puis relancée dans les 3 h serait vide.
-- **Décision** : l'`ExternalId` de ces dossiers porte un **suffixe de génération**, et le canal analyse les préfixes
-  (`retention:`, `search:`, `u:`) en ignorant le suffixe.
-  - **Conservation** : avant chaque rafraîchissement, `ExternalId` passe de `retention:<n>` à `retention:<n+1>`, par
-    l'API officielle (`folder.UpdateToRepositoryAsync`). L'Id du dossier ne change pas, le nom du fichier de cache
-    change. Le compteur `n` est persisté dans le registre.
-  - **Recherche** : `search:<empreinte>:<aléa>`, avec un nouvel aléa à chaque création de dossier. La correspondance
-    (utilisateur, terme) → dossier reste en mémoire (§7).
-  - **Listes par utilisateur** (§4) : même traitement.
-- **Écarté** : un compteur dans `IHasCacheKey`. Il invaliderait le cache de **tous** les dossiers, y compris
-  « Tendances », d'où des purges et des recréations en série.
-- Les anciens fichiers de cache, petits, sont supprimés par `DeleteCacheFileTask` au bout de 30 jours
+- **Problem**: an on-demand refresh (retention, relaunched search, per-user lists) arriving
+  less than 3 h after the previous one hits a fresh cache file. It recreates nothing (fact cited in the Context).
+  Without a fix:
+  - a kept item deleted a second time would not be recreated (its resume position would stay detached);
+  - a search purged then relaunched within 3 h would be empty.
+- **Decision**: the `ExternalId` of these folders carries a **generation suffix**, and the channel parses the prefixes
+  (`retention:`, `search:`, `u:`) while ignoring the suffix.
+  - **Retention**: before each refresh, `ExternalId` goes from `retention:<n>` to `retention:<n+1>`, through the
+    official API (`folder.UpdateToRepositoryAsync`). The folder Id does not change, the cache file name
+    changes. The counter `n` is persisted in the registry.
+  - **Search**: `search:<fingerprint>:<random>`, with a new random value at each folder creation. The (user, term) → folder
+    mapping stays in memory (§7).
+  - **Per-user lists** (§4): same treatment.
+- **Rejected**: a counter in `IHasCacheKey`. It would invalidate the cache of **all** folders, including
+  "Trending", hence purges and recreations in series.
+- The old cache files, which are small, are deleted by `DeleteCacheFileTask` after 30 days
   (`DeleteCacheFileTask.cs` L83-87).
-- **VÉRIFIÉ (L0.6, 2026-11-22)** pour la conservation : seconde suppression 4 min après la première, recréation par
-  `retention:2` (`gen=2`), même Id. Le contrôle inverse (sans suffixe, recréation bloquée par le cache de 3 h) n'a pas
-  été rejoué : il reste **déduit du code** (Contexte).
+- **VERIFIED (L0.6, 2026-11-22)** for retention: second deletion 4 min after the first, recreation through
+  `retention:2` (`gen=2`), same Id. The reverse check (without suffix, recreation blocked by the 3 h cache) was not
+  replayed: it remains **inferred from the code** (Context).
 
-> Le §5.4 interdit de créer un système de favoris indépendant. Le favori Jellyfin est un mécanisme natif du serveur :
-> il n'est pas créé par le plugin, qui s'en sert seulement pour empêcher l'élément de disparaître. Il n'est jamais
-> présenté comme un favori Odysee.
+> §5.4 forbids creating an independent favorites system. The Jellyfin favorite is a native server mechanism:
+> it is not created by the plugin, which only uses it to keep the item from disappearing. It is never
+> presented as an Odysee favorite.
 
-### 4. Contenu par utilisateur (abonnements, favoris Odysee, playlists, historique) : conception pour la phase 5 et suivantes
+### 4. Per-user content (subscriptions, Odysee favorites, playlists, history): design for phase 5 onwards
 
-- **En V1 : aucun contenu par utilisateur.** Le mode anonyme seul est disponible en attendant le `client_id`
+- **In V1: no per-user content.** Anonymous mode alone is available while waiting for the `client_id`
   (`docs/decisions.md`, 2026-11-19).
-- **Conception retenue pour la suite** (à prototyper au lot L5-0) :
-  1. **Matérialisation** : un dossier caché sans parent **par utilisateur et par liste**, avec
-     `ExternalId = "u:<empreinte opaque de l'utilisateur>:subs:<génération>"` (HMAC de l'Id utilisateur sous la clé
-     d'identité, domaine `"odysee:folder:user:"`, §1).
-     - Sa purge ne touche que ses propres enfants.
-     - Les éléments sont partagés : ce sont des métadonnées publiques Odysee.
-     - Un même claim présent chez Alice et chez Bob change de parent à chaque listage. S'il est purgé d'un dossier, il
-       est recréé au listage suivant de l'autre, et sa reprise est conservée grâce au rattachement par `ExternalId` et
-       au registre de conservation.
-     - Ce mouvement de parents est **accepté** et mesuré au prototype.
-  2. **Navigation** : une **playlist Jellyfin par utilisateur**, appartenant à cet utilisateur (« Odysee —
-     Abonnements »), maintenue par le plugin via `IPlaylistManager`. Elle n'est visible que de son propriétaire
+- **Design retained for what follows** (to be prototyped at batch L5-0):
+  1. **Materialization**: a hidden parentless folder **per user and per list**, with
+     `ExternalId = "u:<opaque user fingerprint>:subs:<generation>"` (HMAC of the user Id under the identity
+     key, domain `"odysee:folder:user:"`, §1).
+     - Its purge only touches its own children.
+     - Items are shared: they are public Odysee metadata.
+     - The same claim present for Alice and for Bob changes parent at each listing. If it is purged from a folder, it
+       is recreated at the other user's next listing, and its resume position is kept thanks to the reattachment by `ExternalId` and
+       the retention registry.
+     - This parent movement is **accepted** and measured in the prototype.
+  2. **Navigation**: a **Jellyfin playlist per user**, owned by that user ("Odysee —
+     Subscriptions"), maintained by the plugin through `IPlaylistManager`. It is only visible to its owner
      (`Playlist.cs` L234-260).
-     - L'appartenance d'Alice à ses abonnements n'est ainsi jamais exposée à Bob.
-     - Les clients prioritaires affichent les playlists dans leurs vues natives : **NON VÉRIFIÉ** pour Android TV.
-  3. **Jamais de contenu privé matérialisé** : collections non publiées, contenus `c:unlisted`, historique Odysee
-     brut. Tout élément en base est visible par tous ceux qui voient le canal (`jellyfin12-study.md` §2.3).
-  4. **Conséquence sur la reprise** : la progression reste par utilisateur (UserData), indépendante du dossier ou de la
-     playlist qui a fait entrer l'élément en base. Elle survit aux changements de parent grâce au registre (§3).
-  5. **Purge à la déconnexion ou à la suppression de l'utilisateur (RS-M6)** : liste explicite, exécutée après le
-     passage de la pierre tombale du magasin de secrets (ADR-004 §4) :
-     - la ou les playlists Odysee de l'utilisateur (`IPlaylistManager`) ;
-     - ses dossiers `u:` (`ILibraryManager.DeleteItem`, enfants compris) ;
-     - ses dossiers de recherche (§7) et ses entrées empreinte → terme ;
-     - ses entrées de caches indexées par son empreinte (ADR-004 §5) et ses compteurs de quota.
-- **Écarté** : un `FolderId` propre à l'utilisateur sous un dossier commun, avec `IHasCacheKey` (purge croisée, §2).
+     - Alice's membership of her subscriptions is thus never exposed to Bob.
+     - The priority clients display playlists in their native views: **NOT VERIFIED** for Android TV.
+  3. **Never any materialized private content**: unpublished collections, `c:unlisted` content, raw
+     Odysee history. Any item in the database is visible to everyone who sees the channel (`jellyfin12-study.md` §2.3).
+  4. **Consequence for resume**: progress stays per user (UserData), independent of the folder or
+     playlist that brought the item into the database. It survives parent changes thanks to the registry (§3).
+  5. **Purge on disconnection or user deletion (RS-M6)**: explicit list, executed after the
+     tombstone of the secret store has been passed (ADR-004 §4):
+     - the user's Odysee playlist(s) (`IPlaylistManager`);
+     - their `u:` folders (`ILibraryManager.DeleteItem`, children included);
+     - their search folders (§7) and their fingerprint → term entries;
+     - their cache entries indexed by their fingerprint (ADR-004 §5) and their quota counters.
+- **Rejected**: a user-specific `FolderId` under a common folder, with `IHasCacheKey` (cross purge, §2).
 
-### 5. Contenu mature (M4)
+### 5. Mature content (M4)
 
-- **Exclu par défaut partout**, et ce n'est pas réglable par un utilisateur.
-  - Catalogue : `claim_search not_tags`, avec la liste matures du frontend (`FE/ui/constants/tags.ts`). Le prototype
-    n'en reprenait qu'une partie (`mature`, `nsfw`, `porn`, `xxx`) ; la liste complète est à recopier par l'expert
-    Odysee, son exhaustivité est **NON VÉRIFIÉE**.
-  - Recherche : `nsfw=false` côté lighthouse (`api-inventory.md` §2.1).
-  - **Défense en profondeur** : la garde réévalue les tags normalisés (ADR-003 §9) au mapping et à la lecture.
-- **Limite documentée** : seuls les tags du claim sont vus. Une chaîne entière marquée mature, ou une vidéo mal
-  marquée, passe le filtre.
-- **Note v0.3.0 (2026-11-25) : A4 abrogée par l'utilisateur.** Plus aucune `OfficialRating` n'est posée (vidéos,
-  dossiers, canal : `ParentalRating = GeneralAudience`, soit une note nulle, `ChannelManager.cs` L523-532, v12.4) ; le
-  réglage est supprimé. L'hôte ne recopie `OfficialRating` que sur un élément NOUVEAU (`ChannelManager.cs` L1027-1040) :
-  les éléments déjà en base sont nettoyés une fois par `StoredItemMaintenance`. Conséquence : un profil qui bloque les
-  « éléments non classés » ne voit pas le contenu Odysee. Le paragraphe ci-dessous est historique.
-- **`OfficialRating`** (historique, v0.1-v0.2) : chaque élément reçoit une classification fixe, choisie par l'administrateur, et le canal la
-  même `ParentalRating`.
-  - Raison : un contenu non noté dépend du réglage « bloquer les éléments non notés » de chaque utilisateur, alors
-    qu'une note permet au parent de restreindre l'accès par l'âge maximal habituel.
-  - **Valeur par défaut proposée : `PG-13`** (contenu généré par des tiers, non modéré). C'est l'**arbitrage humain A4**.
-  - Les éléments de recherche, sans parent dans la navigation, portent leur propre note : ils ne dépendent d'aucun
-    héritage.
+- **Excluded by default everywhere**, and this is not adjustable by a user.
+  - Catalog: `claim_search not_tags`, with the frontend's mature list (`FE/ui/constants/tags.ts`). The prototype
+    only took part of it (`mature`, `nsfw`, `porn`, `xxx`); the full list is to be copied by the Odysee
+    expert, its completeness is **NOT VERIFIED**.
+  - Search: `nsfw=false` on the lighthouse side (`api-inventory.md` §2.1).
+  - **Defense in depth**: the guard re-evaluates the normalized tags (ADR-003 §9) at mapping and at read time.
+- **Documented limit**: only the claim's tags are seen. An entire channel marked mature, or a badly
+  tagged video, passes the filter.
+- **Note v0.3.0 (2026-11-25): A4 repealed by the user.** No `OfficialRating` is set any more (videos,
+  folders, channel: `ParentalRating = GeneralAudience`, i.e. a null rating, `ChannelManager.cs` L523-532, v12.4); the
+  setting is removed. The host only copies `OfficialRating` onto a NEW item (`ChannelManager.cs` L1027-1040):
+  items already in the database are cleaned once by `StoredItemMaintenance`. Consequence: a profile that blocks
+  "unrated items" does not see Odysee content. The paragraph below is historical.
+- **`OfficialRating`** (historical, v0.1-v0.2): each item receives a fixed rating, chosen by the administrator, and the channel the
+  same `ParentalRating`.
+  - Reason: unrated content depends on each user's "block unrated items" setting, whereas
+    a rating lets the parent restrict access by the usual maximum age.
+  - **Proposed default value: `PG-13`** (third-party, unmoderated generated content). This is **human decision A4**.
+  - Search items, parentless in navigation, carry their own rating: they depend on no
+    inheritance.
 
-### 6. Contenus payants, réservés aux membres, en location : affichés comme indisponibles
+### 6. Paid, members-only, rental content: displayed as unavailable
 
-- **Décision** : quand un tel claim apparaît dans un résultat (recherche, et plus tard chaînes ou abonnements), il est
-  **affiché comme indisponible** plutôt que caché :
-  - titre préfixé `[Payant]`, `[Membres]` ou `[Location]` ;
-  - première ligne de la description : « Contenu payant sur Odysee : lecture impossible dans Jellyfin. Aucun achat
-    n'est jamais effectué par Jellyfin. », suivie du lien odysee.com ;
-  - tag `odysee:indisponible` ;
-  - **aucune source de lecture** : le rappel dynamique renvoie une liste vide après la garde (ADR-003 §2), sans jamais
-    appeler `get` ni la voie RSS ;
-  - `PlaybackInfo` renvoie `NotAllowed` (ADR-003 §7).
-- C'est la meilleure réponse possible au §5.2/§7.4 avec les clients natifs. Le bouton « Lecture » reste affiché par les
-  clients (le serveur ne peut pas le masquer), mais il produit une erreur explicite, et le titre annonce
-  l'indisponibilité avant le clic.
-- « Tendances » et « Récents » gardent `fee_amount "<=0"` et `not_tags c:*` côté requête : ces listes servent à
-  découvrir du contenu lisible. Réglage administrateur « Afficher les contenus payants et réservés aux membres comme
-  indisponibles » (activé par défaut ; désactivé, ils sont exclus comme dans le prototype) : **arbitrage A5**.
-- `c:unlisted` (non répertorié) et les contenus programmés restent **exclus**. Un contenu non répertorié ne doit pas
-  être exposé, et un contenu programmé n'a pas encore d'existence publique.
-- Le lien odysee.com de la description est **construit par le plugin** à partir du nom et du `claim_id` validés
-  (garde, ADR-003 §9), jamais recopié d'un champ de l'éditeur (§6 bis).
-- **Pour un utilisateur connecté (phase 5) disposant d'un achat ou d'une adhésion** : la lecture reste **impossible**.
-  - La lecture serveur à serveur des contenus protégés n'est pas vérifiée et est probablement bloquée
-    (`api-inventory.md` §7) ; la voie RSS renvoie 404 pour ces claims (§4.3).
-  - Les droits peuvent être *lus* (`customer/list`, `membership_v2/check`), et le message peut le dire (« acheté sur
-    Odysee — lecture impossible via Jellyfin »).
-  - Exigence §1.8 : **partielle** (affichage et vérification des droits possibles, lecture impossible sans voie
-    officielle d'Odysee).
+- **Decision**: when such a claim appears in a result (search, and later channels or subscriptions), it is
+  **displayed as unavailable** rather than hidden:
+  - title prefixed `[Payant]`, `[Membres]` or `[Location]`;
+  - first line of the description: "Contenu payant sur Odysee : lecture impossible dans Jellyfin. Aucun achat
+    n'est jamais effectué par Jellyfin." (Paid content on Odysee: playback impossible in Jellyfin. No purchase
+    is ever made by Jellyfin.), followed by the odysee.com link;
+  - tag `odysee:indisponible`;
+  - **no playback source**: the dynamic callback returns an empty list after the guard (ADR-003 §2), never
+    calling `get` nor the RSS route;
+  - `PlaybackInfo` returns `NotAllowed` (ADR-003 §7).
+- This is the best possible answer to §5.2/§7.4 with native clients. The "Lecture" (Play) button stays displayed by the
+  clients (the server cannot hide it), but it produces an explicit error, and the title announces
+  the unavailability before the click.
+- "Trending" and "Recent" keep `fee_amount "<=0"` and `not_tags c:*` on the query side: these lists serve to
+  discover playable content. Administrator setting "Display paid and members-only content as
+  unavailable" (enabled by default; disabled, they are excluded as in the prototype): **decision A5**.
+- `c:unlisted` (unlisted) and scheduled content stay **excluded**. Unlisted content must not
+  be exposed, and scheduled content does not yet have a public existence.
+- The odysee.com link of the description is **built by the plugin** from the validated name and `claim_id`
+  (guard, ADR-003 §9), never copied from a publisher field (§6 bis).
+- **For a connected user (phase 5) with a purchase or membership**: playback stays **impossible**.
+  - Server-to-server playback of protected content is not verified and is probably blocked
+    (`api-inventory.md` §7); the RSS route returns 404 for these claims (§4.3).
+  - The rights can be *read* (`customer/list`, `membership_v2/check`), and the message can say so ("acheté sur
+    Odysee — lecture impossible via Jellyfin" (purchased on Odysee — playback impossible via Jellyfin)).
+  - Requirement §1.8: **partial** (display and verification of rights possible, playback impossible without an
+    official Odysee route).
 
-### 6 bis. Champs produits : aucune URL d'éditeur, texte brut, pas de sonde de l'hôte (RS-F1, RS-F7)
+### 6 bis. Produced fields: no publisher URL, plain text, no host probe (RS-F1, RS-F7)
 
-- **Aucune URL fournie par un éditeur dans aucun champ produit** (`ChannelItemInfo` et `MediaSourceInfo`), et pas
-  seulement dans `ImageUrl` (ADR-005 §1). En particulier `People` : `PersonInfo.ImageUrl` serait recopiée sur l'entité
-  Personne (`LibraryManager.cs` L3915-3921, appelé par `ChannelManager.cs` L1165-1167), puis téléchargée par
-  `ConvertImageToLocal` via `GET /Persons/{name}/Images/{type}`, route anonyme (`ImageController.cs` L1176-1177) : c'est
-  E1 par une autre porte. Le plugin ne remplit **pas** `People` en V1 ; la chaîne Odysee va dans `Studios` (texte).
-- **Test par réflexion** : il parcourt toutes les propriétés de type `string`, collection de `string` ou objet imbriqué
-  (`PersonInfo`, `MediaSourceInfo`, `MediaStream`) des objets produits par `ClaimMapper` à partir d'une fixture dont
-  **chaque** champ texte de l'éditeur contient une URL piège (`https://piege.invalid/…`), et échoue si la chaîne piège
-  apparaît ailleurs que dans la liste blanche :
-  - `Overview`, après conversion en texte brut (ci-dessous), où l'URL n'est qu'un texte non cliquable ;
-  - aucune autre exception. Le lien odysee.com construit par le plugin (§6) et `HomePageUrl` (si renseigné, construit
-    par le plugin à partir du `claim_id`, jamais de l'éditeur) ne contiennent jamais la chaîne piège.
-- **`ISupportsMediaProbe` : jamais.** Sa présence ferait enregistrer des sources et sonder l'élément par l'hôte
-  (`ChannelManager.cs` L1016, L1177), donc ffprobe sur une source distante. Un test d'architecture vérifie que
-  `OdyseeChannel` ne l'implémente pas.
-- **`ContentType = Clip`** (`ChannelMediaContentType`, donc type `Video`, `ChannelManager.cs` L1006-1012) : pas de
-  `Movie` ni d'`Episode`, que les fournisseurs de métadonnées tiers chercheraient à identifier (ils sont actifs pour un
-  élément de canal quand `EnableMediaSourceDisplay` est faux, `BaseItemManager.cs` L36-37, L58-62).
-- **`Overview` en texte brut (RS-F7)** : jellyfin-web 10.11 rend l'`Overview` en Markdown avec HTML autorisé puis
-  DOMPurify (`itemDetails/index.js` L896, d'après la revue) ; le comportement de jellyfin-web 12.4 est
-  **NON VÉRIFIÉ**. Le plugin convertit donc la description en texte brut :
-  - suppression des balises et des entités HTML décodées puis réencodées en texte ;
-  - neutralisation de `![` (image Markdown, qui provoquerait un GET du navigateur vers un hôte de l'éditeur) et de
-    `<` (remplacé par `‹` ou échappé) ;
-  - liens Markdown `[texte](url)` réduits à `texte (url)` non interprétables ;
-  - longueur bornée (4 000 caractères).
+- **No publisher-supplied URL in any produced field** (`ChannelItemInfo` and `MediaSourceInfo`), and not
+  only in `ImageUrl` (ADR-005 §1). In particular `People`: `PersonInfo.ImageUrl` would be copied onto the Person
+  entity (`LibraryManager.cs` L3915-3921, called by `ChannelManager.cs` L1165-1167), then downloaded by
+  `ConvertImageToLocal` via `GET /Persons/{name}/Images/{type}`, an anonymous route (`ImageController.cs` L1176-1177): this is
+  E1 through another door. The plugin does **not** fill `People` in V1; the Odysee channel goes into `Studios` (text).
+- **Reflection test**: it walks all properties of type `string`, collection of `string` or nested object
+  (`PersonInfo`, `MediaSourceInfo`, `MediaStream`) of the objects produced by `ClaimMapper` from a fixture in which
+  **every** publisher text field contains a trap URL (`https://piege.invalid/…`), and fails if the trap string
+  appears anywhere other than in the whitelist:
+  - `Overview`, after conversion to plain text (below), where the URL is only non-clickable text;
+  - no other exception. The odysee.com link built by the plugin (§6) and `HomePageUrl` (if set, built
+    by the plugin from the `claim_id`, never from the publisher) never contain the trap string.
+- **`ISupportsMediaProbe`: never.** Its presence would make the host register sources and probe the item
+  (`ChannelManager.cs` L1016, L1177), hence ffprobe on a remote source. An architecture test checks that
+  `OdyseeChannel` does not implement it.
+- **`ContentType = Clip`** (`ChannelMediaContentType`, hence type `Video`, `ChannelManager.cs` L1006-1012): no
+  `Movie` nor `Episode`, which third-party metadata providers would try to identify (they are active for a
+  channel item when `EnableMediaSourceDisplay` is false, `BaseItemManager.cs` L36-37, L58-62).
+- **`Overview` as plain text (RS-F7)**: jellyfin-web 10.11 renders `Overview` as Markdown with HTML allowed then
+  DOMPurify (`itemDetails/index.js` L896, according to the review); the behavior of jellyfin-web 12.4 is
+  **NOT VERIFIED**. The plugin therefore converts the description to plain text:
+  - tags removed and HTML entities decoded then re-encoded as text;
+  - neutralization of `![` (Markdown image, which would cause a browser GET to a publisher host) and of
+    `<` (replaced by `‹` or escaped);
+  - Markdown links `[text](url)` reduced to `text (url)`, not interpretable;
+  - bounded length (4,000 characters).
 
-### 7. Cycle de vie des résultats de recherche (M5)
+### 7. Search result lifecycle (M5)
 
-| Aspect | Décision |
+| Aspect | Decision |
 |---|---|
-| Dossier | Un dossier caché **sans parent par (utilisateur, terme)** : `ExternalId = "search:" + empreinte + ":" + aléa`, avec empreinte = `base32(HMAC-SHA256(clé_recherche, userId ‖ 0x00 ‖ terme_normalisé))[0..26]` et un aléa neuf à chaque création (§3 bis). Id = `GetNewItemId("odysee-search:" + empreinte + ":" + aléa, typeof(Folder))` |
-| Terme | **Jamais stocké en base ni sur disque.** Table empreinte → terme en mémoire seulement (durée de vie de 1 h). Après un redémarrage, le dossier sans entrée renvoie une liste vide : ses enfants sont purgés, ce qui est acceptable pour une recherche |
-| Clé de recherche | 32 octets aléatoires, `DataPath/odysee/keys/search.key`, droits 0600 (créée sous les règles de l'ADR-004 §3, RS-M7), jamais dans la configuration. Sans la clé, Bob ne peut pas calculer le dossier d'Alice. **Distincte de la clé d'identité (§1 a)** : les dossiers de recherche sont éphémères, si bien que cette clé peut être régénérée sans dommage (les dossiers existants sont purgés), alors que la clé d'identité ne doit jamais l'être |
-| Éléments | Partagés (métadonnées publiques). **Pas de bascule de parent** : le listage du dossier ne renvoie que les claims **absents de la base**, ou déjà enfants de ce dossier. Le fournisseur renvoie les Id de **tous** les résultats, y compris ceux déjà en base, calculés par la formule du §1 (HMAC sous la clé d'identité, puis `GetNewItemId`) et vérifiés en base |
-| Utilisateur (RS-M5) | Déterminé **uniquement** par `OdyseeIdentityResolver` (ADR-004 §5) à partir du claim `Jellyfin-UserId` du principal de la requête, et non de `SearchProviderQuery.UserId`. Celui-ci vient du paramètre `userId` (`ItemsController.cs` L263-265, L360-363), qu'un administrateur peut faire désigner un autre utilisateur (`RequestHelpers.cs` L67-85) ; une clé API donne `Guid.Empty`. Si `SearchProviderQuery.UserId` diffère du principal, ou si la requête vient d'une clé API ou est anonyme : recherche traitée en **anonyme** (aucun dossier par utilisateur, quotas de l'anonyme). Le principal est lu par `IHttpContextAccessor` (enregistré par l'hôte, `Startup.cs` L67 ; résolution depuis un fournisseur découvert par `GetExports` : déduite du code, **NON VÉRIFIÉE**, L0.11). En repli, sans contexte HTTP : recherche anonyme |
-| Visibilité entre utilisateurs | Le fournisseur ne renvoie les Id qu'à l'utilisateur qui recherche, après `Channel.IsVisible(user)` et `IsParentalAllowed`. Fuite résiduelle documentée : un élément matérialisé reste trouvable par la recherche SQL de Jellyfin pour un autre utilisateur qui voit le canal. Bob peut donc apprendre qu'une vidéo publique X a été matérialisée par quelqu'un. Il ne peut pas connaître le terme |
-| Quota | Au plus 20 éléments par dossier ; **10 dossiers par utilisateur, 50 au total** ; éviction du moins récemment utilisé. Ces valeurs sont provisoires et **à mesurer** (RS-F9, lot L12) : nombre de dossiers réellement créés par une session de recherche Web et Android TV, coût en base |
-| Quota de nouveaux termes (RS-H1) | Au plus **6 nouveaux termes par utilisateur et par 10 min** (un terme déjà en cache 5 min ne compte pas) et 20 pour l'anonyme pris globalement ; au-delà, le fournisseur ne renvoie que les résultats déjà en base, sans appel Odysee, et compte un refus par empreinte d'utilisateur (ADR-006 §3). Empêche un compte d'épuiser le budget API du foyer par des recherches en rafale |
-| Purge | Tâche de fond toutes les 15 min : suppression (`ILibraryManager.DeleteItem`, API officielle) des dossiers non utilisés depuis plus de 1 h, ce qui purge aussi leurs enfants restés sous ce parent. Les claims du registre de conservation sont recréés sous `retention` par le mécanisme du §3 |
-| « Reprendre » (L0.6) | **Limitation acceptée** (décision humaine du 2026-11-22) : un élément matérialisé par la recherche a `TopParentId = NULL` et n'apparaît pas dans « Reprendre », même après une lecture partielle. Sa progression et sa reprise sont conservées (rouvrir la vidéo depuis la recherche reprend à la bonne position). VÉRIFIÉ (L0.6, 2026-11-22, élément `cf1b…` d'un dossier de recherche, reprise posée par `POST /UserItems/{id}/UserData`) |
-| Miniatures | Supprimées avec l'élément (dossier de métadonnées, `LibraryManager.cs` L557-579) |
-| Concurrence | Une seule matérialisation en cours par (utilisateur, terme), partagée par les ~7 requêtes du Web et les ~15 d'Android TV (`jellyfin12-study.md` §3.4). Les réponses Odysee (lighthouse + `claim_search`) sont en cache 5 min **par terme**, communes à tous les utilisateurs, pour ne pas multiplier les appels |
-| `CanSearch` | Repris du prototype : terme de 3 caractères ou plus, `Video` demandé ou aucun type, `MediaTypes` vide ou `Video`, `ParentId` vide ou égal au canal |
-| Erreurs (RS-M4) | `SearchAsync` **ne lève jamais**, annulation comprise : `SearchManager` intercepte `Exception`, y compris `OperationCanceledException`, et journalise en Warning **avec le terme** (`SearchManager.cs` L319-323). Le fournisseur intercepte tout, renvoie la liste partielle disponible (§8) et compte l'erreur |
-| Score | ≤ 40, pour ne pas écraser les correspondances locales (SQL : 100/80/75/50) |
-| Recherche par URL ou par Id | Si le terme est une URL `odysee.com/...`, une URL `lbry://...` ou un `claim_id` de 40 caractères hexadécimaux, `resolve` ou `claim_search claim_ids` remplace lighthouse (§5.3 : « identifiants, URL ») |
+| Folder | A hidden folder **without parent per (user, term)**: `ExternalId = "search:" + fingerprint + ":" + random`, with fingerprint = `base32(HMAC-SHA256(search_key, userId ‖ 0x00 ‖ normalized_term))[0..26]` and a new random value at each creation (§3 bis). Id = `GetNewItemId("odysee-search:" + fingerprint + ":" + random, typeof(Folder))` |
+| Term | **Never stored in the database nor on disk.** Fingerprint → term table in memory only (lifetime of 1 h). After a restart, the folder with no entry returns an empty list: its children are purged, which is acceptable for a search |
+| Search key | 32 random bytes, `DataPath/odysee/keys/search.key`, permissions 0600 (created under the rules of ADR-004 §3, RS-M7), never in the configuration. Without the key, Bob cannot compute Alice's folder. **Distinct from the identity key (§1 a)**: search folders are ephemeral, so this key can be regenerated without damage (existing folders are purged), whereas the identity key must never be |
+| Items | Shared (public metadata). **No parent switch**: the folder listing only returns claims **absent from the database**, or already children of this folder. The provider returns the Ids of **all** results, including those already in the database, computed by the formula of §1 (HMAC under the identity key, then `GetNewItemId`) and verified in the database |
+| User (RS-M5) | Determined **only** by `OdyseeIdentityResolver` (ADR-004 §5) from the `Jellyfin-UserId` claim of the request principal, and not from `SearchProviderQuery.UserId`. The latter comes from the `userId` parameter (`ItemsController.cs` L263-265, L360-363), which an administrator can make designate another user (`RequestHelpers.cs` L67-85); an API key gives `Guid.Empty`. If `SearchProviderQuery.UserId` differs from the principal, or if the request comes from an API key or is anonymous: search handled as **anonymous** (no per-user folder, anonymous quotas). The principal is read through `IHttpContextAccessor` (registered by the host, `Startup.cs` L67; resolution from a provider discovered by `GetExports`: inferred from the code, **NOT VERIFIED**, L0.11). As a fallback, without HTTP context: anonymous search |
+| Visibility between users | The provider only returns the Ids to the user who searches, after `Channel.IsVisible(user)` and `IsParentalAllowed`. Documented residual leak: a materialized item remains findable through Jellyfin's SQL search for another user who sees the channel. Bob can therefore learn that a public video X was materialized by someone. He cannot know the term |
+| Quota | At most 20 items per folder; **10 folders per user, 50 in total**; least-recently-used eviction. These values are provisional and **to be measured** (RS-F9, batch L12): number of folders actually created by a Web and Android TV search session, database cost |
+| New-terms quota (RS-H1) | At most **6 new terms per user and per 10 min** (a term already cached for 5 min does not count) and 20 for the anonymous user taken globally; beyond that, the provider only returns the results already in the database, without an Odysee call, and counts a refusal per user fingerprint (ADR-006 §3). Prevents one account from exhausting the household's API budget through burst searches |
+| Purge | Background task every 15 min: deletion (`ILibraryManager.DeleteItem`, official API) of the folders unused for more than 1 h, which also purges their children that stayed under that parent. Claims in the retention registry are recreated under `retention` through the mechanism of §3 |
+| "Continue Watching" (L0.6) | **Accepted limitation** (human decision of 2026-11-22): an item materialized by search has `TopParentId = NULL` and does not appear in "Continue Watching", even after a partial playback. Its progress and resume are kept (reopening the video from the search resumes at the right position). VERIFIED (L0.6, 2026-11-22, item `cf1b…` of a search folder, resume set by `POST /UserItems/{id}/UserData`) |
+| Thumbnails | Deleted with the item (metadata folder, `LibraryManager.cs` L557-579) |
+| Concurrency | A single materialization in progress per (user, term), shared by the ~7 Web requests and the ~15 Android TV requests (`jellyfin12-study.md` §3.4). Odysee responses (lighthouse + `claim_search`) are cached for 5 min **per term**, common to all users, so as not to multiply calls |
+| `CanSearch` | Taken from the prototype: term of 3 characters or more, `Video` requested or no type, `MediaTypes` empty or `Video`, `ParentId` empty or equal to the channel |
+| Errors (RS-M4) | `SearchAsync` **never throws**, cancellation included: `SearchManager` catches `Exception`, including `OperationCanceledException`, and logs a Warning **with the term** (`SearchManager.cs` L319-323). The provider catches everything, returns the partial list available (§8) and counts the error |
+| Score | ≤ 40, so as not to overwhelm local matches (SQL: 100/80/75/50) |
+| Search by URL or by Id | If the term is an `odysee.com/...` URL, an `lbry://...` URL or a 40-hexadecimal-character `claim_id`, `resolve` or `claim_search claim_ids` replaces lighthouse (§5.3: "identifiers, URLs") |
 
-### 8. Premier appel de recherche presque vide : attente bornée couvrant le rafraîchissement de création
+### 8. First search call almost empty: bounded wait covering the creation refresh
 
-- **Causes : VÉRIFIÉ (L0.9, 2026-11-22)**, deux causes mesurées avec des horodatages (`l0-results.md` L0.9) :
-  1. **Abandon du client.** Le fournisseur attend la matérialisation avec le jeton d'annulation de la requête HTTP
-     (`ItemsController.cs` L370). Avec `curl --max-time 0.5`, l'attente est interrompue après 492 ms par une
-     `OperationCanceledException`, que `SearchManager` avale (`SearchManager.cs` L319-323) : Warning
-     `Search provider "Odysee" failed for term "…"` et liste vide. La matérialisation continue (fin à 1 434 ms) et
-     profite à l'appel suivant (20 Id en 3 ms).
-  2. **Éléments créés mais pas encore rafraîchis.** Sans abandon, le fournisseur renvoie **20 Id** dès le premier appel
-     (1,4 à 2,1 s), mais la requête utilisateur `/Items?ids=…` de la recherche n'en montre que **1 à 3**. Les autres
-     apparaissent au rythme du rafraîchissement de création (5, 7, 9, 18 puis 20 éléments en 6 à 20 s). Ils sont
-     pourtant en base et visibles par `ParentId` ou par `/Users/{id}/Items/{id}`. Le prédicat exact qui les masque
-     n'a pas été identifié : **NON VÉRIFIÉ**.
-- **Décision** :
-  1. Le fournisseur attend la matérialisation partagée **au plus 6 s** (réglage technique de 2 à 10 s). Il ignore
-     l'annulation de la requête pour ne pas perdre le travail, mais pas pour rendre la main : à l'annulation, il
-     **rend la liste partielle sans lever** (RS-M4), pour que le terme n'apparaisse pas dans le Warning de l'hôte.
-     Le Warning `Search provider "Odysee" failed` observé en L0.9 vient de ce que le prototype laissait remonter
-     l'exception d'annulation : c'est **exactement le comportement interdit par RS-M4** (V13), et non un comportement
-     normal à tolérer.
-  2. **L'attente bornée couvre aussi le rafraîchissement de création des éléments renvoyés** (L0.9, seconde cause) :
-     un élément n'est rendu « disponible » qu'une fois rafraîchi (images comprises), sinon la requête de recherche ne
-     le montre pas. Mécanisme à valider au lot L5 : rafraîchir soi-même les éléments créés avant de rendre la main
-     (par l'API officielle du gestionnaire de fournisseurs), ou au minimum les mettre en file en priorité haute.
-     Sans cela, le premier appel restera presque vide même dans les 6 s.
-  3. À l'échéance, il renvoie les Id **déjà disponibles** : résultats déjà en base, et éléments créés **et
-     rafraîchis** au fil de l'eau, grâce à une matérialisation incrémentale qui publie les Id au fur et à mesure.
-  4. **L'entrée « en vol » (matérialisation partagée par utilisateur et terme) n'est jamais retirée tant que la
-     matérialisation continue**, en particulier pas dans un `finally` du fournisseur qui rend la main ou qui est
-     annulé. Défaut du prototype observé en L0.9 : l'entrée était retirée à l'abandon du client alors que la
-     matérialisation se poursuivait, si bien qu'un appel suivant pouvait relancer une seconde matérialisation. Elle
-     est retirée par la matérialisation elle-même, à sa fin (succès, échec ou délai Odysee).
-  5. La matérialisation se termine en arrière-plan et met son résultat en cache 5 min.
-  6. Compteurs « recherche servie partiellement » et « durée de matérialisation » (ADR-006).
-- Le délai de 6 s reste sous l'attente observée sur le Web (résultats en 2 à 3 s au troisième appel, ligne 8). La
-  matérialisation de 20 éléments est bornée par les délais Odysee (15 s) et par le disjoncteur (ADR-001 §5).
+- **Causes: VERIFIED (L0.9, 2026-11-22)**, two causes measured with timestamps (`l0-results.md` L0.9):
+  1. **Client abandonment.** The provider waits for materialization with the cancellation token of the HTTP request
+     (`ItemsController.cs` L370). With `curl --max-time 0.5`, the wait is interrupted after 492 ms by an
+     `OperationCanceledException`, which `SearchManager` swallows (`SearchManager.cs` L319-323): Warning
+     `Search provider "Odysee" failed for term "…"` and empty list. Materialization continues (ending at 1,434 ms) and
+     benefits the next call (20 Ids in 3 ms).
+  2. **Items created but not yet refreshed.** Without abandonment, the provider returns **20 Ids** from the first call
+     (1.4 to 2.1 s), but the user query `/Items?ids=…` of the search only shows **1 to 3** of them. The others
+     appear at the pace of the creation refresh (5, 7, 9, 18 then 20 items in 6 to 20 s). They are
+     nonetheless in the database and visible by `ParentId` or by `/Users/{id}/Items/{id}`. The exact predicate that hides them
+     was not identified: **NOT VERIFIED**.
+- **Decision**:
+  1. The provider waits for the shared materialization **at most 6 s** (technical setting of 2 to 10 s). It ignores
+     the request cancellation so as not to lose the work, but not to hand control back: on cancellation, it
+     **returns the partial list without throwing** (RS-M4), so that the term does not appear in the host's Warning.
+     The `Search provider "Odysee" failed` Warning observed in L0.9 comes from the prototype letting the
+     cancellation exception propagate: this is **exactly the behavior forbidden by RS-M4** (V13), and not a normal
+     behavior to tolerate.
+  2. **The bounded wait also covers the creation refresh of the returned items** (L0.9, second cause):
+     an item is only handed back as "available" once refreshed (images included), otherwise the search query does not
+     show it. Mechanism to validate at batch L5: refresh the created items oneself before handing control back
+     (through the official metadata provider manager API), or at least queue them at high priority.
+     Without this, the first call will remain almost empty even within the 6 s.
+  3. At the deadline, it returns the Ids **already available**: results already in the database, and items created **and
+     refreshed** along the way, thanks to an incremental materialization that publishes Ids as it goes.
+  4. **The "in flight" entry (materialization shared per user and term) is never removed as long as
+     materialization continues**, in particular not in a `finally` of the provider that hands control back or is
+     cancelled. Prototype defect observed in L0.9: the entry was removed on client abandonment while
+     materialization continued, so that a following call could launch a second materialization. It
+     is removed by the materialization itself, at its end (success, failure or Odysee timeout).
+  5. Materialization finishes in the background and caches its result for 5 min.
+  6. "Search served partially" and "materialization duration" counters (ADR-006).
+- The 6 s delay stays under the wait observed on the Web (results in 2 to 3 s at the third call, line 8). The
+  materialization of 20 items is bounded by the Odysee timeouts (15 s) and by the circuit breaker (ADR-001 §5).
 
-## 9. Canaux privés par utilisateur (v0.2.0, étape A)
+## 9. Private per-user channels (v0.2.0, step A)
 
-Sources : `docs/phase3/v02-spike-results.md` (S1 à S7, conteneur), jellyfin v12.4 (`83d0d0e`). Plan :
-`bright-munching-wall.md` (décisions de l'utilisateur : historique par utilisateur invisible des autres, couvrant toutes
-les vidéos regardées).
+Sources: `docs/phase3/v02-spike-results.md` (S1 to S7, container), jellyfin v12.4 (`83d0d0e`). Plan:
+`bright-munching-wall.md` (user decisions: per-user history invisible to others, covering all
+videos watched).
 
-**Modèle.**
-- Le plugin enregistre toujours **32** `IChannel` (`ItemIdentity.MaxSlots`), un par emplacement
-  (`PluginServiceRegistrator`). La capacité réglable `UserChannelSlots` (2 à 32, 12 par défaut) ne limite que les
-  **nouvelles** affectations, à chaud, sans redémarrage. Réduire la capacité ne retire jamais un emplacement affecté.
-  Raison de ne pas enregistrer seulement N canaux : un canal sans fournisseur est effacé avec tous ses éléments par
-  la tâche de l'hôte après l'analyse de la médiathèque (`ChannelPostScanTask.cs` L44-95).
-- `IsEnabledFor(userId)` n'est vrai que pour le propriétaire de l'emplacement (`ChannelManager.cs` L219-237). Il affecte
-  le premier emplacement libre à la première requête d'un utilisateur (S3), et seulement si (revue sécurité v0.2, M3,
-  `SlotAssignment`) : l'utilisateur existe (`IUserManager.GetUserById`), n'est pas désactivé, a accès au canal de
-  l'emplacement selon sa politique de canaux (même règle que `Channel.IsVisible`, `Channel.cs` L28-42), et c'est le
-  principal de la requête interactive en cours. Jamais depuis une tâche de fond (« Actualiser les chaînes ») ni pour un
-  Guid quelconque : `HttpContext` se propage aux tâches lancées depuis une requête, seule l'égalité du principal
-  compte. Même règle pour la recherche `ody:`. Pool plein : pas de canal Odysee pour cet utilisateur, sans erreur ;
-  l'état est affiché à l'administrateur (`/Odysee/Admin/Stats`, `PrivateChannels`, avec les index des emplacements
-  affectés). `POST /Odysee/Admin/Slots/Release` (`RequiresElevation`, `{"Slot":n,"Confirm":"RELEASE_PRIVATE_CHANNEL_SLOT"}`,
-  aucun Id ni nom d'utilisateur) passe un emplacement en purge. Libération automatique après une longue inactivité :
-  non faite (voir `docs/PLAN.md`).
-- `UserSlotStore` (`DataPath/odysee/slots.json`, 0600, écriture atomique) : propriétaire = empreinte
-  `HMAC(clé slots, "odysee:slot-owner:" + userId)`, jamais l'Id en clair ; génération d'affectation par emplacement,
-  **tirée au hasard** à chaque affectation (16 précédentes gardées pour le recensement de la clé d'identité), jamais
-  +1. Une affectation dont `slots.json` n'a pu être écrit est annulée (sinon, après un redémarrage, le suivant
-  recevrait la même portée). Un emplacement libre dont le canal contient encore des lignes repasse en purge au lieu
-  d'être affecté (sonde de la maintenance ; sonde en échec : aucune affectation).
-  Fichier illisible, fichier absent alors que la clé `slots` existe, ou clé `slots` recréée : tous les emplacements
-  passent en purge avec une génération neuve (jamais de redistribution, qui donnerait à un utilisateur le canal d'un
-  autre, ni de génération qui repartirait de 1). Les noms de fournisseur sont aussi enregistrés dans `slots.json` :
-  une clé `slots` illisible désactive les canaux sans changer leurs noms (sinon la tâche de l'hôte effacerait les
-  canaux devenus sans fournisseur). Échec FERMÉ (revue v0.2, E1) : les Id de canal sont alors déduits de ces noms
-  enregistrés, tout élément de ces canaux est étranger pour TOUS (filtre) et reste reconnu comme élément Odysee (garde
-  de lecture : refus), aucune portée n'est rendue.
-- Libération : événement `IEventConsumer<UserDeletedEventArgs>` (publié par `UserManager.cs` L415, résolu dans le
-  conteneur par `EventManager.cs` L46-52) **et** balayage toutes les 5 min des utilisateurs existants. Le balayage lit
-  la liste des utilisateurs sous le verrou du magasin et ne libère rien si elle est vide (hôte pas prêt) ou si plus de
-  max(2, 25 %) des emplacements affectés partiraient d'un coup (alerte sans donnée personnelle + erreur récente ;
-  libération manuelle possible). L'emplacement passe en `Purging` ; la maintenance supprime TOUS les éléments du canal
-  par `ILibraryManager.DeleteItem` (même procédé que `ChannelPostScanTask.CleanChannel`), les registres
-  (`retention-sNN.json`, `channels-sNN.json`) et les recherches en mémoire, puis le rend libre **seulement si les
-  deux fichiers de registre ont bien disparu** (sinon nouvel essai au passage suivant). La suppression d'un registre
-  prend la porte de ses écritures ; un registre est lié à la portée de son emplacement (champ `Scope`) : contenu d'une
-  autre portée ou sans portée vidé, écriture ignorée si l'emplacement a été libéré ou réaffecté entre-temps. La
-  playlist de l'utilisateur supprimé est supprimée par l'hôte (`UserController.cs` L164).
+**Model.**
+- The plugin always registers **32** `IChannel`s (`ItemIdentity.MaxSlots`), one per slot
+  (`PluginServiceRegistrator`). The adjustable capacity `UserChannelSlots` (2 to 32, 12 by default) only limits
+  **new** assignments, hot, without restart. Reducing the capacity never removes an assigned slot.
+  Reason for not registering only N channels: a channel without a provider is erased with all its items by
+  the host's task after the library scan (`ChannelPostScanTask.cs` L44-95).
+- `IsEnabledFor(userId)` is only true for the slot's owner (`ChannelManager.cs` L219-237). It assigns
+  the first free slot at a user's first request (S3), and only if (security review v0.2, M3,
+  `SlotAssignment`): the user exists (`IUserManager.GetUserById`), is not disabled, has access to the slot's channel
+  according to their channel policy (same rule as `Channel.IsVisible`, `Channel.cs` L28-42), and is
+  the principal of the interactive request in progress. Never from a background task ("Actualiser les chaînes") nor for an
+  arbitrary Guid: `HttpContext` propagates to tasks launched from a request, only the equality of the principal
+  counts. Same rule for the `ody:` search. Pool full: no Odysee channel for that user, without error;
+  the state is shown to the administrator (`/Odysee/Admin/Stats`, `PrivateChannels`, with the indexes of the assigned
+  slots). `POST /Odysee/Admin/Slots/Release` (`RequiresElevation`, `{"Slot":n,"Confirm":"RELEASE_PRIVATE_CHANNEL_SLOT"}`,
+  no user Id or name) puts a slot into purge. Automatic release after a long inactivity:
+  not done (see `docs/PLAN.md`).
+- `UserSlotStore` (`DataPath/odysee/slots.json`, 0600, atomic write): owner = fingerprint
+  `HMAC(slots key, "odysee:slot-owner:" + userId)`, never the Id in clear text; assignment generation per slot,
+  **drawn at random** at each assignment (16 previous ones kept for the identity key census), never
+  +1. An assignment whose `slots.json` could not be written is cancelled (otherwise, after a restart, the next user
+  would receive the same scope). A free slot whose channel still contains rows goes back into purge instead of
+  being assigned (maintenance probe; failed probe: no assignment).
+  Unreadable file, missing file while the `slots` key exists, or recreated `slots` key: all slots
+  go into purge with a fresh generation (never a redistribution, which would give one user another
+  user's channel, nor a generation that would restart from 1). Provider names are also recorded in `slots.json`:
+  an unreadable `slots` key disables the channels without changing their names (otherwise the host's task would erase
+  the channels left without a provider). FAIL CLOSED (review v0.2, E1): channel Ids are then deduced from these
+  recorded names, every item of these channels is foreign to ALL (filter) and is still recognized as an Odysee item (read
+  guard: refusal), no scope is handed out.
+- Release: event `IEventConsumer<UserDeletedEventArgs>` (published by `UserManager.cs` L415, resolved in the
+  container by `EventManager.cs` L46-52) **and** a sweep every 5 min of existing users. The sweep reads
+  the user list under the store lock and releases nothing if it is empty (host not ready) or if more than
+  max(2, 25%) of the assigned slots would leave at once (alert without personal data + recent error;
+  manual release possible). The slot goes to `Purging`; maintenance deletes ALL items of the channel
+  through `ILibraryManager.DeleteItem` (same procedure as `ChannelPostScanTask.CleanChannel`), the registries
+  (`retention-sNN.json`, `channels-sNN.json`) and the in-memory searches, then frees it **only if both
+  registry files are really gone** (otherwise a new attempt at the next pass). Deleting a registry
+  takes the gate of its writes; a registry is tied to the scope of its slot (`Scope` field): content of another
+  scope or without scope is emptied, write ignored if the slot was freed or reassigned in the meantime. The
+  deleted user's playlist is deleted by the host (`UserController.cs` L164).
 
-**Identité (remplace §1 pour les canaux privés).**
+**Identity (replaces §1 for private channels).**
 
-| Élément | Valeur |
+| Element | Value |
 |---|---|
-| Nom de fournisseur (`IChannel.Name`) | `odysee-` + 20 hex de `HMAC(clé slots, "odysee:channel-name:" + emplacement)`. Jamais « Odysee » (piège S1 : `GetChannelProvider` compare aussi les noms sans casse, `ChannelManager.cs` L1195-1208). Test : `PrivateChannelTests.ProviderNames_AreOpaque_Unique_StableAndNeverTheDisplayName` |
-| Nom affiché | « Odysee » : l'entité `Channel` est renommée par `ILibraryManager.UpdateItemAsync` et son champ `Name` verrouillé (`LockedFields`). `GetChannel` ne réécrit `Name` que s'il est vide (L502-505) |
-| Portée | `s<emplacement>g<génération>` (`ItemIdentity.SlotScope`) |
-| `ExternalId` d'une vidéo | `HMAC(cléIdentité, "odysee:slot-item:" + portée + ":" + claim_id)[0..32]` |
-| `ExternalId` de TOUS les dossiers (fixes compris) | `HMAC(cléIdentité, "odysee:slot-folder:" + portée + ":" + clé)[0..32]`, clés `subscriptions`, `creators`, `trending`, `recent`, `search`, `kept`. Plus aucun Id constant (`trending`) |
+| Provider name (`IChannel.Name`) | `odysee-` + 20 hex of `HMAC(slots key, "odysee:channel-name:" + slot)`. Never "Odysee" (trap S1: `GetChannelProvider` also compares names case-insensitively, `ChannelManager.cs` L1195-1208). Test: `PrivateChannelTests.ProviderNames_AreOpaque_Unique_StableAndNeverTheDisplayName` |
+| Displayed name | "Odysee": the `Channel` entity is renamed by `ILibraryManager.UpdateItemAsync` and its `Name` field locked (`LockedFields`). `GetChannel` only rewrites `Name` if it is empty (L502-505) |
+| Scope | `s<slot>g<generation>` (`ItemIdentity.SlotScope`) |
+| `ExternalId` of a video | `HMAC(identityKey, "odysee:slot-item:" + scope + ":" + claim_id)[0..32]` |
+| `ExternalId` of ALL folders (fixed ones included) | `HMAC(identityKey, "odysee:slot-folder:" + scope + ":" + key)[0..32]`, keys `subscriptions`, `creators`, `trending`, `recent`, `search`, `kept`. No more constant Id (`trending`) |
 
-Un nouvel occupant change de génération, donc de tous les Id : il n'hérite d'aucune ligne, même si la purge a échoué.
-Défense en profondeur (revue v0.2, M1 e) : un élément du canal dont l'`ExternalId` ne se vérifie pas pour la portée
-COURANTE (vidéo, dossier de chaîne, dossier fixe) est étranger pour tous, propriétaire compris.
+A new occupant changes generation, hence all Ids: it inherits no row, even if the purge failed.
+Defense in depth (review v0.2, M1 e): a channel item whose `ExternalId` does not verify for the CURRENT scope
+(video, channel folder, fixed folder) is foreign to everyone, owner included.
 
-**Racine du canal privé** : Abonnements, Chaînes (vides à l'étape A, remplis à l'étape B), Tendances, Récents,
-Recherche, Conservées. Toute vidéo a le canal privé pour `TopParentId` : elle apparaît dans « Reprendre » de son seul
-propriétaire, quelle que soit son origine (S4). Plus aucun dossier sans parent.
-- **Recherche** : un seul dossier « Recherche » ; il liste l'union des recherches vivantes de l'utilisateur (mémoire,
-  1 h), la plus récente d'abord. Le terme n'est jamais en base (aucun dossier par terme). Une recherche exige une
-  identité de session égale à l'utilisateur demandé (plus de recherche anonyme). `SearchPurgeService` relit le dossier
-  quand l'ensemble des recherches vivantes d'un emplacement change.
-- **Conservées** (§3 adapté) : un registre par emplacement (`retention-sNN.json`), alimenté par les seules données du
-  propriétaire ; une vidéo regardée qui sort de sa liste est recréée sous « Conservées » (même `ExternalId`, donc même
-  Id et UserData rattachées).
-- **Cache de 3 h** : `IHasCacheKey` = utilisateur + époque de l'emplacement. Le plugin incrémente l'époque avant chacun
-  de ses listages de fond (remplace le suffixe de génération du §3 bis).
-- **Historique** : playlist Jellyfin privée « Historique Odysee » par utilisateur (`IPlaylistManager`, S6) : toutes
-  les vidéos du canal privé commencées ou vues, la plus récente d'abord (200 au plus). Mise à jour 10 s après
-  `UserDataSaved`, reconstruite au démarrage puis toutes les 6 h. N'y sont ajoutés que des éléments du canal de
-  l'emplacement (S6 : l'hôte accepte l'élément d'un autre utilisateur).
+**Private channel root**: Subscriptions, Channels (empty at step A, filled at step B), Trending, Recent,
+Search, Kept. Every video has the private channel as `TopParentId`: it appears in the "Continue Watching" of its sole
+owner, whatever its origin (S4). No more parentless folder.
+- **Search**: a single "Search" folder; it lists the union of the user's live searches (memory,
+  1 h), most recent first. The term is never in the database (no folder per term). A search requires a
+  session identity equal to the requested user (no more anonymous search). `SearchPurgeService` rereads the folder
+  when the set of live searches of a slot changes.
+- **Kept** (§3 adapted): one registry per slot (`retention-sNN.json`), fed only by the
+  owner's data; a watched video that leaves its list is recreated under "Kept" (same `ExternalId`, hence same
+  Id and UserData reattached).
+- **3 h cache**: `IHasCacheKey` = user + slot epoch. The plugin increments the epoch before each of
+  its background listings (replaces the generation suffix of §3 bis).
+- **History**: private Jellyfin playlist "Odysee history" per user (`IPlaylistManager`, S6): all
+  the private channel's videos started or watched, most recent first (200 at most). Updated 10 s after
+  `UserDataSaved`, rebuilt at startup then every 6 h. Only items of the slot's channel are added
+  (S6: the host accepts another user's item).
 
-**Isolation : quatre couches (S2).**
-1. Id non calculables (ci-dessus).
-2. Garde du canal : un listage demandé par un autre utilisateur lève une exception (jamais de liste vide, qui
-   purgerait les éléments du propriétaire) ; `UserId` vide accepté (tâches de l'hôte).
-3. `BlockedChannels` : **non appliqué** (décision). Une liste non vide remplace le contrôle `EnableAllChannels` /
-   `EnabledChannels` (`Channel.cs` L28-42) : un utilisateur limité à certains canaux d'autres plugins y retrouverait
-   accès, et l'éditeur d'accès du tableau de bord ne le montre pas (S7). La couche 4 couvre les routes que
-   `BlockedChannels` couvrait, et davantage.
-4. Filtre MVC global `PrivateChannelAccessFilter` (ordre -1000, avant les filtres de lecture) : tout argument lié
-   portant l'Id d'un canal privé, d'un dossier ou d'un élément dont le principal n'est pas le propriétaire est remplacé
-   par un Id aléatoire, d'où exactement la réponse de l'hôte pour un Id inconnu ; les réponses `BaseItemDto`,
-   `QueryResult<BaseItemDto>`, `SearchHintResult` et `SessionInfoDto` (`/Sessions` : `NowPlayingItem`,
-   `NowViewingItem`, `PlaylistItemId`, `PlayState` remplacé par un état vide, entrées de `NowPlayingQueue`) sont
-   filtrées. Clé API
-   et anonyme ne sont propriétaires de rien. Corps de requête de l'hôte parcourus sur 3 niveaux (collections de DTO
-   comprises) : toute propriété `Guid`, liste de `Guid` ou `string[]` de Guid, quel que soit son nom
-   (`PlayRequestDto.PlayingQueue`, `PlaybackProgressInfo.NowPlayingQueue[].Id`…) ; corps de réglages (`*Policy`,
-   `*Configuration`, `*Options`) jamais modifiés.
-   VÉRIFIÉ en conteneur (2026-11-24) : bob contre les Id d'alice, réponses identiques à un Id inconnu sur
-   `/Items/{id}`, `/Items?ids=`, `/Items?parentId=` (dossier et canal), `/Channels/{id}/Items` (racine et dossier),
+**Isolation: four layers (S2).**
+1. Non-computable Ids (above).
+2. Channel guard: a listing requested by another user throws an exception (never an empty list, which
+   would purge the owner's items); empty `UserId` accepted (host tasks).
+3. `BlockedChannels`: **not applied** (decision). A non-empty list replaces the `EnableAllChannels` /
+   `EnabledChannels` check (`Channel.cs` L28-42): a user limited to certain channels of other plugins would regain
+   access there, and the dashboard's access editor does not show it (S7). Layer 4 covers the routes that
+   `BlockedChannels` covered, and more.
+4. Global MVC filter `PrivateChannelAccessFilter` (order -1000, before the read filters): any bound argument
+   carrying the Id of a private channel, folder or item whose owner is not the principal is replaced
+   by a random Id, hence exactly the host's response for an unknown Id; the responses `BaseItemDto`,
+   `QueryResult<BaseItemDto>`, `SearchHintResult` and `SessionInfoDto` (`/Sessions`: `NowPlayingItem`,
+   `NowViewingItem`, `PlaylistItemId`, `PlayState` replaced by an empty state, entries of `NowPlayingQueue`) are
+   filtered. API key
+   and anonymous own nothing. Host request bodies walked over 3 levels (DTO collections
+   included): any `Guid` property, list of `Guid` or `string[]` of Guids, whatever its name
+   (`PlayRequestDto.PlayingQueue`, `PlaybackProgressInfo.NowPlayingQueue[].Id`…); settings bodies (`*Policy`,
+   `*Configuration`, `*Options`) never modified.
+   VERIFIED in container (2026-11-24): bob against alice's Ids, responses identical to an unknown Id on
+   `/Items/{id}`, `/Items?ids=`, `/Items?parentId=` (folder and channel), `/Channels/{id}/Items` (root and folder),
    `/UserItems/{id}/UserData`, `/Users/{id}/Items/{id}`, `/Items/{id}/PlaybackInfo`, `/Videos/{id}/stream`,
    `/Items/{id}/Similar`, `/Items/{id}/Ancestors`.
 
-**Résidus.**
-- Contrôleur `Image` : seul le RENDU (GET/HEAD d'une route portant `{imageType}`, anonyme dans l'hôte) est exempté ;
-  qui connaît l'Id d'un élément obtient sa miniature, comme en v0.1.0. L'Id n'est obtenable par aucune réponse filtrée.
-  Les écritures d'image et `GET /Items/{id}/Images` (qui expose `ImageInfo.Path`) passent par le filtre (le caractère
-  authentifié de cette dernière route est NON VÉRIFIÉ dans les sources de l'hôte ; à confirmer en conteneur).
-- Un administrateur garde le pouvoir de Jellyfin d'agir **au nom** d'un utilisateur par des moyens hors API (base,
-  fichiers) ; par l'API, son principal n'est propriétaire que de son propre canal.
-- Les Guid feuilles (arguments ou propriétés) dont le nom contient `user`, `session`, `device`, `livestream`, `tuner`
-  ou `provider` ne sont pas inspectés ; une chaîne isolée ne l'est que si son nom finit par `Id`/`Ids`. Au-delà de
-  3 niveaux de corps : non inspecté.
-- Notifications WebSocket : `LibraryChangedNotifier.FilterItem` ne transmet que les éléments `SourceType.Library`
-  (`LibraryChangedNotifier.cs` L355-367) : aucun élément de canal n'est notifié aux autres utilisateurs (VÉRIFIÉ par
-  lecture).
-- Messages WebSocket « Sessions » (tableau de bord) et journal d'activité de l'administrateur (« lecture démarrée ») :
-  hors MVC, non filtrables par le plugin ; ils peuvent montrer le titre de la vidéo qu'un autre utilisateur regarde
-  (NON VÉRIFIÉ en conteneur). La réponse HTTP `/Sessions`, elle, est filtrée.
-- Clé `slots` perdue ET `slots.json` sans noms enregistrés : les canaux ne sont plus reconnus (aucun Id calculable) ;
-  avec les noms (cas normal), l'isolation reste fermée.
-- `slots.json` restauré depuis une sauvegarde plus ancienne : non détecté en soi ; les générations tirées au hasard,
-  la sonde des lignes restantes avant affectation, les registres liés à la portée et la vérification de portée des
-  éléments empêchent l'héritage, mais un propriétaire restauré peut retrouver un emplacement depuis réaffecté puis
-  purgé (ses lignes ont disparu).
-- Total des résultats (`TotalRecordCount`) : corrigé du seul nombre d'éléments retirés de la page.
+**Residuals.**
+- `Image` controller: only RENDERING (GET/HEAD of a route carrying `{imageType}`, anonymous in the host) is exempted;
+  whoever knows an item's Id gets its thumbnail, as in v0.1.0. The Id cannot be obtained from any filtered response.
+  Image writes and `GET /Items/{id}/Images` (which exposes `ImageInfo.Path`) go through the filter (whether the latter
+  route is authenticated is NOT VERIFIED in the host sources; to be confirmed in container).
+- An administrator keeps Jellyfin's power to act **on behalf of** a user through means outside the API (database,
+  files); through the API, their principal only owns their own channel.
+- Leaf Guids (arguments or properties) whose name contains `user`, `session`, `device`, `livestream`, `tuner`
+  or `provider` are not inspected; an isolated string only is if its name ends with `Id`/`Ids`. Beyond
+  3 levels of body: not inspected.
+- WebSocket notifications: `LibraryChangedNotifier.FilterItem` only forwards `SourceType.Library` items
+  (`LibraryChangedNotifier.cs` L355-367): no channel item is notified to other users (VERIFIED by
+  reading).
+- WebSocket "Sessions" messages (dashboard) and the administrator's activity log ("playback started"):
+  outside MVC, not filterable by the plugin; they may show the title of the video another user is watching
+  (NOT VERIFIED in container). The HTTP `/Sessions` response, however, is filtered.
+- `slots` key lost AND `slots.json` without recorded names: the channels are no longer recognized (no computable Id);
+  with the names (normal case), isolation stays closed.
+- `slots.json` restored from an older backup: not detected as such; the randomly drawn generations,
+  the probe of remaining rows before assignment, the scope-bound registries and the scope verification of
+  items prevent inheritance, but a restored owner may find a slot that has since been reassigned then
+  purged (their rows are gone).
+- Total results (`TotalRecordCount`): corrected only by the number of items removed from the page.
 
-**Migration v0.1.0 → v0.2.0** (`PrivateChannelMaintenance`, une fois, `UserChannelMigrationVersion`) : suppression
-par l'API de l'hôte du canal partagé « Odysee » (`76d3c4b7…`), de ses éléments et de ses dossiers sans parent
-(`retention:`, `search:`), et du registre partagé `retention.json`. Les positions de lecture des anciennes vidéos sont
-perdues (`ExternalId` différent) ; pas de migration par utilisateur.
+**Migration v0.1.0 → v0.2.0** (`PrivateChannelMaintenance`, once, `UserChannelMigrationVersion`): deletion
+through the host's API of the shared "Odysee" channel (`76d3c4b7…`), of its items and of its parentless folders
+(`retention:`, `search:`), and of the shared registry `retention.json`. The playback positions of old videos are
+lost (different `ExternalId`); no per-user migration.
 
-## 10. Chaînes, Abonnements, recherche `ody:` (v0.2.0, étape B)
+## 10. Channels, Subscriptions, `ody:` search (v0.2.0, step B)
 
-Sources : spike S5 (`docs/phase3/v02-spike-results.md`), jellyfin v12.4 (`83d0d0e`), api-inventory §2.1 (lighthouse
-`claimType=channel`, testé le 2026-11-24) et §2.2. Plan : `bright-munching-wall.md` §3-4.
+Sources: spike S5 (`docs/phase3/v02-spike-results.md`), jellyfin v12.4 (`83d0d0e`), api-inventory §2.1 (lighthouse
+`claimType=channel`, tested on 2026-11-24) and §2.2. Plan: `bright-munching-wall.md` §3-4.
 
-**Modèle.**
-- **Chaîne** = dossier ordinaire du canal privé (`ChannelItemType.Folder`, `ChannelFolderType.Container` → entité
-  `Folder`). `MusicArtist` interdit (S5 : appel MusicBrainz, fuite par `/Search/Hints`) ; `Series` écarté (rendu de
-  série, fournisseurs TMDB/TVDB non vérifiés).
-- `ExternalId` = `HMAC(cléIdentité, "odysee:slot-folder:" + portée + ":channel:" + claim_id)[0..32]`
-  (`ItemIdentity.CreatorFolderKey`) ; sous-dossier « Chaînes trouvées » : clé `search-channels`. Mêmes règles que §9 :
-  non calculable, change avec la génération de l'emplacement.
-- Nom = titre de la chaîne nettoyé (`TextSanitizer.SanitizeLine` : ni balise ni URL), à défaut `@nom`, à défaut
-  « Chaîne Odysee ». `ProviderIds["OdyseeChannel"]` = claim_id de la chaîne : clé DISTINCTE de celle des vidéos
-  (`Odysee`), qu'aucun composant de lecture, de conservation ou d'historique ne lit. `ImageUrl` jamais renseignée :
-  miniature servie par `OdyseeImageProvider` (redimensionneur d'Odysee, récupérateur anti-SSRF) après vérification de
-  l'Id externe de dossier de chaîne (`IItemIdentityVerifier.IsAuthenticChannelFolder`).
-- Contenu d'une chaîne : `claim_search` `channel_ids=[id]`, `order_by release_time`, `fee_amount "<=0"`, garde sur
-  chaque claim (`FolderCatalog.GetChannelVideosAsync`), cache mémoire borné de 5 min, jamais d'appel de flux ni RSS.
-- Garde d'une chaîne (`ClaimAccessGuard.IsListableChannel`) : claim_id valide, `value_type "channel"`, nom `@…` valide,
-  tags lisibles, ni mature, ni `c:unlisted`, ni `c:private`.
+**Model.**
+- **Channel** = ordinary folder of the private channel (`ChannelItemType.Folder`, `ChannelFolderType.Container` →
+  `Folder` entity). `MusicArtist` forbidden (S5: MusicBrainz call, leak through `/Search/Hints`); `Series` rejected (series
+  rendering, TMDB/TVDB providers not verified).
+- `ExternalId` = `HMAC(identityKey, "odysee:slot-folder:" + scope + ":channel:" + claim_id)[0..32]`
+  (`ItemIdentity.CreatorFolderKey`); "Found channels" sub-folder: key `search-channels`. Same rules as §9:
+  not computable, changes with the slot's generation.
+- Name = cleaned channel title (`TextSanitizer.SanitizeLine`: no tag nor URL), failing that `@name`, failing that
+  "Chaîne Odysee". `ProviderIds["OdyseeChannel"]` = the channel's claim_id: a key DISTINCT from the videos'
+  (`Odysee`), which no playback, retention or history component reads. `ImageUrl` never set:
+  thumbnail served by `OdyseeImageProvider` (Odysee's resizer, anti-SSRF fetcher) after verification of
+  the channel folder's external Id (`IItemIdentityVerifier.IsAuthenticChannelFolder`).
+- Content of a channel: `claim_search` `channel_ids=[id]`, `order_by release_time`, `fee_amount "<=0"`, guard on
+  each claim (`FolderCatalog.GetChannelVideosAsync`), bounded 5 min memory cache, never a stream or RSS call.
+- Channel guard (`ClaimAccessGuard.IsListableChannel`): valid claim_id, `value_type "channel"`, valid `@…` name,
+  readable tags, neither mature, nor `c:unlisted`, nor `c:private`.
 
-**Dossier « Chaînes ».** Registre par emplacement `DataPath/odysee/channels-sNN.json` (0600, écriture atomique, 500 au
-plus, éviction de la plus anciennement rencontrée parmi les NON favorites ; fichier illisible mis de côté). Il est
-alimenté par les chaînes signataires des vidéos listées dans le canal de l'emplacement (`signing_channel`) et par les
-chaînes trouvées par `ody:`. Lister « Chaînes » ne fait AUCUN appel Odysee. Le registre est supprimé avec l'emplacement
-(`PrivateChannelMaintenance`) : le prochain occupant n'hérite ni des chaînes ni des favoris.
+**"Channels" folder.** Registry per slot `DataPath/odysee/channels-sNN.json` (0600, atomic write, 500 at
+most, eviction of the least recently encountered among NON-favorites; unreadable file set aside). It is
+fed by the signing channels of the videos listed in the slot's channel (`signing_channel`) and by the
+channels found by `ody:`. Listing "Channels" makes NO Odysee call. The registry is deleted with the slot
+(`PrivateChannelMaintenance`): the next occupant inherits neither the channels nor the favorites.
 
-**Favori et « Abonnements ».**
-- Le favori est le cœur Jellyfin (`IsFavorite`, par utilisateur) sur le dossier de la chaîne ; aucun système de favoris
-  parallèle. Le registre garde seulement un REFLET du cœur (protection contre l'éviction et mémoire quand le dossier
-  n'est pas en base, par exemple supprimé par `deadIds` puis recréé : l'hôte rattache alors les UserData par
-  `ExternalId`, `BaseItem.GetUserDataKeys` et `ItemPersistenceService` v12.4).
-- Lecture : `IUserDataManager.GetUserData(propriétaire, dossier)` pour chaque chaîne connue (`ChannelFavoritesHost`) ;
-  dossier absent : dernière valeur connue. Suivi : `UserDataSaved` sur un dossier de chaîne authentique du propriétaire
-  → reflet mis à jour et époque de cache de l'emplacement relevée (sinon le cache de listage de 3 h de l'hôte figerait
-  « Abonnements »).
-- Contenu : `claim_search` `channel_ids` par lots de 20, `order_by release_time`, gratuits, garde, fusion par date
-  décroissante, 50 vidéos au plus, 100 chaînes favorites au plus (5 requêtes), cache 5 min (clé : empreinte des chaînes
-  triées). Une chaîne dé-favorisée sort de la liste au listage suivant ; ses vidéos regardées passent dans « Conservées »
-  (§3, §9) : vérifié par lecture seulement (`RetentionService.OnUserDataSaved` et `OnItemRemoved` suivent tout élément
-  non-dossier du canal de l'emplacement, quel que soit son dossier ; `RetentionCatalog.GetEntriesAsync` ne dépend que
-  du registre et de la présence), non exercé en conteneur pour « Abonnements » ou un dossier de chaîne. Listage de l'hôte sans utilisateur : propriétaire de l'emplacement, sinon exception (jamais de liste vide).
+**Favorite and "Subscriptions".**
+- The favorite is the Jellyfin heart (`IsFavorite`, per user) on the channel's folder; no parallel favorites
+  system. The registry only keeps a MIRROR of the heart (protection against eviction and memory when the folder
+  is not in the database, for example deleted by `deadIds` then recreated: the host then reattaches the UserData by
+  `ExternalId`, `BaseItem.GetUserDataKeys` and `ItemPersistenceService` v12.4).
+- Reading: `IUserDataManager.GetUserData(owner, folder)` for each known channel (`ChannelFavoritesHost`);
+  folder absent: last known value. Tracking: `UserDataSaved` on an authentic channel folder of the owner
+  → mirror updated and slot cache epoch raised (otherwise the host's 3 h listing cache would freeze
+  "Subscriptions").
+- Content: `claim_search` `channel_ids` in batches of 20, `order_by release_time`, free, guard, merge by decreasing
+  date, 50 videos at most, 100 favorite channels at most (5 requests), 5 min cache (key: fingerprint of the sorted
+  channels). A channel that is un-favorited leaves the list at the next listing; its watched videos move into "Kept"
+  (§3, §9): verified by reading only (`RetentionService.OnUserDataSaved` and `OnItemRemoved` track every non-folder
+  item of the slot's channel, whatever its folder; `RetentionCatalog.GetEntriesAsync` only depends on
+  the registry and on presence), not exercised in container for "Subscriptions" or a channel folder. Host listing without a user: slot owner, otherwise exception (never an empty list).
 
-**Recherche `ody:`.**
-- `OdyseeSearchProvider.CanSearch` est faux sauf si le terme commence par le préfixe (`ody:` par défaut, réglable :
-  2 à 8 caractères parmi lettres ASCII, chiffres et `:` en v0.2-v0.3, 2 à 12 avec `-` depuis v0.4.0 ; insensible à la casse, espaces tolérés). Sans préfixe :
-  aucun appel Odysee, aucune entrée, aucun quota consommé (vérifié de nouveau dans `SearchAsync`). Le terme utile est
-  ce qui suit le préfixe (3 caractères au moins) ; empreintes, cache et quotas portent sur lui. Réglage
-  `OdyseeSearchEnabled` faux : aucune recherche Odysee du tout (jamais de retour à la recherche sans préfixe).
-- Avec préfixe : vidéos (lighthouse `claimType=file`, inchangé) et, en parallèle, chaînes (lighthouse
-  `claimType=channel`, 10 au plus, hydratées par `claim_search claim_ids` et gardées). Un échec de la recherche de
-  chaînes n'affecte pas les vidéos. Le fournisseur ne rend que des vidéos ; les chaînes trouvées entrent au registre et
-  dans le sous-dossier « Chaînes trouvées » (toujours présent en tête de « Recherche », mémoire seulement, 1 h), où l'on
-  peut poser le cœur. La recherche Web ne remonte pas les dossiers (S5) : limite documentée.
-- Inchangé : terme jamais stocké ni journalisé, quotas, annulation, identité de session obligatoire.
-- Compteurs : `SearchPrefixMiss` (requêtes sans préfixe ignorées ; le client Web en lance ~7 par saisie),
+**`ody:` search.**
+- `OdyseeSearchProvider.CanSearch` is false unless the term starts with the prefix (`ody:` by default, adjustable:
+  2 to 8 characters among ASCII letters, digits and `:` in v0.2-v0.3, 2 to 12 with `-` since v0.4.0; case-insensitive, spaces tolerated). Without the prefix:
+  no Odysee call, no entry, no quota consumed (checked again in `SearchAsync`). The useful term is
+  what follows the prefix (at least 3 characters); fingerprints, cache and quotas apply to it. Setting
+  `OdyseeSearchEnabled` false: no Odysee search at all (never a fallback to search without a prefix).
+- With prefix: videos (lighthouse `claimType=file`, unchanged) and, in parallel, channels (lighthouse
+  `claimType=channel`, 10 at most, hydrated by `claim_search claim_ids` and guarded). A failure of the
+  channel search does not affect the videos. The provider only returns videos; the channels found enter the registry and
+  the "Found channels" sub-folder (always present at the top of "Search", memory only, 1 h), where the heart can be
+  set. Web search does not surface folders (S5): documented limitation.
+- Unchanged: term never stored nor logged, quotas, cancellation, mandatory session identity.
+- Counters: `SearchPrefixMiss` (requests without a prefix ignored; the Web client launches ~7 per keystroke input),
   `SearchChannelsFound`.
 
-**Isolation.** Les nouveaux Id sont des éléments du canal de l'emplacement (`ChannelId`) : `PrivateChannelAccessFilter`
-les couvre comme les autres (tests `CreatorFolderIsolationTests`).
+**Isolation.** The new Ids are items of the slot's channel (`ChannelId`): `PrivateChannelAccessFilter`
+covers them like the others (tests `CreatorFolderIsolationTests`).
 
-**Vérifié en conteneur (2026-11-24, ZIP de dev 0.2.0.0, alice et bob, conteneur restauré ensuite à l'identique :
-`Loaded plugin: Odysee 0.1.0.0`, canal `76d3c4b7…`, dossier du plugin identique).**
-- Sans préfixe (`/Items?searchTerm=linux`, `searchTerm=bitcoin news`, `/Search/Hints`) : `Search` 0 appel,
-  `Catalog` 0 appel, `SearchPrefixMiss` 3.
-- `ody: linux` : 20 vidéos (description avec « Chaîne : … »), 10 chaînes (`SearchChannelsFound` 10), 2 appels
-  lighthouse et 2 `claim_search`. « Recherche » contient « Chaînes trouvées » (10 dossiers) ; « Chaînes » 20 dossiers,
-  sans appel Odysee.
-- alice pose le cœur sur la chaîne « Linux » : « Abonnements » d'alice = 4 vidéos ; « Abonnements » de bob vide,
-  favoris de bob 0. Cœur retiré : « Abonnements » d'alice vide au listage suivant.
-- bob contre les Id d'alice (dossier de chaîne, « Chaînes trouvées », « Abonnements ») : réponses identiques à un Id
-  inconnu (statut, corps au `traceId` près) sur `/Items/{id}`, `/Items?ids=`, `/Items?parentId=`,
-  `/Channels/{canal d'alice}/Items?folderId=`, `/UserItems/{id}/UserData`, `/Users/{bob}/Items/{id}`,
-  `POST /UserFavoriteItems/{id}` (404). Exception connue (§9, résidu) : `/Items/{id}/Images/Primary` (contrôleur
-  `Image` exempté) rend la miniature du dossier de chaîne à qui connaît son Id.
-- Lecture : `PlaybackInfo` (DirectStream, pas de transcodage), `Range: bytes=0-1` → 206, 2 octets ; reprise à 25 %
-  visible dans « Reprendre » d'alice seulement. Total de la session : 2 appels lighthouse, 5 `claim_search`, 1
-  résolution RSS.
+**Verified in container (2026-11-24, dev ZIP 0.2.0.0, alice and bob, container then restored identically:
+`Loaded plugin: Odysee 0.1.0.0`, channel `76d3c4b7…`, plugin folder identical).**
+- Without prefix (`/Items?searchTerm=linux`, `searchTerm=bitcoin news`, `/Search/Hints`): `Search` 0 calls,
+  `Catalog` 0 calls, `SearchPrefixMiss` 3.
+- `ody: linux`: 20 videos (description with "Chaîne : …"), 10 channels (`SearchChannelsFound` 10), 2 lighthouse
+  calls and 2 `claim_search`. "Search" contains "Found channels" (10 folders); "Channels" 20 folders,
+  without Odysee call.
+- alice sets the heart on the "Linux" channel: alice's "Subscriptions" = 4 videos; bob's "Subscriptions" empty,
+  bob's favorites 0. Heart removed: alice's "Subscriptions" empty at the next listing.
+- bob against alice's Ids (channel folder, "Found channels", "Subscriptions"): responses identical to an unknown
+  Id (status, body except for the `traceId`) on `/Items/{id}`, `/Items?ids=`, `/Items?parentId=`,
+  `/Channels/{alice's channel}/Items?folderId=`, `/UserItems/{id}/UserData`, `/Users/{bob}/Items/{id}`,
+  `POST /UserFavoriteItems/{id}` (404). Known exception (§9, residual): `/Items/{id}/Images/Primary` (exempted `Image`
+  controller) returns the channel folder's thumbnail to whoever knows its Id.
+- Playback: `PlaybackInfo` (DirectStream, no transcoding), `Range: bytes=0-1` → 206, 2 bytes; resume at 25%
+  visible in alice's "Continue Watching" only. Session total: 2 lighthouse calls, 5 `claim_search`, 1
+  RSS resolution.
 
-**Résidus.**
-- Nouvelles vidéos d'une chaîne favorite : visibles au plus tard à l'expiration du cache de listage de 3 h de l'hôte
-  (le cœur, lui, relit tout de suite).
-- Première création de nombreux dossiers de chaînes : une miniature par dossier, `claim_search` par chaîne si l'URL
-  n'est plus en mémoire (5 min) ; borné par le débit Odysee du plugin.
-- `/Items/{id}/Images/Primary` : voir ci-dessus (même résidu que §9). Ce 200 montre aussi que la miniature d'un
-  dossier de chaîne est bien servie de bout en bout.
-- L'époque de cache des emplacements vit en mémoire : après un redémarrage, elle repart de 0 et le cache disque de 3 h
-  de l'hôte écrit sous l'époque 0 peut resservir un « Abonnements » ancien jusqu'à 3 h (un cœur posé ensuite relève
-  l'époque et corrige).
-- La ligne « Chaîne : … » de la description n'atteint que les vidéos créées après la mise à jour : l'hôte n'écrit
-  `Overview` qu'à la création (`ChannelManager.cs` L1027-1033, v12.4).
-- Réglages `OdyseeSearchEnabled` et `SearchPrefix` (page d'administration) : testés unitairement, NON VÉRIFIÉS en
-  conteneur.
-- Android / Android TV : rendu des dossiers de chaînes et du cœur NON VÉRIFIÉ.
+**Residuals.**
+- New videos of a favorite channel: visible at the latest when the host's 3 h listing cache expires
+  (the heart, for its part, rereads immediately).
+- First creation of many channel folders: one thumbnail per folder, `claim_search` per channel if the URL
+  is no longer in memory (5 min); bounded by the plugin's Odysee rate.
+- `/Items/{id}/Images/Primary`: see above (same residual as §9). This 200 also shows that a channel
+  folder's thumbnail is indeed served end to end.
+- The slots' cache epoch lives in memory: after a restart, it restarts from 0 and the host's 3 h disk cache
+  written under epoch 0 may serve an old "Subscriptions" again for up to 3 h (a heart set afterwards raises
+  the epoch and corrects it).
+- The "Chaîne : …" line of the description only reaches videos created after the update: the host only writes
+  `Overview` at creation (`ChannelManager.cs` L1027-1033, v12.4).
+- Settings `OdyseeSearchEnabled` and `SearchPrefix` (administration page): unit-tested, NOT VERIFIED in
+  container.
+- Android / Android TV: rendering of channel folders and of the heart NOT VERIFIED.
 
 ### v0.4.0 note (2026-11-26): optional folders and channel-only search
 
@@ -699,60 +700,60 @@ les couvre comme les autres (tests `CreatorFolderIsolationTests`).
   on the creator name, and the type is part of the Jellyfin Id (`GetNewItemId(key, type)`), so switching would change
   existing Ids.
 
-## Alternatives écartées
+## Rejected alternatives
 
-| Alternative | Raison du rejet |
+| Alternative | Reason for rejection |
 |---|---|
-| Dossier « En cours » navigable par utilisateur dans le canal | Purgé par les listages des autres (§2) |
-| Dossier « En cours » navigable commun (option A de L0.6) | Fuite entre utilisateurs (ce que regarde chacun). Seule option qui aurait rendu les éléments conservés visibles dans « Reprendre » ; **écartée par l'humain le 2026-11-22** au profit de la limitation documentée (§3 point 6) |
-| Playlist Jellyfin « Odysee — En cours » par utilisateur (option C de L0.6) | Contournement du filtre `TopParentIds` déduit, **NON VÉRIFIÉ**, non prototypé ; non retenue par la décision du 2026-11-22. Pourrait être réexaminée avec le prototype L5-0 (playlists par utilisateur, §4) |
-| Matérialiser conservation et recherche sous un dossier enfant du canal (option D de L0.6) | Ce dossier doit être renvoyé par la racine, sinon `deadIds` le purge avec ses enfants : revient à l'option A (fuite) |
-| Remettre les éléments vus dans « Tendances » pour éviter leur purge | Pollue une liste publique ; reste purgé quand ils n'y figurent plus |
-| Réparer depuis `GetChannelItems` (appel réentrant) | Blocage sur le verrou global `ChannelManager` L54/L833 |
-| Écrire dans les UserData ou dans la base | Interdit (§8 MASTERPROMPT) et inutile : le rattachement natif suffit |
-| Dossier de recherche par terme commun à tous, terme en clair (prototype) | M5 : terme en base, dossier calculable, aucune purge |
-| Cacher les contenus payants (prototype) | §5.2/§7.4 : l'utilisateur ne sait pas pourquoi le contenu manque. Conservé seulement comme option administrateur |
-| Bibliothèque `.strm` | Écartée en phase 0 (ffprobe à chaque lecture, aucun contenu par utilisateur) |
+| Navigable "En cours" folder per user in the channel | Purged by the other users' listings (§2) |
+| Common navigable "En cours" folder (option A of L0.6) | Leak between users (what each one watches). Only option that would have made kept items visible in "Continue Watching"; **rejected by the human on 2026-11-22** in favor of the documented limitation (§3 point 6) |
+| Jellyfin playlist "Odysee — En cours" per user (option C of L0.6) | Workaround for the inferred `TopParentIds` filter, **NOT VERIFIED**, not prototyped; not retained by the decision of 2026-11-22. Could be reexamined with the L5-0 prototype (per-user playlists, §4) |
+| Materialize retention and search under a child folder of the channel (option D of L0.6) | This folder must be returned by the root, otherwise `deadIds` purges it with its children: amounts to option A (leak) |
+| Put watched items back into "Trending" to avoid their purge | Pollutes a public list; still purged when they are no longer in it |
+| Repair from `GetChannelItems` (reentrant call) | Blocks on the global `ChannelManager` lock L54/L833 |
+| Write to the UserData or to the database | Forbidden (MASTERPROMPT §8) and unnecessary: native reattachment is enough |
+| Search folder per term common to all, term in clear text (prototype) | M5: term in the database, computable folder, no purge |
+| Hide paid content (prototype) | §5.2/§7.4: the user does not know why the content is missing. Kept only as an administrator option |
+| `.strm` library | Rejected in phase 0 (ffprobe at each playback, no per-user content) |
 
-## Conséquences
+## Consequences
 
-- La reprise (position et Id) survit aux sorties de « Tendances » et à la purge des recherches (VÉRIFIÉ, L0.6).
-  **Limitation acceptée** (décision humaine du 2026-11-22) : les éléments conservés et les résultats de recherche
-  n'apparaissent pas dans la rangée « Reprendre » ; l'utilisateur les retrouve par la recherche, et la lecture reprend
-  à la bonne position. Le registre est une donnée du plugin, sans Id utilisateur.
-- Le registre, la clé de recherche et la **clé d'identité** sont des fichiers sous `DataPath/odysee/`, à documenter
-  pour la sauvegarde et la désinstallation. La sauvegarde native de Jellyfin ne les copie pas (`BackupService.cs`
-  L407-456) : **perdre la clé d'identité orpheline toutes les reprises Odysee**. Le plugin le détecte et désactive le
-  canal plutôt que de régénérer la clé (§1 a).
-- Le `claim_id` n'est plus lisible dans l'`ExternalId` ; il reste dans `ProviderIds["Odysee"]`. Tout code qui
-  supposait `ExternalId == claim_id` (prototype : `ClaimMapper`, `ItemIdentity`) doit être revu.
-- Les contenus par utilisateur dépendent d'un mécanisme (playlists par utilisateur) dont l'affichage sur Android TV
-  n'est pas vérifié. S'il ne convient pas, les abonnements resteront **impossibles** à présenter nativement par
-  utilisateur.
-- La fuite résiduelle (existence d'éléments publics matérialisés) est documentée dans le modèle de menaces.
+- Resume (position and Id) survives leaving "Trending" and the purge of searches (VERIFIED, L0.6).
+  **Accepted limitation** (human decision of 2026-11-22): kept items and search results
+  do not appear in the "Continue Watching" row; the user finds them through search, and playback resumes
+  at the right position. The registry is plugin data, without user Id.
+- The registry, the search key and the **identity key** are files under `DataPath/odysee/`, to be documented
+  for backup and uninstallation. Jellyfin's native backup does not copy them (`BackupService.cs`
+  L407-456): **losing the identity key orphans all Odysee resume positions**. The plugin detects it and disables the
+  channel rather than regenerating the key (§1 a).
+- The `claim_id` is no longer readable in the `ExternalId`; it remains in `ProviderIds["Odysee"]`. Any code that
+  assumed `ExternalId == claim_id` (prototype: `ClaimMapper`, `ItemIdentity`) must be reviewed.
+- Per-user content depends on a mechanism (per-user playlists) whose display on Android TV
+  is not verified. If it does not work out, subscriptions will remain **impossible** to present natively per
+  user.
+- The residual leak (existence of materialized public items) is documented in the threat model.
 
-## Vérification
+## Verification
 
-| # | Contrôle | Type | Responsable |
+| # | Check | Type | Owner |
 |---|---|---|---|
-| V1 | Formule d'Id figée avec une clé de test fixe (valeur attendue pour un claim et une clé) ; domaines `odysee:item:`/`odysee:folder:` distincts ; nom de canal et type inchangés | Unitaire | expert tests |
-| V1 bis | Clé d'identité : créée en 0600 sous des dossiers 0700 ; absente avec des éléments Odysee en base, tronquée, ou incohérente avec l'échantillon → canal désactivé, alerte, **aucune** nouvelle clé écrite ; premier démarrage → clé + valeur de contrôle ; base du prototype (éléments à `ExternalId` de 40 hexadécimaux seulement, aucune clé) → premier démarrage normal, anciens éléments purgés au listage suivant | Unitaire + conteneur | expert sécurité |
-| V1 ter | Rappel dynamique avec un `ExternalId` forgé (claim valide mais HMAC faux) → liste vide, zéro appel réseau | Unitaire | expert sécurité |
-| V1 quater | Anonyme : `/Videos/{id}/stream` sur un élément Odysee existant et sur un Id inconnu → réponses identiques (statut, `Content-Type`, corps) ; même chose pour chaque action refusée par le plugin | Conteneur | expert sécurité |
-| V2 | Élément regardé à 30 %, sorti de « Tendances » (listage forcé sans lui) : supprimé, puis recréé sous `retention` en moins de 60 s, même Id, `PlaybackPositionTicks` conservé, lecture rouverte à la bonne position ; **absent** de `/UserItems/Resume` (limitation acceptée, §3 point 6 : le test échoue si ce comportement change sans que la documentation soit revue). **Recommencer moins de 3 h après** (seconde recréation, suffixe de génération). VÉRIFIÉ (L0.6, 2026-11-22) sur prototype : même Id, `PlaybackPositionTicks=30198111270` rattaché, reprise Firefox à 3 019,8 s, absence de `/UserItems/Resume`, `retention:2` 4 min après la première recréation ; à rejouer sur le code du lot L4 | Conteneur (script) | orchestrateur |
-| V2 bis | Recherche purgée puis relancée moins de 3 h après : résultats non vides. Non joué en L0 | Conteneur | orchestrateur |
-| V3 | Dossier sans parent et enfants intacts après `CleanDatabaseScheduledTask`, « Actualiser les chaînes » et un redémarrage. VÉRIFIÉ (L0.6, 2026-11-22) sur prototype : intacts, registre rechargé au redémarrage ; à rejouer sur le code du lot L4 | Conteneur | expert Docker |
-| V4 | Recherche : aucun terme dans la base (`grep` de la base SQLite et de `CachePath/channels`) ; l'Id de dossier ne se calcule pas sans la clé | Conteneur + unitaire | expert sécurité |
-| V5 | Quota et purge : 11ᵉ recherche d'un utilisateur, éviction ; dossier inactif depuis 1 h supprimé ; élément en cours de reprise recréé sous `retention` | Unitaire + conteneur | backend |
-| V6 | Premier appel : résultats Odysee **visibles** (rafraîchis) au premier `/Items?searchTerm=` si la matérialisation et le rafraîchissement tiennent en 6 s ; client qui abandonne à 0,5 s → aucun Warning de l'hôte, l'appel suivant réutilise la matérialisation en vol (une seule série d'appels Odysee). Cause mesurée : VÉRIFIÉ (L0.9, 2026-11-22), deux causes (abandon du client, éléments non rafraîchis) | Conteneur | orchestrateur |
-| V7 | Pas de bascule de parent : un claim présent dans « Tendances » et dans une recherche reste dans « Tendances » | Conteneur | orchestrateur |
-| V8 | Contenu mature : fixture de claim taggé `NSFW` avec U+200B, refusé ; `OfficialRating` présent ; un utilisateur limité à `PG` ne voit ni le canal ni les éléments de recherche | Unitaire + conteneur | expert sécurité |
-| V9 | Claim payant (fixture réelle anonymisée) dans une recherche : titre `[Payant]`, `PlaybackInfo` → `NotAllowed`, **zéro** requête RSS ni `get` (gestionnaire HTTP espion) | Intégration | expert sécurité |
-| V10 | Prototype L5-0 : playlist par utilisateur visible de son seul propriétaire sur Web, Android et Android TV | Conteneur + humain | expert bibliothèque, humain |
-| V11 | RS-F1 : test par réflexion sur la fixture « URL piège dans chaque champ » ; `People` vide ; `OdyseeChannel` n'implémente pas `ISupportsMediaProbe` ; `ContentType = Clip` | Unitaire | expert sécurité |
-| V12 | RS-F7 : `Overview` contenant `![x](https://piege.invalid/a.png)`, `<img src=…>`, `<script>`, entités HTML → texte brut sans `![` ni `<` ; affichage dans jellyfin-web 12.4 sans requête vers l'hôte piège | Unitaire + navigateur sans interface | expert sécurité |
-| V13 | RS-M4 : `SearchAsync` avec un jeton déjà annulé, un client Odysee qui lève, un délai dépassé → aucune exception, liste partielle ; aucun Warning de `SearchManager` contenant le terme dans les journaux capturés | Unitaire + conteneur | backend |
-| V14 | RS-M5 : recherche par un administrateur avec `userId=<Bob>`, par une clé API, en anonyme → traitée en anonyme, aucun dossier ni quota de Bob touché | Intégration + conteneur | expert sécurité |
-| V15 | RS-H1 : 7ᵉ nouveau terme d'un utilisateur en 10 min → pas d'appel Odysee, refus compté ; les autres utilisateurs ne sont pas affectés | Unitaire (`FakeTimeProvider`) | backend |
-| V16 | RS-M6 : déconnexion d'un utilisateur → playlists, dossiers `u:`, dossiers de recherche et entrées de cache de cet utilisateur supprimés, ceux des autres intacts | Conteneur | expert tests |
-| V17 | §8 (L0.9) : jeton annulé pendant la matérialisation → l'entrée « en vol » reste présente jusqu'à la fin de la matérialisation ; un second appel concurrent attend la même matérialisation (un seul `claim_search`) ; un élément créé n'est publié qu'après son rafraîchissement | Unitaire (`FakeTimeProvider`) + conteneur | backend |
+| V1 | Id formula pinned with a fixed test key (expected value for a claim and a key); distinct `odysee:item:`/`odysee:folder:` domains; channel name and type unchanged | Unit | test expert |
+| V1 bis | Identity key: created with 0600 under 0700 folders; missing with Odysee items in the database, truncated, or inconsistent with the sample → channel disabled, alert, **no** new key written; first startup → key + check value; prototype database (items with 40-hexadecimal `ExternalId` only, no key) → normal first startup, old items purged at the next listing | Unit + container | security expert |
+| V1 ter | Dynamic callback with a forged `ExternalId` (valid claim but wrong HMAC) → empty list, zero network calls | Unit | security expert |
+| V1 quater | Anonymous: `/Videos/{id}/stream` on an existing Odysee item and on an unknown Id → identical responses (status, `Content-Type`, body); same for each action refused by the plugin | Container | security expert |
+| V2 | Item watched to 30%, left "Trending" (forced listing without it): deleted, then recreated under `retention` in under 60 s, same Id, `PlaybackPositionTicks` kept, playback reopened at the right position; **absent** from `/UserItems/Resume` (accepted limitation, §3 point 6: the test fails if this behavior changes without the documentation being reviewed). **Repeat less than 3 h later** (second recreation, generation suffix). VERIFIED (L0.6, 2026-11-22) on the prototype: same Id, `PlaybackPositionTicks=30198111270` reattached, Firefox resume at 3,019.8 s, absence from `/UserItems/Resume`, `retention:2` 4 min after the first recreation; to be replayed on the batch L4 code | Container (script) | orchestrator |
+| V2 bis | Search purged then relaunched less than 3 h later: non-empty results. Not played in L0 | Container | orchestrator |
+| V3 | Parentless folder and children intact after `CleanDatabaseScheduledTask`, "Actualiser les chaînes" and a restart. VERIFIED (L0.6, 2026-11-22) on the prototype: intact, registry reloaded at restart; to be replayed on the batch L4 code | Container | Docker expert |
+| V4 | Search: no term in the database (`grep` of the SQLite database and of `CachePath/channels`); the folder Id cannot be computed without the key | Container + unit | security expert |
+| V5 | Quota and purge: a user's 11th search, eviction; folder inactive for 1 h deleted; item with resume in progress recreated under `retention` | Unit + container | backend |
+| V6 | First call: Odysee results **visible** (refreshed) at the first `/Items?searchTerm=` if materialization and refresh fit in 6 s; client that abandons at 0.5 s → no host Warning, the next call reuses the in-flight materialization (a single series of Odysee calls). Cause measured: VERIFIED (L0.9, 2026-11-22), two causes (client abandonment, items not refreshed) | Container | orchestrator |
+| V7 | No parent switch: a claim present in "Trending" and in a search stays in "Trending" | Container | orchestrator |
+| V8 | Mature content: fixture of a claim tagged `NSFW` with U+200B, refused; `OfficialRating` present; a user limited to `PG` sees neither the channel nor the search items | Unit + container | security expert |
+| V9 | Paid claim (anonymized real fixture) in a search: title `[Payant]`, `PlaybackInfo` → `NotAllowed`, **zero** RSS request nor `get` (spy HTTP handler) | Integration | security expert |
+| V10 | L5-0 prototype: per-user playlist visible only to its owner on Web, Android and Android TV | Container + human | library expert, human |
+| V11 | RS-F1: reflection test on the "trap URL in every field" fixture; `People` empty; `OdyseeChannel` does not implement `ISupportsMediaProbe`; `ContentType = Clip` | Unit | security expert |
+| V12 | RS-F7: `Overview` containing `![x](https://piege.invalid/a.png)`, `<img src=…>`, `<script>`, HTML entities → plain text without `![` or `<`; display in jellyfin-web 12.4 without a request to the trap host | Unit + headless browser | security expert |
+| V13 | RS-M4: `SearchAsync` with an already cancelled token, an Odysee client that throws, a timeout exceeded → no exception, partial list; no `SearchManager` Warning containing the term in the captured logs | Unit + container | backend |
+| V14 | RS-M5: search by an administrator with `userId=<Bob>`, by an API key, anonymously → handled as anonymous, no Bob folder or quota touched | Integration + container | security expert |
+| V15 | RS-H1: a user's 7th new term in 10 min → no Odysee call, refusal counted; other users are not affected | Unit (`FakeTimeProvider`) | backend |
+| V16 | RS-M6: a user's disconnection → that user's playlists, `u:` folders, search folders and cache entries deleted, those of others intact | Container | test expert |
+| V17 | §8 (L0.9): token cancelled during materialization → the "in flight" entry remains present until materialization ends; a second concurrent call waits for the same materialization (a single `claim_search`); a created item is only published after its refresh | Unit (`FakeTimeProvider`) + container | backend |

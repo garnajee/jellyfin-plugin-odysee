@@ -1,134 +1,134 @@
-# ADR-006 — Administration, statistiques, configuration, préférences utilisateur
+# ADR-006 — Administration, statistics, configuration, user preferences
 
-Amendé le 2026-11-20 (revue sécurité)
+Amended on 2026-11-20 (security review)
 
-Amendé le 2026-11-23 (résultats L7)
+Amended on 2026-11-23 (L7 results)
 
-- Statut : **proposé** (phase 2, 2026-11-20), amendé par la revue sécurité de phase 2 (RS-H1, RS-M3, RS-M7, RS-F2,
-  RS-F3, RS-F10 ; préfixe `RS-`)
-- Auteur : architecte Jellyfin
-- Références : MASTERPROMPT §9.4, §10 ; `jellyfin12-study.md` §7 ; audit F6.
+- Status: **proposed** (phase 2, 2026-11-20), amended by the phase 2 security review (RS-H1, RS-M3, RS-M7, RS-F2,
+  RS-F3, RS-F10; `RS-` prefix)
+- Author: Jellyfin architect
+- References: MASTERPROMPT §9.4, §10 ; `jellyfin12-study.md` §7 ; audit F6.
 
-Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
+Conventions: `File.cs Lx` = jellyfin v12.4 (`83d0d0e`).
 
-## Contexte
+## Context
 
-- **Pages de plugin** : `IHasWebPages` / `PluginPageInfo` (`MediaBrowser.Model/Plugins/PluginPageInfo.cs` L21-26 :
+- **Plugin pages**: `IHasWebPages` / `PluginPageInfo` (`MediaBrowser.Model/Plugins/PluginPageInfo.cs` L21-26:
   `EmbeddedResourcePath`, `EnableInMainMenu`…).
-  - La **liste** `GET /web/ConfigurationPages` exige `RequiresElevation` (`DashboardController.cs` L49-50).
-  - La **ressource** `GET /web/ConfigurationPage?name=` n'a **aucun** `[Authorize]` (L73-78) : elle est servie sans
-    authentification et ne doit donc contenir aucune donnée.
-  - jellyfin-web 12.4 monte ces pages sous `ConnectionRequired level='admin'`. Aucun mécanisme n'existe pour les
-    non-administrateurs, ni sur le Web ni sur Android TV (`jellyfin12-study.md` §7).
-- **Politique** `RequiresElevation` : `MediaBrowser.Common/Api/Policies.cs` L16. Utilisable par `[Authorize(Policy=…)]`
-  sur un contrôleur de plugin (contrôleurs ajoutés par `AddApplicationPart`, `ApplicationHost.cs` L1010-1021).
-- **Configuration du plugin** (`BasePlugin<T>`) : XML sous `PluginConfigurationsPath`, renvoyé à tout administrateur
-  par `GET /Plugins/{id}/Configuration` (`jellyfin12-study.md` §8).
-- Le prototype n'a pas de page de configuration. Sa configuration contenait le secret HMAC (F6) et des codecs
-  supposés obligatoires.
+  - The **list** `GET /web/ConfigurationPages` requires `RequiresElevation` (`DashboardController.cs` L49-50).
+  - The **resource** `GET /web/ConfigurationPage?name=` has **no** `[Authorize]` (L73-78): it is served without
+    authentication and must therefore contain no data.
+  - jellyfin-web 12.4 mounts these pages under `ConnectionRequired level='admin'`. No mechanism exists for
+    non-administrators, neither on the Web nor on Android TV (`jellyfin12-study.md` §7).
+- **Policy** `RequiresElevation`: `MediaBrowser.Common/Api/Policies.cs` L16. Usable through `[Authorize(Policy=…)]`
+  on a plugin controller (controllers added by `AddApplicationPart`, `ApplicationHost.cs` L1010-1021).
+- **Plugin configuration** (`BasePlugin<T>`): XML under `PluginConfigurationsPath`, returned to any administrator
+  by `GET /Plugins/{id}/Configuration` (`jellyfin12-study.md` §8).
+- The prototype has no configuration page. Its configuration contained the HMAC secret (F6) and codecs
+  assumed to be mandatory.
 
-## Décision
+## Decision
 
-### 1. Page d'administration (un seul `PluginPageInfo`, ressource embarquée)
+### 1. Administration page (a single `PluginPageInfo`, embedded resource)
 
-- Page HTML + JS **statique**, sans aucune donnée intégrée. Toutes les données sont chargées par le JS via `ApiClient`
-  (jeton administrateur de la session), auprès de l'API d'administration (§2).
-- Sections :
+- **Static** HTML + JS page, with no embedded data. All data is loaded by the JS through `ApiClient`
+  (the session's administrator token), from the administration API (§2).
+- Sections:
 
-| Section | Contenu |
+| Section | Content |
 |---|---|
-| Général | Activation du plugin ; classification appliquée aux vidéos (A4) ; affichage des contenus payants et réservés aux membres comme indisponibles (A5) ; **alerte** si la clé d'identité est absente ou incohérente (canal désactivé, ADR-002 §1 a), avec les deux issues : restaurer le fichier, ou « Accepter une nouvelle clé » (confirmation qui annonce la perte des reprises Odysee) |
-| Cache | Taille maximale (50 à 500 Mo) ; durée de cache des miniatures (1 à 60 min, 15 par défaut) ; occupation actuelle ; bouton « Vider le cache du plugin » |
-| Statistiques | §3, actualisées à la demande |
-| Dernières erreurs API | Les 50 dernières (§3) |
-| Comptes Odysee | Phase 5 : liste des utilisateurs Jellyfin avec leur état (anonyme, connecté, expiré) et le **nom Odysee lié** (RS-F10), boutons « Connecter » (affiche le code Device Flow et l'avertissement anti-hameçonnage) et « Déconnecter » (ADR-004 §2a). Jamais de jeton ni d'e-mail affiché. État « authentification désactivée » si Data Protection est indisponible, avec la case d'acceptation explicite du stockage non chiffré (RS-M7, ADR-004 §3) |
-| Avancé | Budget de débit global (claims distincts par fenêtre, durée de la fenêtre), car les valeurs réelles d'Odysee ne sont pas vérifiées (ADR-003 §8) ; plafond global de relais simultanés (défaut 4 ; 2 par utilisateur, fixe) (RS-H1) ; « Autoriser le téléchargement direct des miniatures » (désactivé, RS-F2, ADR-005 §1) ; adresses supplémentaires à refuser par le récupérateur d'images, par exemple l'IP publique du foyer (RS-F3) ; « refuser la lecture si le codec n'a pas pu être vérifié » (ADR-003 §5) ; durée de conservation des éléments vus (30 jours) |
-| Aide | Rappel de la politique utilisateur recommandée, sans transcodage ni remux (ADR-003 §6), et de la consommation de bande passante du relais |
+| General | Plugin activation; classification applied to videos (A4); display of paid and members-only content as unavailable (A5); **alert** if the identity key is missing or inconsistent (channel disabled, ADR-002 §1 a), with the two ways out: restore the file, or "Accept a new key" (confirmation that announces the loss of Odysee resume positions) |
+| Cache | Maximum size (50 to 500 MB); thumbnail cache duration (1 to 60 min, 15 by default); current usage; "Clear the plugin cache" button |
+| Statistics | §3, refreshed on demand |
+| Latest API errors | The last 50 (§3) |
+| Odysee accounts | Phase 5: list of Jellyfin users with their state (anonymous, connected, expired) and the **linked Odysee name** (RS-F10), "Connect" buttons (displays the Device Flow code and the anti-phishing warning) and "Disconnect" (ADR-004 §2a). Never a token or e-mail displayed. "Authentication disabled" state if Data Protection is unavailable, with the explicit checkbox accepting unencrypted storage (RS-M7, ADR-004 §3) |
+| Advanced | Global rate budget (distinct claims per window, window duration), because Odysee's real values are not verified (ADR-003 §8); global ceiling of simultaneous relays (default 4; 2 per user, fixed) (RS-H1); "Allow direct thumbnail download" (disabled, RS-F2, ADR-005 §1); additional addresses to be refused by the image fetcher, for example the household's public IP (RS-F3); "refuse playback if the codec could not be verified" (ADR-003 §5); retention duration of watched items (30 days) |
+| Help | Reminder of the recommended user policy, without transcoding or remux (ADR-003 §6), and of the relay's bandwidth consumption |
 
-- **« Activation »** : un interrupteur interne au plugin, plus rapide qu'une désactivation du plugin par Jellyfin (qui
-  exige un redémarrage). Quand il est coupé :
-  - `IChannel.IsEnabledFor` renvoie faux (le canal est masqué, `ChannelManager` env. L221-238) ;
-  - le fournisseur de recherche ne répond plus (`CanSearch` faux) ;
-  - le point de relais refuse toute requête ;
-  - les tâches de fond s'arrêtent.
+- **"Activation"**: a switch internal to the plugin, faster than Jellyfin disabling the plugin (which
+  requires a restart). When it is off:
+  - `IChannel.IsEnabledFor` returns false (the channel is hidden, `ChannelManager` approx. L221-238);
+  - the search provider no longer answers (`CanSearch` false);
+  - the relay endpoint refuses every request;
+  - background tasks stop.
 
-### 2. API d'administration
+### 2. Administration API
 
-Contrôleur `[Authorize(Policy = Policies.RequiresElevation)]`, route `Odysee/Admin` :
+Controller `[Authorize(Policy = Policies.RequiresElevation)]`, route `Odysee/Admin`:
 
-| Méthode | Route | Effet |
+| Method | Route | Effect |
 |---|---|---|
-| GET | `Odysee/Admin/Stats` | Statistiques (§3) |
-| GET | `Odysee/Admin/Errors` | Dernières erreurs (§3) |
-| POST | `Odysee/Admin/Cache/Clear` | Vide le cache disque et les caches mémoire du plugin |
-| POST | `Odysee/Admin/Search/Purge` | Supprime tous les dossiers de recherche (ADR-002 §7) |
-| POST | `Odysee/Admin/IdentityKey/Reset` | Accepte une nouvelle clé d'identité après alerte (confirmation explicite dans le corps ; refusé si la clé courante est saine) ; réactive le canal (ADR-002 §1 a) |
-| GET | `Odysee/Admin/Users` | Phase 5 : états de connexion et nom Odysee lié, sans jeton |
-| POST | `Odysee/Admin/Users/{userId}/Connect` et `/Disconnect` | Phase 5 : Device Flow et déconnexion (ADR-004) |
+| GET | `Odysee/Admin/Stats` | Statistics (§3) |
+| GET | `Odysee/Admin/Errors` | Latest errors (§3) |
+| POST | `Odysee/Admin/Cache/Clear` | Clears the plugin's disk cache and memory caches |
+| POST | `Odysee/Admin/Search/Purge` | Deletes all search folders (ADR-002 §7) |
+| POST | `Odysee/Admin/IdentityKey/Reset` | Accepts a new identity key after an alert (explicit confirmation in the body; refused if the current key is healthy); re-enables the channel (ADR-002 §1 a) |
+| GET | `Odysee/Admin/Users` | Phase 5: connection states and linked Odysee name, without tokens |
+| POST | `Odysee/Admin/Users/{userId}/Connect` and `/Disconnect` | Phase 5: Device Flow and disconnection (ADR-004) |
 
-- Les réglages passent par l'API native `/Plugins/{id}/Configuration`. `Plugin.UpdateConfiguration` **valide et
-  borne** chaque valeur (cache ≤ 500 Mo, durée de 1 à 60 min, budget ≥ 1). Une valeur invalide est ramenée dans ses
-  bornes avec un Warning.
-- `PluginConfiguration` **ne contient aucun secret** : pas de clé HMAC, pas de clé de recherche, pas de jeton
-  (ADR-004 §3). Un champ `ConfigVersion` permet de migrer la configuration (le prototype avait `PlayTokenSecret`, qui
-  est ignoré puis effacé à la première sauvegarde).
+- Settings go through the native `/Plugins/{id}/Configuration` API. `Plugin.UpdateConfiguration` **validates and
+  bounds** each value (cache ≤ 500 MB, duration from 1 to 60 min, budget ≥ 1). An invalid value is brought back within its
+  bounds with a Warning.
+- `PluginConfiguration` **contains no secret**: no HMAC key, no search key, no token
+  (ADR-004 §3). A `ConfigVersion` field allows migrating the configuration (the prototype had `PlayTokenSecret`, which
+  is ignored then erased at the first save).
 
-### 3. Statistiques et erreurs (§9.4)
+### 3. Statistics and errors (§9.4)
 
-- Collectées par `PluginMetrics` (compteurs atomiques) et `RecentErrors` (anneau de 50 entrées), **en mémoire
-  seulement**. Elles sont remises à zéro au redémarrage, ce qui est affiché sur la page.
+- Collected by `PluginMetrics` (atomic counters) and `RecentErrors` (ring of 50 entries), **in memory
+  only**. They are reset at restart, which is shown on the page.
 
-| Mesure | Détail |
+| Metric | Detail |
 |---|---|
-| Cache disque | Octets utilisés, limite, nombre d'entrées (miniatures, codecs), succès et défauts de cache, évictions, fichiers `.tmp` nettoyés |
-| Cache mémoire | Entrées, taille estimée |
-| Éléments Odysee en base | Par catégorie : dossiers fixes, conservation, recherche. Sert d'indicateur pour les copies d'images de Jellyfin (ADR-005 §5) |
-| Appels Odysee par capacité (catalogue, recherche, flux/RSS, miniatures, plus tard authentification) | Nombre, échecs, **temps de réponse p50/p95** sur 1 h glissante, état du disjoncteur |
-| Résolutions RSS | Total, en cache ou nouvelles, refus de la garde (preuve que le listage ne touche pas la voie RSS, `prototype-results.md` ligne 2) |
-| Débit | Refus par budget global, par seau d'utilisateur, par (utilisateur, claim), par concurrence des relais ; réservations rendues ; 429 reçus d'Odysee. **Refus ventilés par empreinte d'utilisateur** (HMAC sous une clé tirée à chaque démarrage, en mémoire seulement, 8 caractères, ADR-003 §8 amendé le 2026-11-23, RS-H1 ; statistiques non persistées) : l'administrateur repère un compte qui épuise le budget sans que les statistiques contiennent d'Id ni de nom |
-| Lecture | Relais actifs (par utilisateur et au total), refus du point loopback (avec raison : marqueur, ticket absent ou expiré, cible de redirection refusée), tickets expirés, codecs sondés ou supposés, sondes sans 206, sessions Odysee en `Transcode` détectées (ADR-003 §6, attendu : 0) |
-| Sécurité | Routes de transcodage refusées, miniatures refusées par la politique SSRF ou par les dimensions (RS-M8), état de la clé d'identité |
-| Recherche | Matérialisations, réponses partielles (attente bornée dépassée), dossiers purgés, refus du quota de nouveaux termes par empreinte d'utilisateur (RS-H1), nombre de dossiers par utilisateur (mesure RS-F9) |
+| Disk cache | Bytes used, limit, number of entries (thumbnails, codecs), cache hits and misses, evictions, `.tmp` files cleaned up |
+| Memory cache | Entries, estimated size |
+| Odysee items in the database | By category: fixed folders, retention, search. Serves as an indicator for Jellyfin's image copies (ADR-005 §5) |
+| Odysee calls per capability (catalog, search, stream/RSS, thumbnails, later authentication) | Count, failures, **response time p50/p95** over a sliding 1 h, circuit breaker state |
+| RSS resolutions | Total, cached or new, guard refusals (proof that listing does not touch the RSS route, `prototype-results.md` line 2) |
+| Rate | Refusals by global budget, by user bucket, by (user, claim), by relay concurrency; reservations returned; 429s received from Odysee. **Refusals broken down by user fingerprint** (HMAC under a key drawn at each startup, in memory only, 8 characters, ADR-003 §8 amended on 2026-11-23, RS-H1; statistics not persisted): the administrator spots an account that exhausts the budget without the statistics containing any Id or name |
+| Playback | Active relays (per user and in total), loopback endpoint refusals (with reason: marker, missing or expired ticket, refused redirect target), expired tickets, probed or assumed codecs, probes without 206, Odysee sessions in `Transcode` detected (ADR-003 §6, expected: 0) |
+| Security | Transcoding routes refused, thumbnails refused by the SSRF policy or by dimensions (RS-M8), identity key state |
+| Search | Materializations, partial answers (bounded wait exceeded), folders purged, refusals of the new-terms quota per user fingerprint (RS-H1), number of folders per user (RS-F9 measure) |
 
-- **Format d'une erreur** : horodatage UTC, capacité, type (`Timeout`, `Http 503`, `JsonRpc -32603`…), opération
-  symbolique (`claim_search`, `lighthouse.search`, `rss.head`, `image.fetch`), message nettoyé par `LogRedactor`.
-  **Jamais** : paramètres, terme de recherche, URL signée, jeton, Id ou nom d'utilisateur.
+- **Format of an error**: UTC timestamp, capability, type (`Timeout`, `Http 503`, `JsonRpc -32603`…), symbolic
+  operation (`claim_search`, `lighthouse.search`, `rss.head`, `image.fetch`), message cleaned by `LogRedactor`.
+  **Never**: parameters, search term, signed URL, token, user Id or name.
 
-### 4. Préférences utilisateur (§10) : possibles et impossibles
+### 4. User preferences (§10): possible and impossible
 
-| Préférence demandée | Statut | Comment / pourquoi |
+| Requested preference | Status | How / why |
 |---|---|---|
-| Connexion Odysee | **Partielle** | Lancée depuis la page d'administration (ADR-004 §2a), ou par l'élément partagé « Se connecter » si le prototype L5-0 la valide sur les clients (§2b). Bloquée en V1 par le `client_id` |
-| Déconnexion | **Partielle** | Même mécanisme |
-| Mode anonyme | **Livrable** | Mode par défaut : tout utilisateur non connecté est anonyme |
-| Préférence de qualité | **Impossible / sans objet** | Une seule qualité (MP4 original). HLS non lisible en direct en 12.x (ADR-003) |
-| Contrôle parental et accès au canal | **Livrable (natif)** | Réglages Jellyfin de l'administrateur : classification maximale, canaux autorisés (`EnableAllChannels`/`EnabledChannels`) |
-| Page de réglages pour un non-administrateur | **Impossible** | Aucun mécanisme dans jellyfin-web 12.4 ni Android TV (`jellyfin12-study.md` §7) |
+| Odysee login | **Partial** | Started from the administration page (ADR-004 §2a), or by the shared "Se connecter" item if the L5-0 prototype validates it on the clients (§2b). Blocked in V1 by the `client_id` |
+| Logout | **Partial** | Same mechanism |
+| Anonymous mode | **Deliverable** | Default mode: every user who is not connected is anonymous |
+| Quality preference | **Impossible / not applicable** | A single quality (original MP4). HLS not directly playable in 12.x (ADR-003) |
+| Parental control and channel access | **Deliverable (native)** | Administrator's Jellyfin settings: maximum rating, allowed channels (`EnableAllChannels`/`EnabledChannels`) |
+| Settings page for a non-administrator | **Impossible** | No mechanism in jellyfin-web 12.4 nor Android TV (`jellyfin12-study.md` §7) |
 
-## Alternatives écartées
+## Rejected alternatives
 
-| Alternative | Raison du rejet |
+| Alternative | Reason for rejection |
 |---|---|
-| Statistiques persistées sur disque | Inutile pour l'usage visé ; une écriture de plus sur le NAS |
-| Erreurs dans le journal d'activité de Jellyfin | Visible plus largement, et risque d'y faire entrer des données privées |
-| Données intégrées au HTML de la page | La ressource est servie sans authentification (`DashboardController.cs` L73-78) |
-| Nombreux réglages techniques (délais, tailles de page, durées de cache mémoire) | §10 : « Ne propose pas de paramètres inutiles ». Ce sont des constantes testées |
+| Statistics persisted to disk | Unnecessary for the intended use; one more write on the NAS |
+| Errors in Jellyfin's activity log | More widely visible, and risk of letting private data in |
+| Data embedded in the page HTML | The resource is served without authentication (`DashboardController.cs` L73-78) |
+| Many technical settings (timeouts, page sizes, memory cache durations) | §10: "Do not offer useless parameters". These are tested constants |
 
-## Conséquences
+## Consequences
 
-- L'administrateur dispose de tout le §9.4 et de tout le §10 côté administrateur.
-- Les préférences utilisateur restent limitées par l'absence d'interface non administrateur : limitation documentée.
-- Les statistiques disparaissent au redémarrage : c'est assumé et affiché.
+- The administrator has all of §9.4 and all of §10 on the administrator side.
+- User preferences remain limited by the absence of a non-administrator interface: documented limitation.
+- Statistics disappear at restart: this is accepted and displayed.
 
-## Vérification
+## Verification
 
-| # | Contrôle | Type | Responsable |
+| # | Check | Type | Owner |
 |---|---|---|---|
-| V1 | `GET /Odysee/Admin/Stats` : 401 sans jeton, 403 avec un utilisateur standard, 200 avec un administrateur | Intégration + conteneur | expert sécurité |
-| V2 | La ressource `web/ConfigurationPage?name=Odysee` ne contient aucune donnée | Conteneur | expert sécurité |
-| V3 | Bornes de configuration (600 Mo ramenés à 500, durée 0 ramenée à 1) | Unitaire | backend |
-| V4 | Aucune donnée privée dans `RecentErrors` (fixtures d'erreurs contenant des URL signées et des jetons) | Unitaire | expert sécurité |
-| V5 | Interrupteur coupé : canal masqué, recherche muette, relais refusé | Conteneur | expert tests |
-| V6 | Page affichée et fonctionnelle dans jellyfin-web 12.4 (navigateur sans interface) | Conteneur | orchestrateur |
-| V7 | Statistiques de refus par empreinte : aucune donnée ne contient d'Id ni de nom d'utilisateur ; l'empreinte est stable pour un même utilisateur | Unitaire | expert sécurité |
-| V8 | Clé d'identité manquante : alerte affichée, canal désactivé ; `IdentityKey/Reset` refusé sans confirmation et quand la clé est saine | Intégration + conteneur | expert sécurité |
+| V1 | `GET /Odysee/Admin/Stats`: 401 without a token, 403 with a standard user, 200 with an administrator | Integration + container | security expert |
+| V2 | The resource `web/ConfigurationPage?name=Odysee` contains no data | Container | security expert |
+| V3 | Configuration bounds (600 MB brought back to 500, duration 0 brought back to 1) | Unit | backend |
+| V4 | No private data in `RecentErrors` (error fixtures containing signed URLs and tokens) | Unit | security expert |
+| V5 | Switch off: channel hidden, search silent, relay refused | Container | test expert |
+| V6 | Page displayed and functional in jellyfin-web 12.4 (headless browser) | Container | orchestrator |
+| V7 | Refusal statistics by fingerprint: no data contains a user Id or name; the fingerprint is stable for the same user | Unit | security expert |
+| V8 | Identity key missing: alert displayed, channel disabled; `IdentityKey/Reset` refused without confirmation and when the key is healthy | Integration + container | security expert |

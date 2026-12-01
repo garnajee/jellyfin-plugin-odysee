@@ -1,90 +1,90 @@
-# ADR-008 — Qualité, tests, CI, versionnement, empaquetage et manifeste
+# ADR-008 — Quality, tests, CI, versioning, packaging and manifest
 
-Amendé le 2026-11-20 (revue sécurité)
+Amended on 2026-11-20 (security review)
 
-Amendé le 2026-11-22 (résultats L0)
+Amended on 2026-11-22 (L0 results)
 
-- Statut : **proposé** (phase 2, 2026-11-20)
-- Auteur : architecte Jellyfin (structure de la solution, `Directory.Build.props`, `build.yaml`)
-- Références : MASTERPROMPT §13, §15, §16, §18 ; `prototype-notes.md` §1, §4, §6.1 ; `docs/docker-build-lock.md`.
+- Status: **proposed** (phase 2, 2026-11-20)
+- Author: Jellyfin architect (solution structure, `Directory.Build.props`, `build.yaml`)
+- References: MASTERPROMPT §13, §15, §16, §18; `prototype-notes.md` §1, §4, §6.1; `docs/docker-build-lock.md`.
 
-Conventions : `Fichier.cs Lx` = jellyfin v12.4 (`83d0d0e`).
+Conventions: `File.cs Lx` = jellyfin v12.4 (`83d0d0e`).
 
-## Contexte
+## Context
 
-- **Prototype** :
-  - `Directory.Build.props` : `net10.0`, `Nullable`, `TreatWarningsAsErrors`, `AnalysisMode=AllEnabledByDefault`,
-    StyleCop ;
-  - `global.json` : SDK 10.0.100 avec `rollForward: latestFeature` ;
-  - tests xUnit, sans réseau (165 tests) ;
-  - `scripts/build-plugin.sh` dépose seulement le DLL et `meta.json`.
-- **Chargement des plugins** :
-  - `targetAbi` n'est qu'une **borne inférieure** (`PluginManager.cs` L745-755 : `_appVersion >= targetAbi`) ;
-  - `meta.json` est réécrit au chargement si `manifest.Version == instance.Version.ToString()` ou si l'Id diffère
-    (`PluginManager.cs` L633-653). Sur un montage en lecture seule, l'`IOException` n'est pas interceptée et le plugin
-    passe en `Malfunctioned` (`prototype-notes.md` §6.1).
-- **Champs du `meta.json` d'un plugin installé** (`MediaBrowser.Common/Plugins/PluginManifest.cs` L33-123) :
+- **Prototype**:
+  - `Directory.Build.props`: `net10.0`, `Nullable`, `TreatWarningsAsErrors`, `AnalysisMode=AllEnabledByDefault`,
+    StyleCop;
+  - `global.json`: SDK 10.0.100 with `rollForward: latestFeature`;
+  - xUnit tests, no network (165 tests);
+  - `scripts/build-plugin.sh` only drops the DLL and `meta.json`.
+- **Plugin loading**:
+  - `targetAbi` is only a **lower bound** (`PluginManager.cs` L745-755: `_appVersion >= targetAbi`);
+  - `meta.json` is rewritten at load time if `manifest.Version == instance.Version.ToString()` or if the Id differs
+    (`PluginManager.cs` L633-653). On a read-only mount, the `IOException` is not caught and the plugin
+    ends up `Malfunctioned` (`prototype-notes.md` §6.1).
+- **Fields of the `meta.json` of an installed plugin** (`MediaBrowser.Common/Plugins/PluginManifest.cs` L33-123):
   `category`, `changelog`, `description`, `guid`, `name`, `overview`, `owner`, `targetAbi`, `timestamp`, `version`,
   `status`, `autoUpdate`, `imagePath`, `assemblies`.
-- **Manifeste de dépôt** : tableau de `PackageInfo` (`MediaBrowser.Model/Updates/PackageInfo.cs` L29-81 : `name`,
-  `description`, `overview`, `owner`, `category`, `guid`, `versions`, `imageUrl`). Chaque version est un `VersionInfo`
-  (`VersionInfo.cs` L17-75 : `version`, `changelog`, `targetAbi`, `sourceUrl`, `checksum`, `timestamp`).
-  - L'installation vérifie **MD5 en hexadécimal**, sans tenir compte de la casse (`InstallationManager.cs` L586-594).
-  - Elle extrait ensuite le ZIP dans le dossier cible (L615).
-- **Plugins officiels** : CI par les workflows réutilisables de `jellyfin/jellyfin-meta-plugins` (`build.yaml`,
-  `test.yaml`, `scan-codeql.yaml` d'opensubtitles, `.work/jellyfin-plugin-opensubtitles/.github/workflows/`), avec un
-  `version` entier dans `build.yaml`. Les conditions d'entrée dans le catalogue officiel n'ont pas été étudiées :
-  **NON VÉRIFIÉ**, à faire en phase 10.
-- **Dépôt GitHub** : `private: true`, `security_and_analysis: null`
-  (`gh api repos/garnajee/jellyfin-plugin-odysee`, 2026-11-20). Sur un dépôt privé, l'analyse de code CodeQL exige
-  GitHub Advanced Security / Code Security, un **service payant** : autorisation humaine nécessaire (§15).
-  L'activation éventuelle n'est pas visible par l'API : **NON VÉRIFIÉ**, à confirmer par l'humain dans les réglages.
-- **`Jellyfin.Api` n'est pas publié sur NuGet** (`jellyfin12-study.md` §1.2). Les contrôleurs réels de Jellyfin ne
-  peuvent donc pas être hébergés dans un test.
+- **Repository manifest**: array of `PackageInfo` (`MediaBrowser.Model/Updates/PackageInfo.cs` L29-81: `name`,
+  `description`, `overview`, `owner`, `category`, `guid`, `versions`, `imageUrl`). Each version is a `VersionInfo`
+  (`VersionInfo.cs` L17-75: `version`, `changelog`, `targetAbi`, `sourceUrl`, `checksum`, `timestamp`).
+  - Installation checks the **MD5 in hexadecimal**, ignoring case (`InstallationManager.cs` L586-594).
+  - It then extracts the ZIP into the target folder (L615).
+- **Official plugins**: CI through the reusable workflows of `jellyfin/jellyfin-meta-plugins` (`build.yaml`,
+  `test.yaml`, `scan-codeql.yaml` of opensubtitles, `.work/jellyfin-plugin-opensubtitles/.github/workflows/`), with an
+  integer `version` in `build.yaml`. The conditions for entering the official catalog have not been studied:
+  **NOT VERIFIED**, to be done in phase 10.
+- **GitHub repository**: `private: true`, `security_and_analysis: null`
+  (`gh api repos/garnajee/jellyfin-plugin-odysee`, 2026-11-20). On a private repository, CodeQL code analysis requires
+  GitHub Advanced Security / Code Security, a **paid service**: human authorization required (§15).
+  Whether it is enabled is not visible through the API: **NOT VERIFIED**, to be confirmed by the human in the settings.
+- **`Jellyfin.Api` is not published on NuGet** (`jellyfin12-study.md` §1.2). The real Jellyfin controllers
+  therefore cannot be hosted in a test.
 
-## Décision
+## Decision
 
-### 1. Structure de la solution
+### 1. Solution structure
 
 ```
 Jellyfin.Plugin.Odysee.sln
 Directory.Build.props        net10.0, Nullable, TreatWarningsAsErrors, AnalysisMode=All, StyleCop,
-                             Deterministic, ContinuousIntegrationBuild en CI, version issue de $(Version)
-Directory.Packages.props     gestion centralisée des versions (Jellyfin.* épinglés 12.4.0)
-global.json                  SDK 10.0.100, rollForward latestFeature (inchangé)
-build.yaml                   métadonnées du paquet (guid, targetAbi, framework, artifacts)
+                             Deterministic, ContinuousIntegrationBuild in CI, version taken from $(Version)
+Directory.Packages.props     centralized version management (Jellyfin.* pinned to 12.4.0)
+global.json                  SDK 10.0.100, rollForward latestFeature (unchanged)
+build.yaml                   package metadata (guid, targetAbi, framework, artifacts)
 src/Jellyfin.Plugin.Odysee/
-tests/Jellyfin.Plugin.Odysee.Tests/              unitaires
-tests/Jellyfin.Plugin.Odysee.IntegrationTests/   fixtures + hôte MVC de test
-tests/fixtures/odysee/                           réponses réelles anonymisées
+tests/Jellyfin.Plugin.Odysee.Tests/              unit
+tests/Jellyfin.Plugin.Odysee.IntegrationTests/   fixtures + test MVC host
+tests/fixtures/odysee/                           anonymized real responses
 scripts/build-plugin.sh, scripts/package.sh, scripts/container-tests/*.sh
 ```
 
-- **Restauration verrouillée** : `packages.lock.json` + `RestoreLockedMode=true` en CI, pour un build reproductible
+- **Locked restore**: `packages.lock.json` + `RestoreLockedMode=true` in CI, for a reproducible build
   (§18).
-- **Aucune dépendance d'exécution tierce** (ADR-001). Les dépendances de test sont libres de licence restrictive :
-  xUnit, `Microsoft.AspNetCore.Mvc.Testing`, coverlet. FluentAssertions 8 est écartée à cause de sa licence
-  commerciale.
+- **No third-party runtime dependency** (ADR-001). Test dependencies are free of restrictive licenses:
+  xUnit, `Microsoft.AspNetCore.Mvc.Testing`, coverlet. FluentAssertions 8 is ruled out because of its commercial
+  license.
 
-### 2. Stratégie de test
+### 2. Test strategy
 
-| Niveau | Contenu | Outils | Où |
+| Level | Content | Tools | Where |
 |---|---|---|---|
-| **Unitaires** | Domaine (garde, normalisation, identité), sonde MP4, politique d'IP, cache disque (système de fichiers temporaire), limiteurs (`FakeTimeProvider`), rédaction des journaux, mapping, matrice des routes. Objectif : 95 % des lignes sur `Domain`, `Security` et `Playback/Mp4CodecProbe` ; 80 % au global | xUnit, faux `HttpMessageHandler` | CI |
-| **Intégration (fixtures)** | Clients Odysee rejoués sur des **réponses réelles anonymisées** : `claim_search` gratuit, payant LBC, `c:purchase`, `c:members-only`, mature, mal formé ; lighthouse ; en-têtes 302 RSS ; `comment.List`. Un gestionnaire HTTP **espion** prouve l'absence d'appel RSS ou `get` sur les claims protégés | xUnit | CI |
-| **Intégration MVC** | `WebApplicationFactory` / `TestServer` hébergeant les contrôleurs et filtres **du plugin**, plus de **faux contrôleurs** portant les noms de contrôleur et d'action de Jellyfin 12.4 (`Videos.GetVideoStream`, `DynamicHls.GetMasterHlsVideoPlaylist`…), puisque `Jellyfin.Api` n'est pas sur NuGet. Couvre : refus des routes, `static=true`, authentification exigée, point loopback (IP, `Host`, en-têtes, marqueur par claim et par heure, ticket à usage unique), réécriture de `PlaybackInfo` sur toutes les sources et sur une copie (RS-M2), 404 anonyme identique à un Id inconnu (RS-M3), API d'administration (`RequiresElevation` simulé) | `Microsoft.AspNetCore.Mvc.Testing` | CI |
-| **Garde-fou de dérive** | Un fichier de données liste les noms réels de contrôleurs et d'actions de 12.4, avec leur ligne source. Un script de vérification, lancé à chaque montée de version de Jellyfin, compare cette liste au code de la nouvelle version | Script + test | À chaque montée de version |
-| **Conteneur scripté** | Scénarios de bout en bout (ADR-002 à ADR-006, colonne « Vérification ») sur `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` : chargement, navigation, conservation, recherche, refus des routes, piège SSRF, relais et sauts après 11 min, budget de débit, administration. Scripts `curl` + `jq` en Bash, avec journal de résultats | `scripts/container-tests/` | Local, **orchestrateur uniquement**, via `scripts/docker-build-lock.sh` |
-| **Clients réels** | Web, Android, Android TV (ancien et nouveau lecteur) : orientation vers le relais, sauts, messages d'erreur, reprise à la bonne position des éléments conservés (leur absence de « Reprendre » est une limitation acceptée, ADR-002 §3). Web vérifié par navigateur sans interface au lot L0 (Chromium, qui décode le H.264, et Firefox) ; Android et Android TV par l'humain (liste de `docs/phase3/l0-results.md`) | Humain (`docs/decisions.md`, 2026-11-20) | Humain |
-| **Mutation** | Garde financière et politique d'IP (Stryker.NET), au moins avant chaque version | Manuel | Expert tests |
+| **Unit** | Domain (guard, normalization, identity), MP4 probe, IP policy, disk cache (temporary file system), limiters (`FakeTimeProvider`), log redaction, mapping, route matrix. Goal: 95% of lines on `Domain`, `Security` and `Playback/Mp4CodecProbe`; 80% overall | xUnit, fake `HttpMessageHandler` | CI |
+| **Integration (fixtures)** | Odysee clients replayed on **anonymized real responses**: free `claim_search`, paid LBC, `c:purchase`, `c:members-only`, mature, malformed; lighthouse; 302 RSS headers; `comment.List`. A **spy** HTTP handler proves that no RSS or `get` call is made on protected claims | xUnit | CI |
+| **MVC integration** | `WebApplicationFactory` / `TestServer` hosting **the plugin's** controllers and filters, plus **fake controllers** carrying the controller and action names of Jellyfin 12.4 (`Videos.GetVideoStream`, `DynamicHls.GetMasterHlsVideoPlaylist`…), since `Jellyfin.Api` is not on NuGet. Covers: route denial, `static=true`, authentication required, loopback endpoint (IP, `Host`, headers, per-claim and per-hour marker, single-use ticket), `PlaybackInfo` rewriting on all sources and on a copy (RS-M2), anonymous 404 identical to an unknown Id (RS-M3), administration API (`RequiresElevation` simulated) | `Microsoft.AspNetCore.Mvc.Testing` | CI |
+| **Drift guard** | A data file lists the real controller and action names of 12.4, with their source line. A verification script, run at each Jellyfin version bump, compares this list with the code of the new version | Script + test | At each version bump |
+| **Scripted container** | End-to-end scenarios (ADR-002 to ADR-006, "Verification" column) on `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60`: loading, navigation, retention, search, route denial, SSRF trap, relay and seeks after 11 min, rate budget, administration. `curl` + `jq` scripts in Bash, with a results log | `scripts/container-tests/` | Local, **orchestrator only**, via `scripts/docker-build-lock.sh` |
+| **Real clients** | Web, Android, Android TV (old and new player): redirection to the relay, seeks, error messages, resume at the right position of retained items (their lack of "Resume" is an accepted limitation, ADR-002 §3). Web verified by headless browser in batch L0 (Chromium, which decodes H.264, and Firefox); Android and Android TV by the human (list in `docs/phase3/l0-results.md`) | Human (`docs/decisions.md`, 2026-11-20) | Human |
+| **Mutation** | Financial guard and IP policy (Stryker.NET), at least before each release | Manual | Test expert |
 
-- Les fixtures sont capturées par l'expert Odysee avec un script dédié (délai ≥ 1,5 s, User-Agent identifiable), puis
-  **anonymisées** : suppression de tout jeton, signature `rss_sig`, `hash77`, adresse de portefeuille et identifiant
-  d'utilisateur. Chaque fichier porte sa date de capture et sa source.
+- The fixtures are captured by the Odysee expert with a dedicated script (delay ≥ 1.5 s, identifiable User-Agent), then
+  **anonymized**: removal of any token, `rss_sig` signature, `hash77`, wallet address and user
+  identifier. Each file carries its capture date and its source.
 
-### 3. CI GitHub Actions
+### 3. GitHub Actions CI
 
-Fichier `.github/workflows/ci.yml` :
+File `.github/workflows/ci.yml`:
 
 ```yaml
 on: { push: {}, pull_request: {} }
@@ -92,84 +92,84 @@ concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }
 permissions: { contents: read }
 ```
 
-| Étape | Échec si |
+| Step | Fails if |
 |---|---|
-| `actions/setup-dotnet` (version de `global.json`) | — |
-| `dotnet restore --locked-mode` | Écart avec `packages.lock.json` |
-| `dotnet format --verify-no-changes` | Style non conforme |
-| `dotnet build -c Release -warnaserror` (analyseurs .NET + StyleCop) | Moindre avertissement |
-| `dotnet test` (unitaires + intégration) avec couverture coverlet et seuils | Test en échec ou seuil non atteint |
-| `dotnet list package --vulnerable --include-transitive` | Toute vulnérabilité signalée (analyse du texte de sortie) |
-| Test d'architecture « un seul DLL publié » (aucune autre DLL dans `publish/`) | DLL inattendue |
-| `scripts/package.sh` : ZIP + `meta.json` + MD5 + SHA-256 | — |
-| `actions/upload-artifact` du ZIP | **Seulement si toutes les étapes précédentes ont réussi** |
+| `actions/setup-dotnet` (version from `global.json`) | — |
+| `dotnet restore --locked-mode` | Mismatch with `packages.lock.json` |
+| `dotnet format --verify-no-changes` | Non-conforming style |
+| `dotnet build -c Release -warnaserror` (.NET analyzers + StyleCop) | Any warning |
+| `dotnet test` (unit + integration) with coverlet coverage and thresholds | Failing test or threshold not met |
+| `dotnet list package --vulnerable --include-transitive` | Any reported vulnerability (output text analysis) |
+| "Single published DLL" architecture test (no other DLL in `publish/`) | Unexpected DLL |
+| `scripts/package.sh`: ZIP + `meta.json` + MD5 + SHA-256 | — |
+| `actions/upload-artifact` of the ZIP | **Only if all previous steps succeeded** |
 
-- **CodeQL : non activé** tant que l'humain n'a pas autorisé un service payant (arbitrage A7). En remplacement :
-  analyseurs .NET en mode `All`, `--vulnerable`, et alertes Dependabot. Celles-ci sont gratuites sur les dépôts privés
-  d'après la documentation GitHub, **NON VÉRIFIÉ** ici : activation à confirmer par l'humain.
-- **Pas de build Docker en CI** : la règle du build unique (§13) vaut pour la machine locale, gérée par le verrou. Un
-  test en conteneur en CI (image tirée, aucun build) pourra être ajouté plus tard, sans appel réseau vers Odysee
-  (faux Odysee). Ce n'est pas dans le premier lot.
-- La CI ne publie rien : ni version, ni paquet, ni page. La publication est une autorisation humaine (§15).
+- **CodeQL: not enabled** until the human has authorized a paid service (arbitration A7). As a replacement:
+  .NET analyzers in `All` mode, `--vulnerable`, and Dependabot alerts. These are free on private repositories
+  according to the GitHub documentation, **NOT VERIFIED** here: activation to be confirmed by the human.
+- **No Docker build in CI**: the single-build rule (§13) applies to the local machine, managed by the lock. A
+  container test in CI (image pulled, no build) can be added later, without any network call to Odysee
+  (fake Odysee). It is not in the first batch.
+- CI publishes nothing: no release, no package, no page. Publishing requires human authorization (§15).
 
-### 4. Versionnement
+### 4. Versioning
 
-| Élément | Règle |
+| Item | Rule |
 |---|---|
-| Étiquette Git | `vX.Y.Z`, SemVer, en **0.x** jusqu'à la première version stable validée par l'humain |
-| Version Jellyfin du plugin (assembly, `build.yaml`, `meta.json`, `VersionInfo.version`) | `X.Y.Z.0` (4 parties), dérivée de l'étiquette en CI (`-p:Version=X.Y.Z.0`) |
-| `targetAbi` | `12.4.0.0` (borne inférieure, version minimale vérifiée). Le baisser à `12.0.0.0` exigerait de tester sur 12.0 (`jellyfin12-study.md` §1.3) |
-| Paquets Jellyfin | Épinglés à `12.4.0`, `ExcludeAssets=runtime` (inchangé) |
-| Montée de version de Jellyfin | Lancement du garde-fou de dérive (§2), relecture des points cités dans les ADR, tests en conteneur |
-| Note de version (`changelog`) | Tenue dans `build.yaml`, reprise dans `meta.json` et dans le manifeste |
+| Git tag | `vX.Y.Z`, SemVer, in **0.x** until the first stable release validated by the human |
+| Plugin Jellyfin version (assembly, `build.yaml`, `meta.json`, `VersionInfo.version`) | `X.Y.Z.0` (4 parts), derived from the tag in CI (`-p:Version=X.Y.Z.0`) |
+| `targetAbi` | `12.4.0.0` (lower bound, minimum version verified). Lowering it to `12.0.0.0` would require testing on 12.0 (`jellyfin12-study.md` §1.3) |
+| Jellyfin packages | Pinned to `12.4.0`, `ExcludeAssets=runtime` (unchanged) |
+| Jellyfin version bump | Run the drift guard (§2), re-read the points cited in the ADRs, container tests |
+| Release note (`changelog`) | Maintained in `build.yaml`, carried over to `meta.json` and to the manifest |
 
-- **Fin du contournement de version du prototype** : `meta.json` portait `0.0.1` contre `0.0.1.0` pour l'assembly,
-  afin d'éviter la réécriture sur un montage en lecture seule.
-  - Dans le ZIP de version, `version` vaut `X.Y.Z.0`, comme l'assembly : c'est le format attendu.
-  - La documentation exige un dossier de plugins **inscriptible**, puisque Jellyfin réécrit `meta.json`
+- **End of the prototype's version workaround**: `meta.json` carried `0.0.1` against `0.0.1.0` for the assembly,
+  in order to avoid the rewrite on a read-only mount.
+  - In the release ZIP, `version` is `X.Y.Z.0`, like the assembly: this is the expected format.
+  - The documentation requires a **writable** plugins folder, since Jellyfin rewrites `meta.json`
     (L633-653).
-  - L'environnement de test peut garder le contournement, mais seulement là.
+  - The test environment may keep the workaround, but only there.
 
-### 5. ZIP et manifeste de dépôt
+### 5. ZIP and repository manifest
 
-- **ZIP** : à plat, contenant `Jellyfin.Plugin.Odysee.dll`, `meta.json` (`guid`, `name` « Odysee », `version`,
-  `targetAbi`, `owner`, `category` « Channel », `overview`, `description`, `changelog`, `timestamp`, `status`
-  « Active », `autoUpdate`, `assemblies: ["Jellyfin.Plugin.Odysee.dll"]`) et éventuellement une image.
-  - Aucune autre DLL : les dépendances sont fournies par l'hôte (`prototype-notes.md` §4).
-  - Taille attendue : moins de 1 Mo.
-- **Installation manuelle** (documentation, phase 10) :
-  1. décompresser dans `<PluginsPath>/Odysee_X.Y.Z.0/` (chemin réel indiqué par le tableau de bord, jamais supposé) ;
-  2. redémarrer Jellyfin.
-- **Manifeste de dépôt** `manifest.json` : `[ { guid, name, description, overview, owner, category, imageUrl,
-  versions: [ { version, changelog, targetAbi, sourceUrl, checksum (MD5 hexadécimal du ZIP), timestamp (ISO 8601) } ] } ]`.
-  Il est généré par `scripts/package.sh` à partir de `build.yaml`.
-  - **Limite** : tant que le dépôt est privé, `sourceUrl` et le manifeste ne sont pas joignables par Jellyfin. Seule
-    l'installation manuelle est possible. Une publication (Pages, version publique) exige une autorisation humaine.
-- **Catalogue officiel Jellyfin** : exigences de soumission à étudier en phase 10 (**NON VÉRIFIÉ**). Le plugin ne
-  sera jamais présenté comme « officiel » avant acceptation (§16).
+- **ZIP**: flat, containing `Jellyfin.Plugin.Odysee.dll`, `meta.json` (`guid`, `name` "Odysee", `version`,
+  `targetAbi`, `owner`, `category` "Channel", `overview`, `description`, `changelog`, `timestamp`, `status`
+  "Active", `autoUpdate`, `assemblies: ["Jellyfin.Plugin.Odysee.dll"]`) and optionally an image.
+  - No other DLL: dependencies are provided by the host (`prototype-notes.md` §4).
+  - Expected size: under 1 MB.
+- **Manual installation** (documentation, phase 10):
+  1. unzip into `<PluginsPath>/Odysee_X.Y.Z.0/` (actual path shown by the dashboard, never assumed);
+  2. restart Jellyfin.
+- **Repository manifest** `manifest.json`: `[ { guid, name, description, overview, owner, category, imageUrl,
+  versions: [ { version, changelog, targetAbi, sourceUrl, checksum (hexadecimal MD5 of the ZIP), timestamp (ISO 8601) } ] } ]`.
+  It is generated by `scripts/package.sh` from `build.yaml`.
+  - **Limit**: as long as the repository is private, `sourceUrl` and the manifest are not reachable by Jellyfin. Only
+    manual installation is possible. Publishing (Pages, public release) requires human authorization.
+- **Official Jellyfin catalog**: submission requirements to be studied in phase 10 (**NOT VERIFIED**). The plugin will
+  never be presented as "official" before acceptance (§16).
 
-## Alternatives écartées
+## Alternatives ruled out
 
-| Alternative | Raison du rejet |
+| Alternative | Reason for rejection |
 |---|---|
-| Workflows réutilisables `jellyfin-meta-plugins` + `jprm` | Faits pour des dépôts de l'organisation jellyfin et une version entière ; dépendance externe à la CI. Leur format de ZIP et de manifeste est reproduit à la place. À reconsidérer pour une soumission officielle |
-| Héberger les vrais contrôleurs de Jellyfin dans les tests | `Jellyfin.Api` absent de NuGet |
-| Tests contre Odysee réel en CI | Non déterministes, limite de débit partagée, CGU ; réservés aux captures de fixtures et aux tests en conteneur ponctuels |
-| CodeQL sur dépôt privé sans autorisation | Service payant (§15) |
+| Reusable `jellyfin-meta-plugins` workflows + `jprm` | Made for repositories of the jellyfin organization and an integer version; external dependency for CI. Their ZIP and manifest format is reproduced instead. To be reconsidered for an official submission |
+| Host the real Jellyfin controllers in the tests | `Jellyfin.Api` absent from NuGet |
+| Tests against the real Odysee in CI | Non-deterministic, shared rate limit, ToS; reserved for fixture captures and occasional container tests |
+| CodeQL on a private repository without authorization | Paid service (§15) |
 
-## Conséquences
+## Consequences
 
-- Builds reproductibles ; artefact produit seulement quand tout est vert (§13).
-- La validation réelle des filtres repose sur le conteneur (orchestrateur) et sur les clients (humain) : la CI couvre
-  la logique, pas l'intégration dans l'hôte.
-- La distribution par dépôt de plugins attend une décision de publication de l'humain.
+- Reproducible builds; artifact produced only when everything is green (§13).
+- Real validation of the filters relies on the container (orchestrator) and on the clients (human): CI covers
+  the logic, not the integration into the host.
+- Distribution through a plugin repository awaits a publication decision from the human.
 
-## Vérification
+## Verification
 
-| # | Contrôle | Type | Responsable |
+| # | Check | Type | Owner |
 |---|---|---|---|
-| V1 | Pipeline CI vert sur une branche ; artefact absent si un test est volontairement cassé | CI | expert tests |
-| V2 | ZIP installé manuellement dans un dossier inscriptible : `Active`, `meta.json` réécrit sans erreur | Conteneur | expert Docker |
-| V3 | MD5 du manifeste identique à celui calculé par `InstallationManager` (test avec un dépôt local servi en HTTP dans le réseau Docker) | Conteneur | expert Docker |
-| V4 | Deux builds identiques donnent le même DLL (déterministe) | CI | expert tests |
-| V5 | `dotnet list package --vulnerable` intégré et bloquant | CI | expert sécurité |
+| V1 | CI pipeline green on a branch; artifact absent if a test is deliberately broken | CI | test expert |
+| V2 | ZIP installed manually in a writable folder: `Active`, `meta.json` rewritten without error | Container | Docker expert |
+| V3 | Manifest MD5 identical to the one computed by `InstallationManager` (test with a local repository served over HTTP in the Docker network) | Container | Docker expert |
+| V4 | Two identical builds give the same DLL (deterministic) | CI | test expert |
+| V5 | `dotnet list package --vulnerable` integrated and blocking | CI | security expert |
