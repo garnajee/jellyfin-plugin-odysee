@@ -1,148 +1,148 @@
-# Plan de travail — jellyfin-plugin-odysee
+# Work plan — jellyfin-plugin-odysee
 
-Document tenu à jour par l'orchestrateur. Cahier des charges : [`MASTERPROMPT.md`](../MASTERPROMPT.md).
+Document kept up to date by the orchestrator. Requirements: [`MASTERPROMPT.md`](../MASTERPROMPT.md).
 
-## Faits établis (2026-11-19)
+## Established facts (2026-11-19)
 
-| Sujet | Valeur | Source |
+| Subject | Value | Source |
 |---|---|---|
-| Dernière version Jellyfin stable | v12.4 (2026-10-26) | `gh api repos/jellyfin/jellyfin/releases` |
-| Branche de maintenance | `release-12.z` | `gh api repos/jellyfin/jellyfin/branches` |
-| Image LinuxServer de test | `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` (amd64 + arm64) | Docker Hub `linuxserver/jellyfin` tags |
-| SDK local | .NET 10.0.400 (macOS arm64) | `dotnet --list-sdks` |
-| Docker local | colima installé, arrêté | `colima status` |
-| Dépôt GitHub | `garnajee/jellyfin-plugin-odysee`, PRIVÉ | `gh repo view` |
-| Licence | MIT (compatible GPL) | `LICENSE` |
+| Latest stable Jellyfin version | v12.4 (2026-10-26) | `gh api repos/jellyfin/jellyfin/releases` |
+| Maintenance branch | `release-12.z` | `gh api repos/jellyfin/jellyfin/branches` |
+| LinuxServer test image | `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` (amd64 + arm64) | Docker Hub `linuxserver/jellyfin` tags |
+| Local SDK | .NET 10.0.400 (macOS arm64) | `dotnet --list-sdks` |
+| Local Docker | colima installed, stopped | `colima status` |
+| GitHub repository | `garnajee/jellyfin-plugin-odysee`, PRIVATE | `gh repo view` |
+| License | MIT (GPL-compatible) | `LICENSE` |
 
 ## Phases
 
-| Phase | Statut | Responsables |
+| Phase | Status | Owners |
 |---|---|---|
-| 0/1 — Audit et faisabilité | TERMINÉE — audit : validé avec réserves (tests clients réels restants) | architecte, expert API Jellyfin, expert Odysee, expert auth |
-| 2 — Architecture | TERMINÉE — ADR amendés (revue sécurité + résultats L0), `docs/architecture/` | architecte, sécurité, auditeur |
-| 3 — Socle du plugin | TERMINÉE — L0 (risques), L1 (socle, CI), L2 (garde financière) ; 476 tests | backend, docker, tests |
-| 4 — Catalogue et recherche | TERMINÉE — L3, L4, L5, L6 livrés et testés en conteneur (relecture sécurité de L5 reportée à l'audit L13) | bibliothèque, backend |
-| 5 — Authentification | BLOQUÉE — en attente d'un `client_id` OIDC d'Odysee (l'humain doit les contacter) | auth, sécurité |
-| 6 — Lecture | L7 livré et testé en conteneur (Web/Chromium) ; essais humains Android/Android TV restants (`docs/playback/README.md`) | lecture vidéo |
-| 7 — Interactions | REPORTÉE — aucune écriture Odysee en V1 (A6) ; dépend de l'authentification | bibliothèque, auth |
-| 8 — Cache et optimisation | TERMINÉE (L6, L8) ; mesure sur NAS (L12) à faire | cache, performance |
-| 9 — Tests complets | EN COURS — audit L13 : v0.1.0 validée avec réserves après correctifs B1/B2 | tests, docker, auditeur |
-| 10 — Distribution | EN COURS — release privée v0.1.0 ; dépôt public / catalogue officiel soumis à l'accord humain | documentation |
+| 0/1 — Audit and feasibility | DONE — audit: approved with reservations (real client tests remaining) | architect, Jellyfin API expert, Odysee expert, auth expert |
+| 2 — Architecture | DONE — ADRs amended (security review + L0 results), `docs/architecture/` | architect, security, auditor |
+| 3 — Plugin foundation | DONE — L0 (risks), L1 (foundation, CI), L2 (financial guard); 476 tests | backend, docker, tests |
+| 4 — Catalog and search | DONE — L3, L4, L5, L6 delivered and tested in a container (L5 security review deferred to the L13 audit) | library, backend |
+| 5 — Authentication | BLOCKED — waiting for an OIDC `client_id` from Odysee (the human must contact them) | auth, security |
+| 6 — Playback | L7 delivered and tested in a container (Web/Chromium); human trials on Android/Android TV remaining (`docs/playback/README.md`) | video playback |
+| 7 — Interactions | POSTPONED — no Odysee writes in V1 (A6); depends on authentication | library, auth |
+| 8 — Cache and optimization | DONE (L6, L8); measurement on the NAS (L12) still to do | cache, performance |
+| 9 — Full tests | IN PROGRESS — L13 audit: v0.1.0 approved with reservations after fixes B1/B2 | tests, docker, auditor |
+| 10 — Distribution | IN PROGRESS — private release v0.1.0; public repository / official catalog subject to human approval | documentation |
 
-## Phase 0 — tâches
+## Phase 0 — tasks
 
-- [x] Inspection du dépôt et de l'environnement
-- [x] `.gitignore` .NET + spécifique projet
-- [x] Agents spécialisés dans `.claude/agents/` (14)
-- [x] Verrou de build Docker `scripts/docker-build-lock.sh`
-- [x] Étude Jellyfin 12 → `docs/phase0/jellyfin12-study.md`
-- [x] Étude Odysee → `docs/odysee/api-inventory.md`, `docs/phase0/odysee-study.md`
-- [x] Rapport de faisabilité consolidé → `docs/phase0/feasibility-report.md`
-- [x] Décisions humaines bloquantes → `docs/decisions.md`
-- [x] Prototype → `docs/phase0/prototype-results.md` (tests clients réels restants)
+- [x] Inspection of the repository and environment
+- [x] .NET `.gitignore` + project-specific entries
+- [x] Specialized agents in `.claude/agents/` (14)
+- [x] Docker build lock `scripts/docker-build-lock.sh`
+- [x] Jellyfin 12 study → `docs/phase0/jellyfin12-study.md`
+- [x] Odysee study → `docs/odysee/api-inventory.md`, `docs/phase0/odysee-study.md`
+- [x] Consolidated feasibility report → `docs/phase0/feasibility-report.md`
+- [x] Blocking human decisions → `docs/decisions.md`
+- [x] Prototype → `docs/phase0/prototype-results.md` (real client tests remaining)
 
-## Réserves de l'audit phase 0 (à intégrer en phase 2)
+## Phase 0 audit reservations (to be addressed in phase 2)
 
-- [x] **E1 SSRF des miniatures** — fermé côté code (fournisseur d'images + récupérateur anti-SSRF, L4/L6) ; piège réseau en conteneur (V3) encore à jouer
-- [x] M1 supprimer le jeton relais permanent stocké dans `Path` (L7 : source dynamique, migration de la base)
-- [x] M2 supprimer ou restreindre `/Odysee/Play` (L7 : routes `/Odysee/Play` et `/Odysee/Stream` supprimées)
-- [x] M3 jeton client lié à la session, court ; jamais d'identité Odysee via un paramètre d'URL (L7 : session Jellyfin revérifiée à chaque requête, aucun jeton du plugin)
-- [x] M4 filtre contenu mature + `OfficialRating`
-- [x] M5 purge / quota des éléments créés par la recherche, conception par utilisateur
-- [ ] Disparition des éléments sortis d'un dossier (dossier persistant « En cours »)
-- [x] Stratégie de codec (L7 : sonde MP4 bornée, 3 requêtes / 4 Mio, cache `codecs/`)
-- [x] Erreur explicite pour contenus payants / membres (§5.2, §7.4) — affichés indisponibles, `NotAllowed`
+- [x] **E1 thumbnail SSRF** — closed on the code side (image provider + anti-SSRF fetcher, L4/L6); network trap in a container (V3) still to be run
+- [x] M1 remove the permanent relay token stored in `Path` (L7: dynamic source, database migration)
+- [x] M2 remove or restrict `/Odysee/Play` (L7: the `/Odysee/Play` and `/Odysee/Stream` routes were removed)
+- [x] M3 short client token bound to the session; never an Odysee identity through a URL parameter (L7: Jellyfin session rechecked on every request, no plugin token)
+- [x] M4 mature-content filter + `OfficialRating`
+- [x] M5 purge / quota of the items created by search, per-user design
+- [ ] Disappearance of items that left a folder (persistent « En cours » folder)
+- [x] Codec strategy (L7: bounded MP4 probe, 3 requests / 4 MiB, `codecs/` cache)
+- [x] Explicit error for paid / members-only content (§5.2, §7.4) — shown as unavailable, `NotAllowed`
 
-## Avant de figer l'architecture de lecture
+## Before freezing the playback architecture
 
-- [x] Test client Web : la 302 casse les sauts tardifs → relais serveur (Chromium + Firefox, L0.2)
-- [ ] Tests clients Android et Android TV par l'humain (checklist H1–H10 dans `docs/phase3/l0-results.md`)
-- [ ] Vérification sur le NAS : en-têtes ajoutés par le proxy inverse DSM (garde loopback)
+- [x] Web client test: the 302 breaks late seeks → server relay (Chromium + Firefox, L0.2)
+- [ ] Android and Android TV client tests by the human (checklist H1–H10 in `docs/phase3/l0-results.md`)
+- [ ] Verification on the NAS: headers added by the DSM reverse proxy (loopback guard)
 
-## Réserves de la revue sécurité L3/L6 (2026-11-23, commit `aa006b1`)
+## L3/L6 security review reservations (2026-11-23, commit `aa006b1`)
 
-Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde financière sans contournement.
+Verdict: mergeable with reservations; no critical or high finding; financial guard without bypass.
 
-- [x] **M1** contrôle DNS « toutes adresses publiques » du `Location` signé (ADR-003 §3c, test V5 quinquies) — **condition de sortie de L7** (`Security/RedirectTargetValidator.cs`, tests unitaires `RedirectTargetValidatorTests` et `SignedUrlResolverTests`)
-- [x] **M2** respect de `Retry-After` après un 429 (gel des appels) — **condition de sortie de L7** (gel du budget de lecture ajouté en L7 : `RateLimiter.Freeze`)
-- [x] F1 `rss_exp` hors bornes → exception non typée ; F2 forcer HTTP/2 max dans le récupérateur d'images (HTTP/3 contourne `ConnectCallback`)
-- [x] F3 plafond d'entrées du cache disque + taille arrondie au bloc ; F5 refuser les liens symboliques dans le dossier de cache
-- [x] F4 WebP/APNG animés bornés ; F6 corps de réponse Odysee bornés (8 Mio) ; F7 chemin/fragment du `Location`, `ScopeId`
-- [x] Test permanent du vrai `SocketsHttpHandler` + `ConnectCallback`
+- [x] **M1** DNS check "all addresses public" on the signed `Location` (ADR-003 §3c, test V5 quinquies) — **exit condition of L7** (`Security/RedirectTargetValidator.cs`, unit tests `RedirectTargetValidatorTests` and `SignedUrlResolverTests`)
+- [x] **M2** honor `Retry-After` after a 429 (calls frozen) — **exit condition of L7** (read budget freeze added in L7: `RateLimiter.Freeze`)
+- [x] F1 out-of-range `rss_exp` → untyped exception; F2 force HTTP/2 max in the image fetcher (HTTP/3 bypasses `ConnectCallback`)
+- [x] F3 entry cap on the disk cache + size rounded up to the block; F5 refuse symbolic links in the cache folder
+- [x] F4 animated WebP/APNG bounded; F6 Odysee response bodies bounded (8 MiB); F7 path/fragment of the `Location`, `ScopeId`
+- [x] Permanent test of the real `SocketsHttpHandler` + `ConnectCallback`
 
-## Réserves de la revue sécurité L7 (2026-11-23)
+## L7 security review reservations (2026-11-23)
 
-- [x] **F1** sonde sans 206 : plus de source lisible ni de 302 pendant 10 min (`SignedUrlResolver.NoteProbeFailure`, 404 du point loopback)
-- [x] **F2** plafond global de 6 résolutions RSS / 120 s, 3 claims engagés par utilisateur, cache négatif de 60 s (`RateLimiterOptions`)
-- [x] **F3** garde financière réévaluée sur le claim relu même si l'URL signée vient du cache
-- [x] **F4** visibilité de l'élément avant la réservation de budget de `PlaybackInfo` ; compteur global sans utilisateur
-- [x] **F5** épuisement des relais : plafond global réglable (1 à 16) et durée de vie maximale d'un bail (15 à 720 min, défaut 240), `RateLimiter.ReapExpiredRelays` (lot L8)
-- [ ] **F6** tickets liés au claim seulement (lot L8)
-- [x] **F7** risque du mode `PathApiKey` : avertissement affiché dans la page d'administration ; `PublishedServerUrl` non implémenté (lot L8)
-- [ ] **F8** oracle temporel résiduel (lot L8)
-- [x] I1 test de non-régression : boîte MP4 64 bits proche de `long.MaxValue`
+- [x] **F1** probe without 206: no more readable source or 302 for 10 min (`SignedUrlResolver.NoteProbeFailure`, 404 from the loopback endpoint)
+- [x] **F2** global cap of 6 RSS resolutions / 120 s, 3 claims engaged per user, 60 s negative cache (`RateLimiterOptions`)
+- [x] **F3** financial guard re-evaluated on the re-read claim even if the signed URL comes from the cache
+- [x] **F4** item visibility before the `PlaybackInfo` budget reservation; global counter without user
+- [x] **F5** relay exhaustion: adjustable global cap (1 to 16) and maximum lease lifetime (15 to 720 min, default 240), `RateLimiter.ReapExpiredRelays` (batch L8)
+- [ ] **F6** tickets bound to the claim only (batch L8)
+- [x] **F7** risk of the `PathApiKey` mode: warning displayed in the administration page; `PublishedServerUrl` not implemented (batch L8)
+- [ ] **F8** residual timing oracle (batch L8)
+- [x] I1 regression test: 64-bit MP4 box close to `long.MaxValue`
 
-## v0.2.0 — étape A : canaux privés par utilisateur (2026-11-24, branche `feat/v0.2-private-channels`)
+## v0.2.0 — step A: private per-user channels (2026-11-24, branch `feat/v0.2-private-channels`)
 
-- Fait : 32 canaux enregistrés, capacité réglable (`UserChannelSlots`, 2 à 32, 12 par défaut, à chaud) ; noms de
-  fournisseur opaques, nom affiché « Odysee » ; `UserSlotStore` persistant (empreintes HMAC, générations) ; Id HMAC par
-  portée pour tous les éléments et dossiers ; garde + `IHasCacheKey` ; filtre MVC `PrivateChannelAccessFilter` ;
-  racine Abonnements/Chaînes (vides), Tendances, Récents, Recherche, Conservées ; playlist privée « Historique Odysee » ;
-  libération + purge à la suppression d'un utilisateur ; migration v0.1.0 (canal partagé supprimé, positions perdues).
-  Détails et résidus : ADR-002 §9.
-- Non fait (décision) : `BlockedChannels` (désactiverait les restrictions de canaux d'autres plugins).
-- À vérifier par l'utilisateur : clients Android / Android TV (nom affiché, playlist, « Reprendre »).
+- Done: 32 registered channels, adjustable capacity (`UserChannelSlots`, 2 to 32, 12 by default, hot-reloaded); opaque
+  provider names, displayed name "Odysee"; persistent `UserSlotStore` (HMAC fingerprints, generations); HMAC Id per
+  scope for all items and folders; guard + `IHasCacheKey`; MVC filter `PrivateChannelAccessFilter`;
+  Subscriptions/Channels root (empty), Trending, Recent, Search, Kept; private playlist "Odysee history";
+  release + purge when a user is deleted; v0.1.0 migration (shared channel removed, positions lost).
+  Details and leftovers: ADR-002 §9.
+- Not done (decision): `BlockedChannels` (it would disable other plugins' channel restrictions).
+- To be verified by the user: Android / Android TV clients (displayed name, playlist, "Continue Watching").
 
-## v0.2.0 — étape B : chaînes, Abonnements, recherche `ody:` (2026-11-24, branche `feat/v0.2-private-channels`)
+## v0.2.0 — step B: channels, Subscriptions, `ody:` search (2026-11-24, branch `feat/v0.2-private-channels`)
 
-- Fait : dossier de chaîne (`Container`, Id HMAC par portée, `ProviderIds[OdyseeChannel]`, dernières vidéos gratuites
-  par `claim_search channel_ids`) ; registre « Chaînes » par emplacement (`channels-sNN.json`, 0600, 500 au plus,
-  favorites jamais évincées, purgé avec l'emplacement) ; « Abonnements » = cœur Jellyfin du propriétaire
-  (`IUserDataManager`), lots de 20 chaînes, 50 vidéos, cache 5 min, époque de cache relevée à chaque cœur ;
-  recherche globale limitée aux termes préfixés `ody:` (réglable, désactivable), vidéos + chaînes (lighthouse
-  `claimType=channel`), sous-dossier « Chaînes trouvées » ; miniature de chaîne par `OdyseeImageProvider` ; nom de la
-  chaîne dans la description des vidéos ; compteurs `SearchPrefixMiss`, `SearchChannelsFound`. Détails : ADR-002 §10.
-- Vérifié en conteneur (ZIP 0.2.0.0, alice et bob, conteneur restauré ensuite) : voir ADR-002 §10.
-- Résidus : rafraîchissement des nouvelles vidéos des chaînes favorites borné par le cache de 3 h de l'hôte ; chaînes
-  absentes de la recherche Web (dossiers) ; clients Android / Android TV non vérifiés.
+- Done: channel folder (`Container`, HMAC Id per scope, `ProviderIds[OdyseeChannel]`, latest free videos
+  through `claim_search channel_ids`); "Channels" registry per slot (`channels-sNN.json`, 0600, 500 at most,
+  favorites never evicted, purged with the slot); "Subscriptions" = the owner's Jellyfin heart
+  (`IUserDataManager`), batches of 20 channels, 50 videos, 5 min cache, cache epoch raised on every heart;
+  global search limited to `ody:`-prefixed terms (adjustable, can be disabled), videos + channels (lighthouse
+  `claimType=channel`), "Found channels" subfolder; channel thumbnail through `OdyseeImageProvider`; channel name in
+  the video descriptions; counters `SearchPrefixMiss`, `SearchChannelsFound`. Details: ADR-002 §10.
+- Verified in a container (ZIP 0.2.0.0, alice and bob, container restored afterwards): see ADR-002 §10.
+- Leftovers: refresh of new videos of favorite channels bounded by the host's 3 h cache; channels
+  missing from Web search (folders); Android / Android TV clients not verified.
 
-## Réserves de la revue sécurité v0.2 (2026-11-24, branche `feat/v0.2-private-channels`)
+## v0.2 security review reservations (2026-11-24, branch `feat/v0.2-private-channels`)
 
-- [x] **E1** clé `slots` illisible : isolation en échec fermé (Id de canal déduits des noms enregistrés, éléments
-  étrangers pour tous, garde de lecture refusant) — `SlotsKeyUnreadableTests`
-- [x] **M1** réutilisation d'un emplacement : affectation annulée si `slots.json` n'est pas écrit, génération tirée au
-  hasard, emplacement encore peuplé repassé en purge, registres liés à la portée, éléments hors portée courante
-  étrangers pour tous — `SlotReuseTests`
-- [x] **M2** `/Sessions` : éléments en cours et file de lecture d'un canal étranger retirés (résidu : WebSocket
-  « Sessions », journal d'activité)
-- [x] **M3** affectation réservée à la requête interactive d'un utilisateur existant, actif, autorisé par sa politique de
-  canaux ; action `POST Odysee/Admin/Slots/Release`. Non fait : libération après longue inactivité (suivi de
-  l'activité persistant et réglage de la page d'administration à ajouter ; l'action manuelle couvre le besoin)
-- [x] **F1** corps de requête parcourus sur 3 niveaux, tout Guid inspecté quel que soit son nom
-- [x] **F2** suppression des registres sous la porte des écritures, emplacement libéré seulement si les deux fichiers
-  ont disparu
-- [x] **F3** balayage des propriétaires : liste lue sous le verrou, rien libéré si elle est vide ou si plus de
-  max(2, 25 %) des emplacements partiraient
-- [x] **F4** exemption `Image` limitée au rendu (GET/HEAD d'une route `{imageType}`)
-- [ ] F5 (optionnel) `TotalRecordCount` des requêtes « au nom de » d'un administrateur : non fait
-- À vérifier en conteneur : affectation au premier `/Channels` d'un utilisateur, refus pendant « Actualiser les
-  chaînes », `/Sessions` vu par l'administrateur, `GET /Items/{id}/Images` d'un élément étranger, action de libération.
+- [x] **E1** unreadable `slots` key: isolation fails closed (channel Ids derived from the registered names, items
+  foreign for everyone, read guard refusing) — `SlotsKeyUnreadableTests`
+- [x] **M1** slot reuse: assignment cancelled if `slots.json` is not written, generation drawn at
+  random, still-populated slot put back into purge, registries bound to the scope, items outside the current scope
+  foreign for everyone — `SlotReuseTests`
+- [x] **M2** `/Sessions`: now-playing items and play queue of a foreign channel removed (leftover: "Sessions"
+  WebSocket, activity log)
+- [x] **M3** assignment reserved to the interactive request of an existing, active user allowed by their channel
+  policy; action `POST Odysee/Admin/Slots/Release`. Not done: release after long inactivity (persistent activity
+  tracking and an administration page setting to be added; the manual action covers the need)
+- [x] **F1** request bodies walked 3 levels deep, every Guid inspected whatever its name
+- [x] **F2** registry deletion under the write gate, slot released only if both files
+  are gone
+- [x] **F3** owner sweep: list read under the lock, nothing released if it is empty or if more than
+  max(2, 25%) of the slots would go
+- [x] **F4** `Image` exemption limited to rendering (GET/HEAD of an `{imageType}` route)
+- [ ] F5 (optional) `TotalRecordCount` of requests made "on behalf of" an administrator: not done
+- To be verified in a container: assignment at a user's first `/Channels`, refusal during "Actualiser les
+  chaînes", `/Sessions` as seen by the administrator, `GET /Items/{id}/Images` of a foreign item, release action.
 
-## v0.3.0 — retours de test de v0.2.0 (2026-11-25, branche `feat/v0.3-ux`)
+## v0.3.0 — feedback from v0.2.0 testing (2026-11-25, branch `feat/v0.3-ux`)
 
-- Fait : « Abonnements » = un sous-dossier par chaîne favorite (clé `subscription:<claim_id>`, Id HMAC par portée,
-  vérifié par le filtre d'accès et le fournisseur d'images, trié par nom, 100 au plus, aucun appel Odysee pour la liste) ;
-  désactivation par utilisateur (`DisabledUserIds`, `GET Odysee/Admin/Users`, `POST Odysee/Admin/Users/Disabled` avec
-  confirmation de purge ; `UserSlotStore.FindSlot` nul pour un utilisateur désactivé ; libération + purge, playlist
-  d'historique comprise ; réactivation = canal neuf) ; réglage `Language` (`en` par défaut, `fr`) pour la page, les
-  dossiers, la playlist, les libellés (`DataVersion` = `8-<langue>`, playlist renommée sur place, réécriture des
-  vidéos stockées par `StoredItemMaintenance`) ; suppression de la classification PG-13 (A4 abrogée, nettoyage unique
-  des vidéos stockées).
-- Époque de cache : déjà initialisée depuis l'horloge à chaque démarrage (`UserSlotStore`), aucun changement.
-- À vérifier en conteneur : renommage des dossiers et de la playlist après changement de langue ; réécriture des
-  vidéos stockées (`[Paid]`, ligne « Channel: ») ; disparition de la note PG-13 sur canal, dossiers, vidéos ;
-  sous-dossiers d'Abonnements (miniature, cœur retiré) ; utilisateur désactivé : 404 partout, canal et playlist
-  supprimés, réactivation ; page d'administration (sections Langue et Utilisateurs).
+- Done: "Subscriptions" = one subfolder per favorite channel (key `subscription:<claim_id>`, HMAC Id per scope,
+  checked by the access filter and the image provider, sorted by name, 100 at most, no Odysee call for the list);
+  per-user deactivation (`DisabledUserIds`, `GET Odysee/Admin/Users`, `POST Odysee/Admin/Users/Disabled` with
+  purge confirmation; `UserSlotStore.FindSlot` null for a disabled user; release + purge, history playlist
+  included; reactivation = fresh channel); `Language` setting (`en` by default, `fr`) for the page, the
+  folders, the playlist, the labels (`DataVersion` = `8-<language>`, playlist renamed in place, stored videos
+  rewritten by `StoredItemMaintenance`); removal of the PG-13 classification (A4 repealed, one-time cleanup of the
+  stored videos).
+- Cache epoch: already initialized from the clock at every startup (`UserSlotStore`), no change.
+- To be verified in a container: renaming of the folders and the playlist after a language change; rewrite of the stored
+  videos (`[Paid]`, "Channel:" line); disappearance of the PG-13 note on channel, folders, videos;
+  Subscriptions subfolders (thumbnail, heart removed); disabled user: 404 everywhere, channel and playlist
+  removed, reactivation; administration page (Language and Users sections).
 
 ## v0.4.0 — optional folders, channel-only search (2026-11-26, branch `feat/v0.4-folders`)
 
@@ -170,6 +170,6 @@ Verdict : fusionnable avec réserves ; aucun constat critique ou élevé ; garde
 - Done: `OdyseeSearchProvider` is an `IExternalSearchProvider` (score 150 - i x 0.01), so the Meilisearch plugin
   (1.12.1.7) no longer drops the Odysee results. Verdict and evidence: `docs/phase3/v042-meilisearch-compat.md`.
 
-## Note sur les agents
+## Note on the agents
 
-Les 14 agents de `.claude/agents/` sont sélectionnables nativement (`subagent_type`).
+The 14 agents in `.claude/agents/` can be selected natively (`subagent_type`).

@@ -1,90 +1,90 @@
-# Rapport de faisabilité — phase 0 (2026-11-19)
+# Feasibility report — phase 0 (2026-11-19)
 
-Rapport consolidé de l'orchestrateur. Études détaillées :
+Consolidated orchestrator report. Detailed studies:
 [`jellyfin12-study.md`](jellyfin12-study.md) · [`odysee-study.md`](odysee-study.md) · [`../odysee/api-inventory.md`](../odysee/api-inventory.md).
 
-**Verdict : faisable SOUS CONDITIONS, pour les contenus gratuits.** La lecture n'est pas encore prouvée
-(voir §3). Les contenus payants et réservés aux membres ne sont **pas livrables** en l'état (voir §5).
+**Verdict: feasible UNDER CONDITIONS, for free content.** Playback is not yet proven
+(see §3). Paid and members-only content is **not deliverable** as things stand (see §5).
 
-## 1. Vérifications faites par l'orchestrateur (contre-expertise des agents)
+## 1. Checks made by the orchestrator (cross-examination of the agents)
 
-| Affirmation | Vérification | Résultat |
+| Claim | Check | Result |
 |---|---|---|
-| Jellyfin 12.4 = dernière stable, NuGet `Jellyfin.Controller` 12.4.0 publié | `gh api …/releases`, `api.nuget.org` | Confirmé |
-| `ISearchProvider` / `IInternalSearchProvider` / `IExternalSearchProvider` existent en v12.4, `ISearchableChannel` supprimé | grep dans les sources v12.4 (`MediaBrowser.Controller/Library/`) | Confirmé |
-| `SupportsTranscoding` est recalculé par le serveur (profil client + permissions utilisateur) : le plugin ne peut pas l'imposer | `Jellyfin.Api/Helpers/MediaInfoHelper.cs` L285-305 (v12.4) | Confirmé |
-| `streaming_url` Odysee (`player.odycdn.com/v6/streams/…`) refuse un serveur | `HEAD` anonyme → **401** | Confirmé |
-| Pièce jointe RSS publique `odysee.com/$/rss/media/{name}/{id}/{sd6}.mp4` → 302 vers URL signée, MP4 original, Range OK | `HEAD` → 302 ; `Range: bytes=0-1` → **206**, `video/mp4`, `Content-Range: bytes 0-1/709141114` | Confirmé |
+| Jellyfin 12.4 = latest stable, NuGet `Jellyfin.Controller` 12.4.0 published | `gh api …/releases`, `api.nuget.org` | Confirmed |
+| `ISearchProvider` / `IInternalSearchProvider` / `IExternalSearchProvider` exist in v12.4, `ISearchableChannel` removed | grep in the v12.4 sources (`MediaBrowser.Controller/Library/`) | Confirmed |
+| `SupportsTranscoding` is recomputed by the server (client profile + user permissions): the plugin cannot force it | `Jellyfin.Api/Helpers/MediaInfoHelper.cs` L285-305 (v12.4) | Confirmed |
+| Odysee `streaming_url` (`player.odycdn.com/v6/streams/…`) rejects a server | anonymous `HEAD` → **401** | Confirmed |
+| Public RSS attachment `odysee.com/$/rss/media/{name}/{id}/{sd6}.mp4` → 302 to a signed URL, original MP4, Range OK | `HEAD` → 302; `Range: bytes=0-1` → **206**, `video/mp4`, `Content-Range: bytes 0-1/709141114` | Confirmed |
 
-## 2. Architecture retenue (décision de l'orchestrateur)
+## 2. Chosen architecture (orchestrator decision)
 
-- **Canal Jellyfin (`IChannel`) + fournisseur de recherche `IInternalSearchProvider`**, `net10.0`,
-  paquets Jellyfin épinglés en 12.4.0, `targetAbi 12.4.0.0`.
-  - Le canal porte la navigation : populaires, récents, et plus tard abonnements / playlists par utilisateur.
-  - Le fournisseur de recherche alimente la recherche globale (seul champ de saisie disponible sur tous les clients).
-- **Repli** si le fournisseur de recherche ne peut pas créer d'éléments à la volée : canal seul ; la recherche
-  ne trouve alors que les éléments déjà parcourus.
-- **Écarté : bibliothèque `.strm`** (ffprobe à chaque lecture, URL figées sur disque, aucun contenu par utilisateur).
-- **Transcodage** :
-  - le remux ffmpeg est **interdit** au même titre que le transcodage pour les éléments Odysee ;
-  - le relais d'octets de Jellyfin (`/Videos/{id}/stream?static=true`, sans ffmpeg) est **autorisé** : ce n'est
-    pas un transcodage, mais il consomme la bande passante du NAS (le nouveau lecteur Android TV l'utilise toujours) ;
-  - garde-fou à prototyper : filtre ASP.NET du plugin refusant les routes de transcodage/HLS pour les éléments Odysee ;
-  - recommandation documentée : politique utilisateur sans transcodage ni remux. **Attention : cette politique
-    s'applique aussi aux bibliothèques locales de l'utilisateur.**
+- **Jellyfin channel (`IChannel`) + `IInternalSearchProvider` search provider**, `net10.0`,
+  Jellyfin packages pinned at 12.4.0, `targetAbi 12.4.0.0`.
+  - The channel carries navigation: popular, recent, and later per-user subscriptions / playlists.
+  - The search provider feeds the global search (the only input field available on all clients).
+- **Fallback** if the search provider cannot create items on the fly: channel only; search
+  then only finds items that have already been browsed.
+- **Rejected: `.strm` library** (ffprobe on every playback, URLs frozen on disk, no per-user content).
+- **Transcoding**:
+  - ffmpeg remux is **forbidden** just like transcoding for Odysee items;
+  - Jellyfin's byte relay (`/Videos/{id}/stream?static=true`, no ffmpeg) is **allowed**: it is not
+    transcoding, but it consumes NAS bandwidth (the new Android TV player still uses it);
+  - safeguard to prototype: ASP.NET filter in the plugin rejecting transcoding/HLS routes for Odysee items;
+  - documented recommendation: user policy with no transcoding and no remux. **Warning: this policy
+    also applies to the user's local libraries.**
 
-## 3. Point central : URL signées de 10 minutes
+## 3. Central point: 10-minute signed URLs
 
-L'URL de lecture obtenue via RSS expire en **~10 minutes** (mesuré : 206 à 434 s, 403 à 634 s pour une nouvelle requête).
-Toute reprise, avance rapide ou reconnexion au-delà de ce délai frappe une URL morte.
+The playback URL obtained via RSS expires in **~10 minutes** (measured: 206 at 434 s, 403 at 634 s for a new request).
+Any resume, fast-forward or reconnection beyond that delay hits a dead URL.
 
-- Modèle A (URL stockée en base au listing) : **exclu**.
-- Modèle B (URL résolue à la lecture, cache Jellyfin de 5 min) : règle le démarrage, pas les sauts ultérieurs.
-- Piste : **point de redirection stable du plugin** (`/Odysee/Play/{claimId}`) qui renvoie une 302 vers une URL
-  fraîchement signée à chaque requête. Il doit être **authentifié** (sinon n'importe qui ferait interroger
-  Odysee par le NAS : abus et limite de débit).
-- À prouver en prototype : avance rapide au-delà de 15 min sur Web et sur le nouveau lecteur Android TV ;
-  le relais `static=true` suit-il une redirection et re-résout-il la source à chaque requête ?
+- Model A (URL stored in the database at listing time): **excluded**.
+- Model B (URL resolved at playback time, 5 min Jellyfin cache): fixes the start, not later seeks.
+- Lead: **stable redirect endpoint in the plugin** (`/Odysee/Play/{claimId}`) that returns a 302 to a
+  freshly signed URL on every request. It must be **authenticated** (otherwise anyone could make the NAS query
+  Odysee: abuse and rate limiting).
+- To prove in the prototype: fast-forward beyond 15 min on Web and on the new Android TV player;
+  does the `static=true` relay follow a redirect and re-resolve the source on every request?
 
-## 4. Contraintes réelles d'exploitation
+## 4. Real operating constraints
 
-- **Limite de débit Odysee par IP** : ~2 claims distincts en 120 s en mode flux, sinon 429. Le NAS et tous les
-  clients du foyer partagent la même IP publique. Invariant : **le listing, la recherche et les analyses ne touchent
-  jamais les URL RSS ou de flux ; seule une lecture effective le fait.**
-- **Seul le MP4 progressif est viable** : depuis Jellyfin 12.0, une source HLS/DASH n'est jamais lue en direct
-  (`StreamBuilder.ManifestContainers`). Choix de qualité : le MP4 original seulement ; pas de variantes en V1.
-- **Erreur de lecture explicite (§7.1)** : quand le client ne sait pas lire le MP4 et que le transcodage est coupé,
-  Jellyfin ne renvoie pas d'erreur propre. Prototype : un filtre peut-il réécrire `PlaybackInfo` avec
-  `ErrorCode = NoCompatibleStream` ? Sinon : **limitation**.
-- **API Odysee non documentées** : lighthouse, proxy SDK, RSS, SSO sont observés dans les clients officiels, sans
-  contrat. Chaque appel passe par une abstraction remplaçable.
+- **Odysee rate limit per IP**: ~2 distinct claims in 120 s in stream mode, otherwise 429. The NAS and all the
+  household clients share the same public IP. Invariant: **listing, search and analyses never touch
+  RSS or stream URLs; only an actual playback does.**
+- **Only progressive MP4 is viable**: since Jellyfin 12.0, an HLS/DASH source is never played directly
+  (`StreamBuilder.ManifestContainers`). Quality choice: original MP4 only; no variants in V1.
+- **Explicit playback error (§7.1)**: when the client cannot play the MP4 and transcoding is off,
+  Jellyfin does not return a clean error. Prototype: can a filter rewrite `PlaybackInfo` with
+  `ErrorCode = NoCompatibleStream`? Otherwise: **limitation**.
+- **Undocumented Odysee APIs**: lighthouse, SDK proxy, RSS, SSO are observed in the official clients, with no
+  contract. Every call goes through a replaceable abstraction.
 
-## 5. Exigences non satisfaites à ce stade
+## 5. Requirements not satisfied at this stage
 
-| Exigence | État | Raison |
+| Requirement | Status | Reason |
 |---|---|---|
-| Contenus payants (§1.8, §7.4) | **Non livrable** | Lecture par un serveur non vérifiée et probablement bloquée ; `get` avec jeton utilisateur sur un claim payant déclencherait un **achat**. Le prototype les **exclut du catalogue** ; l'affichage « indisponible » avec erreur explicite (§5.2, §7.4) reste à concevoir. |
-| Contenus réservés aux membres | **Non livrable** | Même raison ; vérification des droits possible, lecture non. Exclus du catalogue dans le prototype. |
-| Connexion individuelle Odysee (§6) | **Bloquée par un tiers** | Voie propre : OAuth Device Flow (`sso.odysee.com`, sans mot de passe) mais il faut un `client_id` délivré par Odysee. Repli : lien magique par e-mail (non documenté, reCAPTCHA possible). |
-| Page de réglages utilisateur (§10) | **Impossible nativement** | Aucune page de plugin visible des non-administrateurs (Web, Android TV). Pistes : code de connexion affiché via le canal, contrôleur `[Authorize]`. |
-| Interactions (likes, commentaires, abonnements) | **Non exposables** | Aucun bouton natif extensible dans les clients. Lecture des commentaires possible plus tard ; écriture : non. |
-| Variantes de qualité | **Non livrable** | HLS exclu (voir §4). |
+| Paid content (§1.8, §7.4) | **Not deliverable** | Playback by a server unverified and probably blocked; `get` with a user token on a paid claim would trigger a **purchase**. The prototype **excludes them from the catalog**; the "unavailable" display with an explicit error (§5.2, §7.4) remains to be designed. |
+| Members-only content | **Not deliverable** | Same reason; rights verification possible, playback not. Excluded from the catalog in the prototype. |
+| Individual Odysee login (§6) | **Blocked by a third party** | Clean path: OAuth Device Flow (`sso.odysee.com`, passwordless) but a `client_id` issued by Odysee is needed. Fallback: magic link by e-mail (undocumented, reCAPTCHA possible). |
+| User settings page (§10) | **Impossible natively** | No plugin page visible to non-administrators (Web, Android TV). Leads: login code displayed via the channel, `[Authorize]` controller. |
+| Interactions (likes, comments, subscriptions) | **Not exposable** | No extensible native button in the clients. Reading comments possible later; writing: no. |
+| Quality variants | **Not deliverable** | HLS excluded (see §4). |
 
-Invariant de sécurité financière : **ne jamais appeler `get` (directement ou via RSS) sur un claim `fee > 0` ou
-réservé aux membres, ni avec un jeton utilisateur** ; vérification par `resolve` avant toute construction d'URL.
+Financial safety invariant: **never call `get` (directly or via RSS) on a claim with `fee > 0` or
+members-only, nor with a user token**; verification by `resolve` before any URL construction.
 
-## 6. Prototype — ordre par risque
+## 6. Prototype — order by risk
 
-1. Rafraîchissement de l'URL signée lors des sauts > 15 min (Web, Android TV) via un point de redirection authentifié.
-2. `IInternalSearchProvider` crée-t-il réellement des éléments à la recherche ?
-3. Enregistrement du filtre bloquant transcodage/remux + réécriture de `PlaybackInfo` en erreur.
-4. Identité des éléments dans des dossiers par utilisateur ; visibilité en base partagée de tout élément propre à un utilisateur.
+1. Signed URL refresh on seeks > 15 min (Web, Android TV) via an authenticated redirect endpoint.
+2. Does `IInternalSearchProvider` actually create items on search?
+3. Registration of the filter blocking transcoding/remux + rewriting `PlaybackInfo` into an error.
+4. Item identity in per-user folders; shared-database visibility of any user-specific item.
 
-Environnement : colima + `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` (arm64 en local, amd64 en CI).
-Contenus : gratuits et anonymes uniquement.
+Environment: colima + `lscr.io/linuxserver/jellyfin:12.4ubu2604-ls60` (arm64 locally, amd64 in CI).
+Content: free and anonymous only.
 
-## 7. Décisions humaines requises
+## 7. Required human decisions
 
-1. Accepter de construire la lecture sur la pièce jointe RSS publique d'Odysee en attendant une confirmation d'Odysee.
-2. Contacter Odysee (`client_id` OIDC pour le Device Flow, confirmation de la voie RSS).
-3. Fournir plus tard un compte Odysee de test dédié (lien magique, données utilisateur).
+1. Accept building playback on Odysee's public RSS attachment pending confirmation from Odysee.
+2. Contact Odysee (OIDC `client_id` for the Device Flow, confirmation of the RSS path).
+3. Provide a dedicated test Odysee account later (magic link, user data).

@@ -1,179 +1,180 @@
-# Lecture des vidéos Odysee (lot L7)
+# Playback of Odysee videos (batch L7)
 
-Documentation d'administration et d'essai de la lecture. La conception est dans
-[`docs/architecture/adr-003-lecture.md`](../architecture/adr-003-lecture.md). Ce document décrit le code livré au
-lot L7 (branche `feat/phase6-playback`) et les résultats des essais en conteneur du 2026-11-23.
+Administration and testing documentation for playback. The design is in
+[`docs/architecture/adr-003-lecture.md`](../architecture/adr-003-lecture.md). This document describes the code delivered in
+batch L7 (branch `feat/phase6-playback`) and the results of the container tests of 2026-11-23.
 
-## Fonctionnement
+## How it works
 
-- **Toute lecture passe par le serveur Jellyfin** (arbitrage A1). Le client appelle le relais d'octets natif
-  `/Videos/{id}/stream.mp4?static=true` avec son propre jeton. Le relais appelle le point loopback du plugin
-  `GET /Odysee/Relay/{claimId}`, qui répond par une 302 vers l'URL Odysee signée (environ 10 min de validité).
-  Le relais suit cette redirection. Il n'y a **ni transcodage ni remux** : ffmpeg n'est jamais lancé.
-- **Bande passante** : chaque lecture consomme sur le serveur un flux sortant égal au débit de la vidéo.
-- **Source dynamique** : aucune source n'est enregistrée en base. `Fields=MediaSources` renvoie une source
-  `Placeholder` (`Protocol=File`, `Path=null`). La vraie source n'existe que dans la réponse `PlaybackInfo`, et le
-  plugin la nettoie : `Path`, `RequiredHttpHeaders` et `TranscodingUrl` sont toujours vides.
-- **Codecs** : au premier visionnage, le plugin lit l'en-tête MP4 (`moov`). Il fait au plus 3 requêtes Range et
-  lit au plus 4 Mio, sans ffprobe. Le résultat est gardé dans le cache disque (`codecs/`). Si la lecture échoue,
-  le plugin suppose h264/aac et refera la lecture au visionnage suivant.
-  - Sur une vidéo de plusieurs heures, le `moov` dépasse 4 Mio (mesuré : vidéo de 186 min). Le plugin lit alors
-    les premiers 4 Mio, ce qui suffit en général pour la piste vidéo. Si la piste audio se trouve au-delà, elle est
-    marquée « supposée AAC ».
-- **Reprise** : la position est enregistrée par Jellyfin, comme pour un fichier local. La liste « Reprendre »
-  fonctionne pour les éléments de « Tendances » et « Récents ». Elle ne fonctionne pas pour les éléments conservés
-  ni pour ceux trouvés par la recherche (limite acceptée, L0.6).
+- **All playback goes through the Jellyfin server** (decision A1). The client calls the native byte relay
+  `/Videos/{id}/stream.mp4?static=true` with its own token. The relay calls the plugin's loopback endpoint
+  `GET /Odysee/Relay/{claimId}`, which answers with a 302 to the signed Odysee URL (about 10 min of validity).
+  The relay follows this redirect. There is **no transcoding and no remux**: ffmpeg is never launched.
+- **Bandwidth**: each playback consumes, on the server, an outgoing stream equal to the video's bitrate.
+- **Dynamic source**: no source is stored in the database. `Fields=MediaSources` returns a `Placeholder` source
+  (`Protocol=File`, `Path=null`). The real source exists only in the `PlaybackInfo` response, and the plugin
+  cleans it: `Path`, `RequiredHttpHeaders` and `TranscodingUrl` are always empty.
+- **Codecs**: on first view, the plugin reads the MP4 header (`moov`). It makes at most 3 Range requests and
+  reads at most 4 MiB, without ffprobe. The result is kept in the disk cache (`codecs/`). If the read fails,
+  the plugin assumes h264/aac and will retry the read on the next view.
+  - On a video several hours long, the `moov` exceeds 4 MiB (measured: 186 min video). The plugin then reads
+    the first 4 MiB, which is usually enough for the video track. If the audio track lies beyond that, it is
+    marked "assumed AAC".
+- **Resume**: the position is recorded by Jellyfin, as for a local file. The "Resume" list
+  works for the items of "Trending" and "Recent". It does not work for kept items
+  nor for those found by search (accepted limit, L0.6).
 
-## Ce que voit l'administrateur
+## What the administrator sees
 
-- **Tableau de bord : « DirectStream ».** Jellyfin Web déclare toute lecture Odysee en `DirectStream`, alors qu'il
-  s'agit d'un relais d'octets, sans remux ni transcodage.
-- **User-Agent visible par Odysee.** Le relais transmet au CDN `player.odycdn.com` le User-Agent du point
-  loopback :
-  `Jellyfin-Plugin-Odysee/<version> (+https://github.com/garnajee/jellyfin-plugin-odysee) relay/<marqueur>`.
-  Ce marqueur est propre au claim, change toutes les heures, est dérivé d'une clé tirée à chaque démarrage, et ne
-  sert à rien sans ticket.
-- **Journaux.** En niveau Debug, `StreamBuilder` (hôte) écrit l'adresse loopback et le claim. Le plugin n'écrit
-  jamais l'URL signée, le marqueur ni aucun jeton.
-- **Politique utilisateur recommandée** : désactiver le transcodage et le remux vidéo. Ce réglage s'applique aussi
-  aux bibliothèques locales.
+- **Dashboard: "DirectStream".** Jellyfin Web declares every Odysee playback as `DirectStream`, although it is
+  a byte relay, with no remux or transcoding.
+- **User-Agent visible to Odysee.** The relay forwards to the `player.odycdn.com` CDN the User-Agent of the loopback
+  endpoint:
+  `Jellyfin-Plugin-Odysee/<version> (+https://github.com/garnajee/jellyfin-plugin-odysee) relay/<marker>`.
+  This marker is specific to the claim, changes every hour, is derived from a key drawn at each startup, and is
+  useless without a ticket.
+- **Logs.** At Debug level, `StreamBuilder` (host) writes the loopback address and the claim. The plugin never
+  writes the signed URL, the marker or any token.
+- **Recommended user policy**: disable video transcoding and remux. This setting also applies to local
+  libraries.
 
-## Messages d'erreur (Jellyfin Web 12.4, interface en français)
+## Error messages (Jellyfin Web 12.4, French interface)
 
-| Situation | Code | Texte affiché |
+| Situation | Code | Displayed text |
 |---|---|---|
-| Contenu payant, réservé aux membres ou en location | `NotAllowed` | « La lecture de ce média n'est pas autorisée. » |
-| Budget Odysee du foyer épuisé (2 nouvelles vidéos par 2 min) ou 429 d'Odysee | `RateLimitExceeded` | « Ce média ne peut pas être lu à cause de la limite de débit. » |
-| Client incompatible avec les codecs réels | `NoCompatibleStream` | « Ce client n'est pas compatible avec le média et le serveur n'envoie pas de format compatible. » |
+| Paid, members-only or rental content | `NotAllowed` | « La lecture de ce média n'est pas autorisée. » (Playback of this media is not allowed.) |
+| Household Odysee budget exhausted (2 new videos per 2 min) or Odysee 429 | `RateLimitExceeded` | « Ce média ne peut pas être lu à cause de la limite de débit. » (This media cannot be played because of the rate limit.) |
+| Client incompatible with the real codecs | `NoCompatibleStream` | « Ce client n'est pas compatible avec le média et le serveur n'envoie pas de format compatible. » (This client is not compatible with the media and the server does not send a compatible format.) |
 
-Dans les trois cas, Jellyfin Web affiche ensuite un second dialogue générique : « Il y a eu une erreur lors de
-l'exécution de la requête. Veuillez réessayer plus tard. » Ce comportement vient du client (relevé en L0.2) et le
-plugin ne peut pas transmettre de message libre.
+In all three cases, Jellyfin Web then displays a second, generic dialog: « Il y a eu une erreur lors de
+l'exécution de la requête. Veuillez réessayer plus tard. » (There was an error while running the request. Please try
+again later.) This behavior comes from the client (observed in L0.2) and the plugin cannot pass a free-form message.
 
-## Budget de débit (ADR-003 §8)
+## Rate budget (ADR-003 §8)
 
-Les règles suivantes s'appliquent par défaut. Elles sont codées en dur ; un réglage d'administration est prévu au
-lot L8.
+The following rules apply by default. They are hard-coded; an administration setting is planned in
+batch L8.
 
-- **Foyer** : 2 claims distincts résolus par la voie RSS sur 120 s glissantes.
-- **Par utilisateur** : max(1, global − 1) nouveau claim, soit 1 avec la valeur par défaut.
-- **Réservation sans flux** : rendue après 30 s, sauf si la résolution RSS a déjà été faite.
-- **Claim lu dans les 30 dernières minutes** : il ne consomme pas le seau de l'utilisateur. Sa re-résolution
-  (saut ou reprise après expiration de l'URL signée) est inscrite au budget du foyer, car Odysee la compte.
-- **429 d'Odysee** : budget gelé jusqu'à la fin de `Retry-After`, 120 s par défaut.
-- **Relais simultanés** : 2 par utilisateur, 4 au total.
-- **Requêtes de flux** : 120 par minute et par couple (utilisateur, claim).
-- **`PlaybackInfo` Odysee** : 30 par minute et par utilisateur.
+- **Household**: 2 distinct claims resolved through the RSS route over a sliding 120 s.
+- **Per user**: max(1, global − 1) new claim, i.e. 1 with the default value.
+- **Reservation without a stream**: returned after 30 s, unless the RSS resolution has already been done.
+- **Claim read in the last 30 minutes**: it does not consume the user's bucket. Its re-resolution
+  (seek or resume after the signed URL expires) is counted against the household budget, because Odysee counts it.
+- **Odysee 429**: budget frozen until the end of `Retry-After`, 120 s by default.
+- **Simultaneous relays**: 2 per user, 4 in total.
+- **Stream requests**: 120 per minute and per (user, claim) pair.
+- **Odysee `PlaybackInfo`**: 30 per minute and per user.
 
-## Contrôle d'accès
+## Access control
 
-- **Requête anonyme, par clé API ou d'un utilisateur qui ne voit pas l'élément** : l'action de l'hôte s'exécute
-  avec un Id aléatoire. La réponse est donc exactement celle d'un Id inconnu. Vérifié en conteneur sur 16 routes :
-  statut, `Content-Type` et corps identiques, au `traceId` près pour les réponses ProblemDetails. Seul l'en-tête
-  `X-Response-Time-ms` diffère.
-- **Utilisateur authentifié** :
-  - politique d'autorisation de l'hôte (accès distant, planning parental) ;
-  - HLS, remux, audio, sous-titres, pièces jointes, trickplay, `/Items/{id}/File` et `/Download` → 403 ;
-  - élément indisponible → 403 ;
-  - budget dépassé → 429.
-- **Point loopback** :
-  - conditions cumulatives : connexion locale, aucun en-tête de transfert, `Host` égal à l'adresse d'écoute,
-    marqueur valide (heure courante ou précédente) et ticket à usage unique déposé par la requête de flux autorisée ;
-  - tout échec renvoie 404 sans détail.
-  - Un nginx placé sur le même hôte en configuration par défaut passe les trois premiers contrôles : seuls le
-    marqueur et le ticket l'arrêtent (vérifié, voir plus bas).
+- **Anonymous request, by API key, or from a user who cannot see the item**: the host action runs
+  with a random Id. The response is therefore exactly that of an unknown Id. Verified in a container on 16 routes:
+  identical status, `Content-Type` and body, apart from the `traceId` for ProblemDetails responses. Only the
+  `X-Response-Time-ms` header differs.
+- **Authenticated user**:
+  - host authorization policy (remote access, parental schedule);
+  - HLS, remux, audio, subtitles, attachments, trickplay, `/Items/{id}/File` and `/Download` → 403;
+  - unavailable item → 403;
+  - budget exceeded → 429.
+- **Loopback endpoint**:
+  - cumulative conditions: local connection, no forwarding header, `Host` equal to the listening address,
+    valid marker (current or previous hour) and single-use ticket deposited by the authorized stream request;
+  - any failure returns 404 without detail.
+  - An nginx placed on the same host in its default configuration passes the first three checks: only the
+    marker and the ticket stop it (verified, see below).
 
-## Essais en conteneur du 2026-11-23 (Jellyfin 12.4, image `12.4ubu2604-ls60`)
+## Container tests of 2026-11-23 (Jellyfin 12.4, image `12.4ubu2604-ls60`)
 
-### Lecture Web (Chromium, Chrome for Testing 1254, sans falsification de `canPlayType`)
+### Web playback (Chromium, Chrome for Testing 1254, no `canPlayType` spoofing)
 
-| Essai | Résultat |
+| Test | Result |
 |---|---|
-| Démarrage d'une vidéo de 64 min | `POST PlaybackInfo` : une source, `DP=false`, `DS=true`, `Path=null`, en-têtes vides. Puis `stream.mp4?Static=true`, `Range: bytes=0-` → 206. Lecture effective (`t=17,5 s`, `readyState=4`). Sonde : h264 High 1280x720 + aac (2 requêtes, 1,6 Mo). URL signée réutilisée par le relais, sans seconde résolution |
-| Pause de 690 s, puis saut à 3 000 s | Range `bytes=326893568-` → **206**, lecture à `t=3019,9 s`. Côté serveur, dans l'ordre : `StreamGuardFilter` (ticket déposé), rappel (cache de 5 min expiré, codecs connus, aucun appel réseau), résolution RSS par le point loopback, puis 302 |
-| Reprise | Position enregistrée par Jellyfin : 3 019 s. L'élément figure dans `/UserItems/Resume`. Le bouton Reprendre envoie `StartTimeTicks=30198322720`, puis Range → 206, lecture à `t=3036 s` |
+| Start of a 64 min video | `POST PlaybackInfo`: one source, `DP=false`, `DS=true`, `Path=null`, empty headers. Then `stream.mp4?Static=true`, `Range: bytes=0-` → 206. Effective playback (`t=17.5 s`, `readyState=4`). Probe: h264 High 1280x720 + aac (2 requests, 1.6 MB). Signed URL reused by the relay, without a second resolution |
+| 690 s pause, then seek to 3,000 s | Range `bytes=326893568-` → **206**, playback at `t=3019.9 s`. Server side, in order: `StreamGuardFilter` (ticket deposited), callback (5 min cache expired, codecs known, no network call), RSS resolution through the loopback endpoint, then 302 |
+| Resume | Position recorded by Jellyfin: 3,019 s. The item appears in `/UserItems/Resume`. The Resume button sends `StartTimeTicks=30198322720`, then Range → 206, playback at `t=3036 s` |
 
-### Migration et modèle de source
+### Migration and source model
 
-| Essai | Résultat |
+| Test | Result |
 |---|---|
-| Migration sur l'ancienne base (80 éléments du modèle statique) | `80 Path effacés, 80 sources enregistrées supprimées`. En base, `Path` est NULL pour les 81 vidéos. `PlaybackInfo` renvoie une seule source, sans Id en double |
-| Base remise à zéro, listage de 40 éléments avec `Fields=MediaSources,Path` | 40 sources `Placeholder`, aucun appel du rappel, aucune résolution RSS |
+| Migration on the old database (80 items of the static model) | `80 Path effacés, 80 sources enregistrées supprimées` (80 Paths cleared, 80 stored sources deleted). In the database, `Path` is NULL for the 81 videos. `PlaybackInfo` returns a single source, with no duplicate Id |
+| Database reset, listing of 40 items with `Fields=MediaSources,Path` | 40 `Placeholder` sources, no callback call, no RSS resolution |
 
-### Contrôle d'accès et anti-transcodage
+### Access control and anti-transcoding
 
-| Essai | Résultat |
+| Test | Result |
 |---|---|
-| Relais anonyme et par clé API | Réponse identique à celle d'un Id inconnu (voir « Contrôle d'accès ») |
-| Point loopback (depuis le conteneur) | Refusé dans chaque cas : sans marqueur, avec un marqueur forgé, avec `X-Forwarded-For`, avec un `Host` étranger, avec un claim invalide, depuis l'hôte (passerelle Docker) |
-| Point loopback avec un marqueur valide mais sans ticket | Marqueur capturé sur la boucle locale (`tcpdump` dans un conteneur Alpine partageant le réseau, jamais affiché), puis rejoué : 404, journal `refus ("ticket")`. Le ticket avait été consommé par la requête de flux d'origine (206) |
-| Planning parental hors plage (bob) | Flux → 403, raison journalisée `parental-schedule`, aucun appel Odysee. Planning retiré ensuite |
-| 3ᵉ relais simultané d'alice (deux téléchargements lents en cours) | 429. Après l'abandon des deux clients : 206 (le bail est bien rendu en fin de réponse) |
-| Anciennes routes `/Odysee/Play` et `/Odysee/Stream` | 404 |
-| nginx par défaut sur le même hôte (Alpine, espace réseau partagé avec Jellyfin, `proxy_pass` seul) | Refusé par le marqueur. Avec un `X-Forwarded-For` envoyé par le client : refusé par l'en-tête de transfert |
-| Routes de transcodage, sous-titres, pièces jointes, trickplay, fichier (alice) | 403. Aucun processus ffmpeg ni ffprobe, aucun journal `FFmpeg.*` |
+| Anonymous and API-key relay | Response identical to that of an unknown Id (see "Access control") |
+| Loopback endpoint (from the container) | Refused in every case: without marker, with a forged marker, with `X-Forwarded-For`, with a foreign `Host`, with an invalid claim, from the host (Docker gateway) |
+| Loopback endpoint with a valid marker but no ticket | Marker captured on the local loop (`tcpdump` in an Alpine container sharing the network, never displayed), then replayed: 404, log `refus ("ticket")` (refused ("ticket")). The ticket had been consumed by the original stream request (206) |
+| Parental schedule out of range (bob) | Stream → 403, logged reason `parental-schedule`, no Odysee call. Schedule removed afterwards |
+| alice's 3rd simultaneous relay (two slow downloads in progress) | 429. After the two clients gave up: 206 (the lease is indeed returned at the end of the response) |
+| Old `/Odysee/Play` and `/Odysee/Stream` routes | 404 |
+| Default nginx on the same host (Alpine, network namespace shared with Jellyfin, bare `proxy_pass`) | Refused by the marker. With an `X-Forwarded-For` sent by the client: refused by the forwarding header |
+| Transcoding, subtitles, attachments, trickplay, file routes (alice) | 403. No ffmpeg or ffprobe process, no `FFmpeg.*` log |
 
-### Erreurs et budget
+### Errors and budget
 
-| Essai | Résultat |
+| Test | Result |
 |---|---|
-| Élément indisponible (simulé : étiquette `odysee:indisponible` posée par l'API d'administration, puis retirée) | `NotAllowed`, aucune source, aucun appel réseau. Flux → 403 |
-| Budget, trois utilisateurs en moins de 120 s | alice, claim B : accepté. alice, deuxième claim : `RateLimitExceeded` (seau). bob, claim C : accepté. admin, claim D : `RateLimitExceeded` (budget global). Aucune résolution RSS pour les refus |
-| `PlaybackInfo` d'un administrateur avec `userId=bob` (RS-M5) | Aucune réservation, aucun appel réseau |
+| Unavailable item (simulated: tag `odysee:indisponible` set through the administration API, then removed) | `NotAllowed`, no source, no network call. Stream → 403 |
+| Budget, three users in under 120 s | alice, claim B: accepted. alice, second claim: `RateLimitExceeded` (bucket). bob, claim C: accepted. admin, claim D: `RateLimitExceeded` (global budget). No RSS resolution for the refusals |
+| `PlaybackInfo` of an administrator with `userId=bob` (RS-M5) | No reservation, no network call |
 
-### Points non couverts
+### Not covered
 
-- **nginx avec `KnownProxies` renseigné** : non joué.
-- **HTTPS seul** : non joué.
-- **Firefox** : non rejoué au lot L7.
-- **Mode réseau hôte (`network_mode: host`) avec le proxy du NAS** : à vérifier sur le NAS (V10).
-- **Gel du budget après un 429 réel d'Odysee** : non provoqué volontairement, pour ne pas bloquer le budget du foyer.
-  Il est couvert par les tests unitaires.
+- **nginx with `KnownProxies` set**: not run.
+- **HTTPS only**: not run.
+- **Firefox**: not rerun in batch L7.
+- **Host network mode (`network_mode: host`) with the NAS proxy**: to be verified on the NAS (V10).
+- **Budget freeze after a real Odysee 429**: not provoked on purpose, so as not to block the household budget.
+  It is covered by the unit tests.
 
-## Essais humains Android et Android TV (à faire avant la clôture du lot)
+## Human tests on Android and Android TV (to do before closing the batch)
 
-La liste H1 à H10 de [`docs/phase3/l0-results.md`](../phase3/l0-results.md) s'applique, avec les adaptations
-suivantes au code du lot L7.
+The list H1 to H10 in [`docs/phase3/l0-results.md`](../phase3/l0-results.md) applies, with the following
+adaptations to the batch L7 code.
 
-- **Journal à suivre** :
+- **Log to follow**:
   `docker exec odysee-jellyfin-test sh -c 'tail -f $(ls -t /config/log/log_*.log | head -1)' | grep -E "Odysee\.(Playback|Security)|Rappel dynamique|Point loopback|Flux Odysee|PlaybackInfo Odysee"`
-- **H2 (Q11)** : vérifier si une ligne `Rappel dynamique` ou une réservation apparaît en ouvrant la page de détail
-  sans lancer la lecture. Si oui, il faut déplacer la réservation à la première requête de flux (ADR-003 §2,
-  conditionnel).
-- **H3 et H5** : relever les lignes `Flux Odysee autorisé`, `Point loopback Odysee : 302` et toute ligne
-  `Route refusée` (tentative de HLS ou de remux).
-- **H7** : le forçage d'erreur du prototype n'existe plus. Procéder ainsi :
-  - `NotAllowed` : poser l'étiquette `odysee:indisponible` sur un élément par l'API d'administration
-    (`POST /Items/{id}`), puis la retirer ;
-  - `RateLimitExceeded` : lancer 2 nouvelles vidéos en moins de 2 minutes avec le même compte ;
-  - `NoCompatibleStream` : ne peut être obtenu qu'avec un profil client incompatible.
-- **H8** (seulement si H3 ou H4 échoue) : passer `PlaybackPathMode` à `PathApiKey` dans la configuration du
-  plugin, refaire H3 à H5, puis remettre `Flags`.
-- **Débit Odysee** : au plus 2 vidéos différentes par tranche de 2 minutes pour tout le foyer.
+  (the log lines are in French: `Rappel dynamique` = dynamic callback, `Flux Odysee` = Odysee stream)
+- **H2 (Q11)**: check whether a `Rappel dynamique` line or a reservation appears when opening the detail page
+  without starting playback. If so, the reservation must be moved to the first stream request (ADR-003 §2,
+  conditional).
+- **H3 and H5**: note the `Flux Odysee autorisé` (Odysee stream authorized), `Point loopback Odysee : 302` and any
+  `Route refusée` (route refused) lines (attempt at HLS or remux).
+- **H7**: the prototype's error forcing no longer exists. Proceed as follows:
+  - `NotAllowed`: set the tag `odysee:indisponible` on an item through the administration API
+    (`POST /Items/{id}`), then remove it;
+  - `RateLimitExceeded`: start 2 new videos in under 2 minutes with the same account;
+  - `NoCompatibleStream`: can only be obtained with an incompatible client profile.
+- **H8** (only if H3 or H4 fails): set `PlaybackPathMode` to `PathApiKey` in the plugin configuration, redo H3 to
+  H5, then put `Flags` back.
+- **Odysee rate**: at most 2 different videos per 2-minute window for the whole household.
 
-## Constats complémentaires du lot L7 (2026-11-23, conteneur Jellyfin 12.4)
+## Additional findings of batch L7 (2026-11-23, Jellyfin 12.4 container)
 
-- **Oracle de temps résiduel** : pour une route refusée, la réponse est identique à celle d'un Id inconnu (statut,
-  `Content-Type`, corps), seul l'en-tête `X-Response-Time-ms` diffère : ~8,8 ms pour un élément Odysee contre ~3,8 ms
-  pour un Id inconnu. Risque accepté (l'Id d'élément n'est pas calculable sans la clé d'identité, ADR-002 §1).
-- **Bug de l'hôte** : `POST /Items/{id}/PlaybackInfo` appelé avec une clé API (Guid utilisateur vide) et un profil
-  client renvoie 500 (`GetUserById(Guid.Empty)` côté Jellyfin). Corps générique, aucune donnée ne fuit ; masque le test
-  V8 ter par clé API.
+- **Residual timing oracle**: for a refused route, the response is identical to that of an unknown Id (status,
+  `Content-Type`, body), only the `X-Response-Time-ms` header differs: ~8.8 ms for an Odysee item against ~3.8 ms
+  for an unknown Id. Accepted risk (the item Id cannot be computed without the identity key, ADR-002 §1).
+- **Host bug**: `POST /Items/{id}/PlaybackInfo` called with an API key (empty user Guid) and a client profile
+  returns 500 (`GetUserById(Guid.Empty)` on the Jellyfin side). Generic body, no data leaks; masks test
+  V8 ter by API key.
 
-## Limites et risques résiduels
+## Limits and residual risks
 
-Corrigés après la revue de sécurité L7 (voir `docs/PLAN.md`) : une sonde sans 206 retire la source lisible et le 302
-pendant 10 min (F1) ; plafond global de 6 résolutions RSS par 120 s même pour un claim actif, 3 claims engagés par
-utilisateur, cache négatif de 60 s (F2) ; garde financière réévaluée même quand l'URL signée vient du cache (F3) ;
-visibilité vérifiée avant la réservation de budget de `PlaybackInfo`, compteur global pour les appels sans utilisateur
-(F4). Les valeurs sont regroupées dans `RateLimiterOptions` (réglables au lot L8).
+Fixed after the L7 security review (see `docs/PLAN.md`): a probe without a 206 removes the readable source and the 302
+for 10 min (F1); global cap of 6 RSS resolutions per 120 s even for an active claim, 3 claims engaged per
+user, 60 s negative cache (F2); financial guard re-evaluated even when the signed URL comes from the cache (F3);
+visibility checked before the `PlaybackInfo` budget reservation, global counter for calls without a user
+(F4). The values are grouped in `RateLimiterOptions` (adjustable in batch L8).
 
-Restent ouverts, à régler au lot L8 :
+Still open, to be settled in batch L8:
 
-- **F5, épuisement des relais** : un compte authentifié (ou plusieurs) peut occuper les 4 relais globaux
-  (2 par utilisateur) et priver les autres de lecture. Pas de priorité ni de quota par foyer au-delà de ces plafonds.
-- **F6, tickets liés au claim seulement** : un ticket à usage unique est lié au claim, pas à l'utilisateur ni à la
-  requête de flux qui l'a déposé ; une requête loopback portant le marqueur du claim peut le consommer.
-- **F7, mode `PathApiKey`** : le jeton de l'utilisateur figure dans le chemin du média (`ApiKey=` dans l'URL de la
-  source) ; il peut apparaître dans les journaux du proxy inverse ou de l'hôte. Mode non recommandé par défaut.
-- **F8, oracle temporel** : voir « Constats complémentaires » ci-dessus (~8,8 ms contre ~3,8 ms).
+- **F5, relay exhaustion**: an authenticated account (or several) can occupy the 4 global relays
+  (2 per user) and deprive others of playback. No priority or per-household quota beyond these caps.
+- **F6, tickets bound to the claim only**: a single-use ticket is bound to the claim, not to the user or to the
+  stream request that deposited it; a loopback request carrying the claim's marker can consume it.
+- **F7, `PathApiKey` mode**: the user's token appears in the media path (`ApiKey=` in the source URL);
+  it may appear in the reverse proxy or host logs. Mode not recommended by default.
+- **F8, timing oracle**: see "Additional findings" above (~8.8 ms against ~3.8 ms).

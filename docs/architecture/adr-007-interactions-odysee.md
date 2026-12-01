@@ -1,85 +1,85 @@
-# ADR-007 — Interactions Odysee (likes, commentaires, abonnements, playlists, favoris)
+# ADR-007 — Odysee interactions (likes, comments, subscriptions, playlists, favorites)
 
-- Statut : **proposé** (phase 2, 2026-11-20)
-- Auteur : architecte Jellyfin
-- Références : MASTERPROMPT §5.4, §5.5, §2 (« règle fondamentale de compatibilité ») ; `feasibility-report.md` §5 ;
+- Status: **proposed** (phase 2, 2026-11-20)
+- Author: Jellyfin architect
+- References: MASTERPROMPT §5.4, §5.5, §2 ("fundamental compatibility rule"); `feasibility-report.md` §5 ;
   `jellyfin12-study.md` §7, §11 ; `api-inventory.md` §1, §6.
 
-## Contexte
+## Context
 
-- **Aucun client Jellyfin prioritaire n'offre de point d'extension permettant à un plugin serveur d'ajouter un bouton,
-  une action de menu ou un champ de saisie** (`jellyfin12-study.md` §7 et §11).
-  - Pas de page de plugin pour les non-administrateurs.
-  - Pas de WebView de plugin sur Android TV.
-  - Le seul champ de saisie universel est la recherche globale.
-  - L'injection de script dans l'interface web est rejetée, car elle revient à modifier le client.
-- **Gestes natifs observables côté serveur**, que tous les clients prioritaires exposent :
-  - **favori** (cœur) ;
-  - **marquer comme vu ou non vu** ;
-  - **ajouter à une playlist Jellyfin**.
+- **No priority Jellyfin client offers an extension point that lets a server plugin add a button,
+  a menu action or an input field** (`jellyfin12-study.md` §7 and §11).
+  - No plugin page for non-administrators.
+  - No plugin WebView on Android TV.
+  - The only universal input field is the global search.
+  - Script injection into the web interface is rejected, because it amounts to modifying the client.
+- **Native gestures observable on the server side**, which all priority clients expose:
+  - **favorite** (heart);
+  - **mark as watched or unwatched**;
+  - **add to a Jellyfin playlist**.
 
-  Le serveur voit les deux premiers par `IUserDataManager.UserDataSaved` (`IUserDataManager.cs` L20). Leur présence
-  sur Android TV v0.20 et Android : déduite, **NON VÉRIFIÉE** par un test client dans cette phase.
-- **Côté Odysee, toute interaction active est une écriture** : `reaction/react`, `comment.Create` (signé par
-  `channel_sign`), `subscription/new|delete`, `preference_set`, `file/view`. Ces écritures sont **interdites** au
-  plugin par l'inventaire (`api-inventory.md` §1). Le frontend lui-même écrit la préférence partagée juste après
-  l'avoir lue : une écriture concurrente du plugin risque d'écraser des données de l'utilisateur.
-- **La lecture** (commentaires, abonnements, favoris, playlists publiées) est possible : en anonyme pour les
-  commentaires et les playlists publiées, avec un jeton pour le reste (bloqué par le `client_id`, ADR-004).
+  The server sees the first two through `IUserDataManager.UserDataSaved` (`IUserDataManager.cs` L20). Their presence
+  on Android TV v0.20 and Android: inferred, **NOT VERIFIED** by a client test in this phase.
+- **On the Odysee side, every active interaction is a write**: `reaction/react`, `comment.Create` (signed by
+  `channel_sign`), `subscription/new|delete`, `preference_set`, `file/view`. These writes are **forbidden** to the
+  plugin by the inventory (`api-inventory.md` §1). The frontend itself writes the shared preference right after
+  reading it: a concurrent write by the plugin risks overwriting user data.
+- **Reading** (comments, subscriptions, favorites, published playlists) is possible: anonymously for
+  comments and published playlists, with a token for the rest (blocked by the `client_id`, ADR-004).
 
-## Décision
+## Decision
 
-### Matrice interaction × client prioritaire
+### Interaction × priority client matrix
 
-Légende :
+Legend:
 
-- **P** : possible avec un plugin serveur seul (mécanisme natif existant) ;
-- **P\*** : techniquement possible, mais exige une **écriture Odysee** aujourd'hui interdite, donc un **arbitrage
-  humain A6** ;
-- **I** : impossible avec un plugin serveur seul ;
-- **R** : reporté.
+- **P**: possible with a server plugin alone (existing native mechanism);
+- **P\***: technically possible, but requires an **Odysee write** that is forbidden today, hence a **human
+  decision A6**;
+- **I**: impossible with a server plugin alone;
+- **R**: deferred.
 
-| Interaction | Mécanisme envisageable | Android | Android TV | Web | Décision V1 |
+| Interaction | Possible mechanism | Android | Android TV | Web | V1 decision |
 |---|---|---|---|---|---|
-| **Voir le nombre de likes** | Ajout au texte de la description (`Overview`) au mapping, à partir des données de réaction (`reaction/list`, POST, O) | P (déduit) | P (déduit) | P | **R** : un appel de plus par élément, et une valeur figée pendant 3 h (cache de canal) |
-| **Liker / ne plus aimer** | Faire correspondre le favori Jellyfin à `reaction/react` | P\* | P\* | P\* | **Non activé.** Sens différent (le favori Jellyfin n'est pas un like Odysee) et écriture interdite : A6 |
-| **Lire les commentaires** | N premiers commentaires (`comment.List`, anonyme, O + T) ajoutés à la description | P (déduit) | P (déduit) | P | **R** (après la V1). Coût : un appel par élément ; texte figé ; volume de texte à borner |
-| **Écrire un commentaire / répondre** | Aucun champ de saisie natif ; `comment.Create` exige une signature `channel_sign` (clé de la chaîne de l'utilisateur) | **I** | **I** | **I** | **Impossible**, documenté |
-| **Lire les abonnements** | Liste par utilisateur (dossier caché + playlist par utilisateur, ADR-002 §4), jeton requis | P sous réserve L5-0 | P sous réserve L5-0 (affichage des playlists **NON VÉRIFIÉ**) | P sous réserve L5-0 | **R**, phase 5 et suivantes, bloqué par le `client_id` |
-| **S'abonner / se désabonner** | Favori Jellyfin posé sur un dossier de chaîne, transformé en `subscription/new|delete` ou `preference_set` | P\* | P\* | P\* | **Non activé** : A6 |
-| **Favoris Odysee (lecture)** | `preference_get` → `builtinCollections.favorites`, liste par utilisateur | P sous réserve L5-0 | idem | idem | **R**, phase 5 et suivantes. §5.4 : seuls les favoris Odysee, pas de système parallèle |
-| **Favoris Odysee (ajout ou retrait)** | Favori Jellyfin transformé en `preference_set` | P\* | P\* | P\* | **Non activé** : A6 ; risque d'écrasement de la préférence partagée |
-| **Playlists publiées (lecture)** | `claim_search claim_type=collection` / `collection_resolve` (anonyme) | P | P | P | **R**, phase 4 et suivantes, sous un dossier fixe partagé (contenu public) |
-| **Playlists personnelles privées** | `unpublishedCollections` | **I** (jamais matérialisées : privées, ADR-002 §4) | **I** | **I** | Impossible sans fuite entre utilisateurs |
-| **Gérer ses playlists Odysee** | « Ajouter à une playlist » de Jellyfin transformé en écriture Odysee | P\* | P\* | P\* | **Non activé** : A6 |
-| **Historique Odysee** | Consultation seulement ; ne remplace jamais la progression Jellyfin (§8) | — | — | — | **R**, aucune présentation native utile identifiée |
+| **See the number of likes** | Append to the description text (`Overview`) at mapping time, from the reaction data (`reaction/list`, POST, O) | P (inferred) | P (inferred) | P | **R**: one more call per item, and a value frozen for 3 h (channel cache) |
+| **Like / unlike** | Map the Jellyfin favorite to `reaction/react` | P\* | P\* | P\* | **Not enabled.** Different meaning (a Jellyfin favorite is not an Odysee like) and forbidden write: A6 |
+| **Read comments** | First N comments (`comment.List`, anonymous, O + T) appended to the description | P (inferred) | P (inferred) | P | **R** (after V1). Cost: one call per item; frozen text; volume of text to bound |
+| **Write a comment / reply** | No native input field; `comment.Create` requires a `channel_sign` signature (key of the user's channel) | **I** | **I** | **I** | **Impossible**, documented |
+| **Read subscriptions** | Per-user list (hidden folder + per-user playlist, ADR-002 §4), token required | P subject to L5-0 | P subject to L5-0 (playlist display **NOT VERIFIED**) | P subject to L5-0 | **R**, phase 5 onwards, blocked by the `client_id` |
+| **Subscribe / unsubscribe** | Jellyfin favorite set on a channel folder, turned into `subscription/new|delete` or `preference_set` | P\* | P\* | P\* | **Not enabled**: A6 |
+| **Odysee favorites (read)** | `preference_get` → `builtinCollections.favorites`, per-user list | P subject to L5-0 | same | same | **R**, phase 5 onwards. §5.4: Odysee favorites only, no parallel system |
+| **Odysee favorites (add or remove)** | Jellyfin favorite turned into `preference_set` | P\* | P\* | P\* | **Not enabled**: A6; risk of overwriting the shared preference |
+| **Published playlists (read)** | `claim_search claim_type=collection` / `collection_resolve` (anonymous) | P | P | P | **R**, phase 4 onwards, under a fixed shared folder (public content) |
+| **Private personal playlists** | `unpublishedCollections` | **I** (never materialized: private, ADR-002 §4) | **I** | **I** | Impossible without leaking between users |
+| **Manage one's Odysee playlists** | Jellyfin's "Add to a playlist" turned into an Odysee write | P\* | P\* | P\* | **Not enabled**: A6 |
+| **Odysee history** | Read-only; never replaces Jellyfin progress (§8) | — | — | — | **R**, no useful native presentation identified |
 
-### Règles
+### Rules
 
-- **Aucune commande factice** (§5.5) : aucun élément, dossier ou titre ne prétend offrir une action qui n'aboutit pas.
-- **Architecture prête pour la suite** : `IOdyseeUserDataApi` (lecture) et, si l'humain les autorise un jour, une
-  interface séparée `IOdyseeUserActionsApi` (écriture). Elle serait désactivée par défaut, avec un journal d'audit des
-  actions et des tests de non-écrasement de la préférence partagée.
-- Aucune interaction n'est déclarée « terminée » dans la matrice des exigences (README) tant qu'elle n'est pas testée
-  sur les trois clients prioritaires.
+- **No fake commands** (§5.5): no item, folder or title pretends to offer an action that does not work.
+- **Architecture ready for what follows**: `IOdyseeUserDataApi` (read) and, if the human ever authorizes them, a
+  separate `IOdyseeUserActionsApi` interface (write). It would be disabled by default, with an audit log of the
+  actions and tests that the shared preference is not overwritten.
+- No interaction is declared "done" in the requirements matrix (README) until it has been tested
+  on the three priority clients.
 
-## Alternatives écartées
+## Rejected alternatives
 
-| Alternative | Raison du rejet |
+| Alternative | Reason for rejection |
 |---|---|
-| Éléments « boutons » dans le canal (« Liker cette vidéo ») | Commandes factices ou détournées ; élément partagé par tous ; contraire au §5.5 |
-| Recherche « magique » (`like:<claim>`) | Effet de bord caché d'une recherche ; terme journalisé par Jellyfin |
-| Modifier ou injecter du code dans les clients | Interdit (plugin serveur seul) |
+| "Button" items in the channel ("Like this video") | Fake or diverted commands; item shared by all users; contrary to §5.5 |
+| "Magic" search (`like:<claim>`) | Hidden side effect of a search; term logged by Jellyfin |
+| Modify or inject code into the clients | Forbidden (server plugin only) |
 
-## Conséquences
+## Consequences
 
-- V1 : **aucune interaction Odysee active**. La lecture des abonnements, des favoris et des playlists est prévue après
-  l'authentification. Commentaires et likes en lecture seule sont reportés.
-- Le critère §5.5 est **partiel ou impossible** selon l'interaction, comme le documente la matrice.
+- V1: **no active Odysee interaction**. Reading subscriptions, favorites and playlists is planned after
+  authentication. Read-only comments and likes are deferred.
+- The §5.5 criterion is **partial or impossible** depending on the interaction, as the matrix documents.
 
-## Vérification
+## Verification
 
-| # | Contrôle | Type | Responsable |
+| # | Check | Type | Owner |
 |---|---|---|---|
-| V1 | Inventaire des gestes natifs (favori, vu, playlist) sur Android, Android TV v0.20 et Web 12.4 | Humain sur clients réels | humain |
-| V2 | Test d'architecture : aucune méthode d'écriture Odysee appelable sans le drapeau `IOdyseeUserActionsApi` (absent en V1) | Unitaire | expert tests |
+| V1 | Inventory of native gestures (favorite, watched, playlist) on Android, Android TV v0.20 and Web 12.4 | Human on real clients | human |
+| V2 | Architecture test: no Odysee write method callable without the `IOdyseeUserActionsApi` flag (absent in V1) | Unit | test expert |
