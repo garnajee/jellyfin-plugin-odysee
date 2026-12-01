@@ -191,9 +191,9 @@ Legend:
 | DS923+ NAS: memory, CPU, network | §12 | 001, 003, 005 | **Partial** | Bounded caches, circuit breaker; relay **bandwidth**; Jellyfin's global browsing lock |
 | Priority clients (Android, Android TV, Web) | §2 | 003 | **Partial** | Steering toward the relay verified on the Web, Chromium and Firefox, late seek included (L0.2); Android and Android TV **NOT VERIFIED** (human); dashboard showing "DirectStream" (byte relay, no remux) |
 | Test Docker, sequential builds | §13 | 008 | **Deliverable** | Existing lock |
-| GitHub CI | §13 | 008 | **Deliverable**; CodeQL **Blocked (human)** | Paid service on a private repository |
+| GitHub CI | §13 | 008 | **Deliverable**; CodeQL **Deliverable on a public repository** | Free for public repositories; add it as a follow-up |
 | Ready-to-install ZIP | §16 | 008 | **Deliverable** | |
-| Plugin repository, official catalog | §16 | 008 | **Blocked (human)** / NOT VERIFIED | Manifest unreachable while the repository is private; official rules to be studied |
+| Plugin repository, official catalog | §16 | 008 | Plugin repository **Deliverable**; official catalog NOT VERIFIED | Published through GitHub releases and `manifest.json`; official catalog rules to be studied |
 
 ### Phase 0 audit reservations → ADR
 

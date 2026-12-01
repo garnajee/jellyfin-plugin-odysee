@@ -2,7 +2,7 @@
 # version: X.Y.Z.0 (4 parts); overridden in CI by the vX.Y.Z tag.
 name: "Odysee"
 guid: "06d7b1df-69e7-40e5-af4c-ee7cc61b99a2"
-version: "0.4.3.0"
+version: "0.4.4.0"
 targetAbi: "12.4.0.0"
 framework: "net10.0"
 owner: "garnajee"
@@ -13,6 +13,10 @@ imageUrl: ""
 artifacts:
   - "Jellyfin.Plugin.Odysee.dll"
 changelog: |-
+  v0.4.4: documentation and admin page text only.
+  - The playback mode help text no longer carries a test annotation.
+  - New README with badges and shorter text, and a page on how Odysee sign-in could be added (docs/odysee-sign-in.md).
+
   v0.4.3: playlist Ids that cannot be guessed, StyleCop.Analyzers 1.3.180.
   - The playlists the plugin creates (channels found by "ody-chan:", "Odysee history") are now stored in an opaque folder (odysee- followed by 32 hexadecimal characters, derived from the plugin's secret identity key and the user's private channel). Jellyfin computes a playlist Id from its folder name and serves item images without authentication: before, anyone could compute the Id from a channel name or "Odysee history" and fetch the image, which told whether someone had searched that channel in the last hour. The displayed name is unchanged (channel name, "Odysee history" or its translation).
   - Upgrade: channel playlists of v0.4.2 are removed at startup as before. An existing Odysee history is recreated in an opaque folder at the first synchronization after startup, with the same videos (rebuilt from the user's playback data) and the same name, then the old one is deleted.
