@@ -131,6 +131,7 @@ Watched videos move to **Kept** with their position and history. Unwatched ones 
 
 Checked on Jellyfin 12.4 with Jellyfin Web (Chromium and Firefox), in a container.
 
+- **Install.** Added the repository URL in Jellyfin, installed v0.4.4 from the catalog and restarted. Jellyfin checked the MD5, loaded the plugin and removed the older version.
 - **Playback.** Direct play of the original MP4. Seeking after the signed URL expired. Resume. No ffmpeg process.
 - **Access.** Anonymous and API-key requests get the same answer as an unknown item. Parental schedule is enforced.
 - **Isolation.** A second user cannot reach another user's items, folders, playlists or images by Id.
